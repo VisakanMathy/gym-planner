@@ -291,7 +291,7 @@ function activeEx(){
   const v = draft().swaps[base.id];
   if(!v || !base.alts || !base.alts[v-1]) return base;
   const a = base.alts[v-1];
-  return { id:base.id, stage:base.stage, detail:base.detail, log:base.log, prog:(a.prog||base.prog),
+  return { id:base.id, stage:base.stage, detail:base.detail, log:base.log, rest:(a.rest||base.rest), prog:(a.prog||base.prog),
            exercise:exKey(a), name:a.name, target:a.target, startW:a.startW, imgs:a.imgs, svgs:a.svgs, caps:a.caps, cues:a.cues, vid:a.vid, yt:a.yt, alts:base.alts };
 }
 function cycleSwap(){
@@ -397,6 +397,8 @@ function openVideo(e){ return true; }
 
 // ---- Timer feature (unchanged from the original app) ----
 let timer = { running:false, remaining:0, total:0, id:null, mode:'hold', label:'' };
+const timerLen = {};   // card -> timer length I set with -/+ or a preset, kept while the app is open
+function timerKey(ex){ return (ex.id||'')+'|'+(ex.exercise||ex.name||''); }
 function parseHold(detail){
   const d = detail.toLowerCase();
   let m = d.match(/(\d+)\s*min/);
@@ -408,6 +410,11 @@ function parseHold(detail){
   return null;
 }
 function timerInfo(ex){
+  const ti = baseTimerInfo(ex);
+  if(ti.mode!=='none' && timerLen[timerKey(ex)]) ti.seconds = timerLen[timerKey(ex)];
+  return ti;
+}
+function baseTimerInfo(ex){
   const hold = parseHold(ex.detail);
   if(hold!==null){
     const perSide = /each side|each leg/i.test(ex.detail);
@@ -416,7 +423,7 @@ function timerInfo(ex){
   const sets = ex.detail.match(/\d+\s*x\s*(\d+)(?:\s*-\s*(\d+))?/i);
   if(sets){
     const topReps = parseInt(sets[2]||sets[1]);
-    return { mode:'rest', seconds: topReps<=8 ? 90 : 60, label:'Rest between sets' };
+    return { mode:'rest', seconds: ex.rest || (topReps<=8 ? 90 : 60), label:'Rest between sets' };   // a slot can set its own rest (seconds)
   }
   return { mode:'none', seconds:0, label:'' };
 }
@@ -434,7 +441,15 @@ function toggleTimer(){
   },1000);
   updateTimerUI();
 }
-function setRest(secs){ resetTimer(secs,'rest','Rest between sets'); }
+function setRest(secs){ timerLen[timerKey(activeEx())]=secs; resetTimer(secs,'rest','Rest between sets'); }
+// -/+ buttons: change the timer's length (and the time left, if it's running or paused part-way)
+function adjustTimer(d){
+  const total = Math.max(5, timer.total + d), fresh = !timer.running && (timer.remaining===timer.total || timer.remaining<=0);
+  timer.remaining = fresh ? total : Math.max(1, Math.min(total, timer.remaining + d));
+  timer.total = total; timerLen[timerKey(activeEx())] = total;
+  updateTimerUI();
+}
+function resetCardTimer(){ const ti=timerInfo(activeEx()); resetTimer(ti.seconds, ti.mode, ti.label); }
 function updateTimerUI(done){
   const disp=document.getElementById('timer-display'), btn=document.getElementById('timer-btn'), ring=document.getElementById('timer-ring');
   if(!disp) return;
@@ -564,7 +579,7 @@ function renderSlide(){
   const ti = timerInfo(ex), circ = 2*Math.PI*52;
   let timerBlock = '', restPresets = '';
   if(ti.mode!=='none'){
-    if(ti.mode==='rest'){ restPresets = `<div class="rest-presets"><button onclick="setRest(30)">30s</button><button onclick="setRest(60)">60s</button><button onclick="setRest(90)">90s</button></div>`; }
+    if(ti.mode==='rest'){ restPresets = `<div class="rest-presets"><button onclick="setRest(30)">30s</button><button onclick="setRest(60)">60s</button><button onclick="setRest(90)">90s</button><button onclick="setRest(120)">2m</button><button onclick="setRest(150)">2:30</button></div>`; }
     timerBlock = `<div class="timer-wrap">
       <div class="timer-head">${ti.mode==='hold'? 'Hold timer':'Rest timer'} &middot; <span class="timer-label">${ti.label}</span></div>
       <div class="timer-body">
@@ -574,9 +589,10 @@ function renderSlide(){
         </div>
         <div class="timer-controls">
           <button class="timer-btn" id="timer-btn" onclick="toggleTimer()">Start</button>
-          <button class="timer-reset" onclick="resetTimer(${ti.seconds}, '${ti.mode}', '${ti.label.replace(/'/g,"")}')">Reset</button>
+          <button class="timer-reset" onclick="resetCardTimer()">Reset</button>
         </div>
       </div>
+      <div class="timer-adjust"><button onclick="adjustTimer(-10)">&minus;10s</button><button onclick="adjustTimer(-5)">&minus;5s</button><button onclick="adjustTimer(5)">+5s</button><button onclick="adjustTimer(10)">+10s</button></div>
       ${restPresets}
     </div>`;
   }
