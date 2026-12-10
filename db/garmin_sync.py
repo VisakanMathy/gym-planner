@@ -23,7 +23,7 @@ DIR = pathlib.Path.home() / ".garminconnect"
 KEY_FILE = DIR / "personal-api.json"
 BEARER = DIR / "bearer.json"
 STATE = DIR / "sync-state.json"
-PA_ENV = pathlib.Path.home() / "n8n" / "pa.env"
+PA_ENV = pathlib.Path.home() / "calendar-pa" / ".env"
 METRIC_COLS = ["sleep_score", "sleep_min", "deep_min", "rem_min", "hrv_ms", "hrv_status", "resting_hr",
                "body_battery_high", "body_battery_low", "steps", "stress_avg", "vo2max"]   # what this API fills
 CHUNK = 28                       # days per range call (sleep refuses more than about a month)
@@ -90,7 +90,7 @@ def days_between(a, b):
 # ---------------------------------------------------------------- Telegram (through the PA bot)
 def telegram(text):
     token = next((l.split("=", 1)[1].strip().strip('"\'') for l in PA_ENV.read_text().splitlines()
-                  if l.strip().removeprefix("export ").startswith("PA_TELEGRAM_TOKEN=")), None) if PA_ENV.exists() else None
+                  if l.strip().removeprefix("export ").startswith("TELEGRAM_TOKEN=")), None) if PA_ENV.exists() else None
     chat = sb.ENV.get("TELEGRAM_CHAT_ID")
     if not token or not chat:
         print("no Telegram token/chat id; alert not sent:", text)
