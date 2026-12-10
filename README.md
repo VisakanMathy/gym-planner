@@ -6,8 +6,12 @@ Mobile web app that guides gym sessions one exercise at a time. Data (plan, sess
 - `index.html` + `app.js`: the app (static, served by GitHub Pages)
 - `db/schema.sql`: database tables and row-level security
 - `db/import_plan.py`: load `exercises.json` into the exercise catalogue and `plan.json` as a new plan version (`--inactive` to store without switching)
-- `db/split_exercises.py`: turn a plan with exercises written out inline into catalogue + a plan that points at it by id
 - `tools/extract_plan.mjs`: pull the plan out of the original single-file app
 - `db/garmin_key.py`: copy the Garmin personal API key (Garmin's official, read-only API) from 1Password to `~/.garminconnect/personal-api.json`; re-run after making a new key
 - `db/garmin_sync.py`: Garmin activities -> `activities`, sleep/HRV/resting HR/Body Battery/VO2max and estimated training load -> `daily_metrics`; `--days N` to backfill, `--dry-run` to preview
 - `tools/install_garmin_sync.sh`: run the sync hourly with launchd (`remove` to uninstall); log in `~/Library/Logs/gym-garmin-sync.log`
+
+## Coach bot
+- `bot/bot.py`: Telegram coach (@Vis_coach_bot). `run` (daemon, launchd `com.gymplanner.coach` via `tools/install_coach.sh`), `ask "…"` (dry), `nudge --dry-run`.
+- `bot/actions.py`: plan/profile ops; tip and weight fields auto-apply, the rest wait for a tap. `bot/nudge.py`: too-much/too-little rule checks. Tests: `.venv/bin/python -m unittest bot/test_bot.py`.
+- `db/snapshot.py`: the data bundle the coach reads.

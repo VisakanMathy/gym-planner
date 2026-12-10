@@ -373,6 +373,7 @@ async function finishSession(){
       if(w==null && r==null) return;
       rows.push({ activity_id:d.id, exercise:ex.name, exercise_id:exKey(ex), slot, set_no:k+1, weight_kg:w,
                   reps: hold ? null : (r==null?null:Math.round(r)), seconds: hold ? (r==null?null:Math.round(r)) : null,
+                  reps_in_tank: hold || num(s.rir)==null ? null : Math.max(0, Math.round(num(s.rir))),
                   done: d.checked[base.id] !== false, note: k===0 ? (d.notes[base.id]||null) : null });
     });
     // ticked with no numbers (warm-ups, mobility, or a lift not written down): still a record of what I did
@@ -547,10 +548,11 @@ function renderSlide(){
     const rows = sets.map((s,i)=>`<div class="set-row"><span class="set-no">${i+1}</span>
         <input inputmode="decimal" placeholder="kg" value="${esc(s.w)}" oninput="setVal(${i},'w',this.value)">
         <span class="x">×</span>
-        <input inputmode="numeric" placeholder="${repPh}" value="${esc(s.r)}" oninput="setVal(${i},'r',this.value)"></div>`).join('');
+        <input inputmode="numeric" placeholder="${repPh}" value="${esc(s.r)}" oninput="setVal(${i},'r',this.value)">${hold?'':`
+        <input class="rir" inputmode="numeric" placeholder="RIR" title="Reps left in the tank" value="${esc(s.rir||'')}" oninput="setVal(${i},'rir',this.value)">`}</div>`).join('');
     logBlock=`<div class="log-block">
-      <div class="set-head"><span>Set</span><span>Weight</span><span></span><span>${hold?'Seconds':'Reps'}</span></div>
-      ${rows}
+      <div class="sets${hold?'':' with-rir'}"><div class="set-head"><span>Set</span><span>Weight</span><span></span><span>${hold?'Seconds':'Reps'}</span>${hold?'':'<span title="Reps left in the tank">In tank</span>'}</div>
+      ${rows}</div>
       <div class="set-tools"><button onclick="addSet()">+ set</button>${sets.length>1?'<button onclick="removeSet()">− set</button>':''}</div>
       ${hint}
       <div class="log-row"><input type="text" placeholder="How it felt" value="${n}" oninput="setN(this.value)"></div>

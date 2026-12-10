@@ -148,6 +148,8 @@
   .set-head, .set-row { display:grid; grid-template-columns:28px 1fr 14px 1fr; gap:8px; align-items:center; }
   .set-head { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--ink-mute); margin-bottom:6px; }
   .set-row { margin-bottom:8px; }
+  .with-rir .set-head, .with-rir .set-row { grid-template-columns:28px 1fr 14px 1fr 54px; }
+  .set-row input.rir { padding:9px 6px; text-align:center; }
   .set-row input { font-family:inherit; font-size:16px; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:var(--paper); width:100%; min-width:0; }
   .set-no { font-size:13px; font-weight:700; color:var(--moss); text-align:center; }
   .x { color:var(--ink-mute); text-align:center; }

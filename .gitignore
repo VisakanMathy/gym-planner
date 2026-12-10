@@ -10,3 +10,7 @@ __pycache__/
 plan.inline.json
 exercises.json
 drafts/
+
+# coach agent: rulebook, guidelines and decisions are personal
+coach/
+.claude/

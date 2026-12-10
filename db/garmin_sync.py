@@ -12,7 +12,7 @@
   worked out from the activities (load_7d ~ Garmin's acute load, load_28d ~ chronic). The personal API has no training
   readiness or training status, so those columns only hold history from before the switch (2026-11-15).
 - The key: ~/.garminconnect/personal-api.json, written by db/garmin_key.py from 1Password. Read-only, and it expires.
-- Telegram (through the PA bot): a message when the sync starts failing and when it recovers, and a week before the key
+- Telegram (through the coach bot): a message when the sync starts failing and when it recovers, and a week before the key
   expires.
 """
 import collections, datetime as dt, json, os, pathlib, re, sys, traceback, urllib.parse, urllib.request
@@ -23,7 +23,6 @@ DIR = pathlib.Path.home() / ".garminconnect"
 KEY_FILE = DIR / "personal-api.json"
 BEARER = DIR / "bearer.json"
 STATE = DIR / "sync-state.json"
-PA_ENV = pathlib.Path.home() / "calendar-pa" / ".env"
 METRIC_COLS = ["sleep_score", "sleep_min", "deep_min", "rem_min", "hrv_ms", "hrv_status", "resting_hr",
                "body_battery_high", "body_battery_low", "steps", "stress_avg", "vo2max"]   # what this API fills
 CHUNK = 28                       # days per range call (sleep refuses more than about a month)
@@ -87,10 +86,9 @@ def days_between(a, b):
         a += dt.timedelta(days=1)
 
 
-# ---------------------------------------------------------------- Telegram (through the PA bot)
+# ---------------------------------------------------------------- Telegram (the coach bot, @Vis_coach_bot)
 def telegram(text):
-    token = next((l.split("=", 1)[1].strip().strip('"\'') for l in PA_ENV.read_text().splitlines()
-                  if l.strip().removeprefix("export ").startswith("TELEGRAM_TOKEN=")), None) if PA_ENV.exists() else None
+    token = sb.ENV.get("COACH_TELEGRAM_TOKEN")
     chat = sb.ENV.get("TELEGRAM_CHAT_ID")
     if not token or not chat:
         print("no Telegram token/chat id; alert not sent:", text)
