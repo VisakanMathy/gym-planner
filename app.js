@@ -19,7 +19,7 @@ let SPLIT = null;         // the live plan's split: { name, goal, days:[session 
 let doneThisWeek = {};    // session key -> the day I last did it, this week (Mon-Sun)
 let lastSets = {};        // exercise id -> {day, name, sets:[{weight_kg,reps,seconds}]}
 let EXERCISES = {};       // the catalogue: exercise id -> row from the exercises table
-let idx=0, dir=1, pos=0, loaded=false, view='workout';
+let idx=0, dir=1, loaded=false, view='workout';
 let videoView = false;
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -69,7 +69,7 @@ async function loadAll(){
     db.from('plans').select('id,version,plan').eq('active', true).limit(1),
     db.from('activities').select('id,day,session_key,started_at,data').eq('type','gym').eq('status','in_progress').order('started_at',{ascending:false}).limit(1),
     db.from('last_sets').select('exercise_id,exercise,weight_kg,reps,seconds,set_no,day'),
-    db.from('exercises').select('id,name,target,groups,imgs,caps,cues,vid,yt,svgs,aliases,source'),
+    db.from('exercises').select('id,name,target,groups,imgs,caps,cues,vid,yt,svgs,aliases,source,measure,per,load'),
     db.from('activities').select('session_key,day').eq('type','gym').eq('status','done').gte('day', mondayISO()),
   ]);
   const err = e1||e2||e3||e4||e5;
@@ -119,9 +119,14 @@ function hydrate(days){
 
 const CUR_KEY = 'current';
 function emptyDraft(){ return { checked:{}, sets:{}, notes:{}, swaps:{}, items:[] }; }
-function draft(){ return cur; }
+// Preview: a draft session shown on the real workout cards, with logging off. { items, state, head, foot, back }
+// While it's set, the cards read from it instead of the open session, and nothing is saved. Leaving the screen ends it.
+let preview = null;
+function startPreview(p){ endPreview(); preview = Object.assign({ state:emptyDraft(), back:idx }, p); idx = 0; dir = 1; videoView = false; renderSlide(); }
+function endPreview(){ if(preview){ idx = preview.back; preview = null; stopTick(); timer.running = false; } }
+function draft(){ return preview ? preview.state : cur; }
 // the exercises in the open session: the plan day's cards (if any) followed by anything added on the go
-function list(){ if(!cur) return []; return (cur.mode==='plan' ? (PLAN[cur.session_key]||[]) : []).concat(cur.items||[]); }
+function list(){ if(preview) return preview.items; if(!cur) return []; return (cur.mode==='plan' ? (PLAN[cur.session_key]||[]) : []).concat(cur.items||[]); }
 function sessTitle(){ return !cur ? '' : cur.mode==='plan' ? (SPLIT?.days.includes(cur.session_key) ? `${SPLIT.name}: ${SESSION_LABEL[cur.session_key]||cur.session_key}` : (SESSION_LABEL[cur.session_key]||cur.session_key)+' day') : 'Built as I go'; }
 function readLocal(day){ try { return JSON.parse(localStorage.getItem('gym-draft-'+day) || 'null'); } catch(e){ return null; } }
 function writeLocal(day, d){ try { localStorage.setItem('gym-draft-'+day, JSON.stringify(d)); } catch(e){} }
@@ -129,7 +134,7 @@ function clearLocal(day){ try { localStorage.removeItem('gym-draft-'+day); } cat
 
 let saveTimer = null;
 function saveState(){
-  if(!cur) return;
+  if(preview || !cur) return;
   cur.saved_at = Date.now();
   writeLocal(CUR_KEY, cur);
   clearTimeout(saveTimer);
@@ -156,40 +161,55 @@ async function pushDraft(){
 window.addEventListener('online', () => { if(cur) pushDraft(); });
 
 // ---------------------------------------------------------------- start / resume / discard
-function goHome(){ if(cur) { view='workout'; list().length ? renderSlide() : showPicker(); } else showStart(); }
+function goHome(){ endPreview(); if(cur) { view='workout'; list().length ? renderSlide() : showPicker(); } else showStart(); }
 let startKey = null;
-function pickStart(d){ startKey = d; document.getElementById('start-btn').textContent = 'Start ' + (SESSION_LABEL[d]||d); document.querySelectorAll('.pick.sess').forEach(b => b.setAttribute('aria-pressed', b.dataset.day === d)); }
+function pickStart(d){
+  startKey = d; document.getElementById('start-btn').textContent = 'Start ' + (SESSION_LABEL[d]||d);
+  document.querySelectorAll('.sess-item').forEach(el => { const on = el.dataset.day === d; el.classList.toggle('on', on); el.querySelector('.sess').setAttribute('aria-pressed', on); });
+}
+function openSess(d){                                  // one summary open at a time; again to close
+  document.querySelectorAll('.sess-item').forEach(el => {
+    const b = el.querySelector('.sess-more'), open = el.dataset.day === d && b.getAttribute('aria-expanded') !== 'true';
+    b.setAttribute('aria-expanded', open); el.querySelector('.pd-sum').hidden = !open;
+  });
+}
 function showStart(){
   view='start'; setTabs('start');
   const order = (PLAN_META.day_order || Object.keys(PLAN)).filter(d => PLAN[d]);
   const mine = SPLIT ? order.filter(d => SPLIT.days.includes(d)) : order, extra = order.filter(d => !mine.includes(d));
   const done = mine.filter(d => doneThisWeek[d]).length;
-  startKey = mine.find(d => !doneThisWeek[d]) || mine[0] || extra[0];          // the next one I haven't done this week
-  const row = d => `<button class="pick sess" data-day="${d}" aria-pressed="${d===startKey}" onclick="pickStart('${d}')"><span>${esc(SESSION_LABEL[d]||d)}</span>
-    <small>${PLAN[d].length} exercises${doneThisWeek[d] ? ` &middot; <b>&#10003; done ${esc(fmtDay(doneThisWeek[d]))}</b>` : ''}</small></button>`;
+  startKey = mine.find(d => !doneThisWeek[d]) || mine[0];          // the next one I haven't done this week
+  // the name picks the session for Start; the count and chevron open its summary
+  const row = d => `<div class="sess-item ${d===startKey ? 'on' : ''}" data-day="${d}"><div class="sess-top"><button class="sess" aria-pressed="${d===startKey}" onclick="pickStart('${d}')">${esc(SESSION_LABEL[d]||d)}
+      ${doneThisWeek[d] ? `<b>&#10003; done ${esc(fmtDay(doneThisWeek[d]))}</b>` : ''}</button>
+      <button class="sess-more" aria-expanded="false" aria-label="${PLAN[d].length} exercises in ${esc(SESSION_LABEL[d]||d)}" onclick="openSess('${d}')">${PLAN[d].length} exercises
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></button></div>
+    <div class="pd-sum" hidden>${pdSummary(PLAN_META, d)}</div></div>`;
   document.getElementById('root').innerHTML = `
     <div class="slide">
       ${SPLIT ? `<p class="home-eyebrow">You're on &middot; week of ${esc(fmtDay(mondayISO()))}</p>
-      <h2 class="ex-name">${esc(SPLIT.name)}</h2>
+      <div class="home-split"><h2 class="ex-name">${esc(SPLIT.name)}</h2><button id="switch-btn" aria-expanded="false" aria-controls="switch" onclick="toggleSwitch()">Switch</button></div>
+      <div id="switch" hidden></div>
       ${SPLIT.goal ? `<p class="ex-detail">${esc(SPLIT.goal)}</p>` : ''}
       <div class="week-bar" aria-hidden="true">${mine.map(d => `<i class="${doneThisWeek[d] ? 'on' : ''}"></i>`).join('')}</div>
       <p class="week-text">${done === mine.length ? `All ${done} sessions done this week` : `${done} of ${mine.length} sessions done this week`}</p>`
       : `<h2 class="ex-name">Start a session</h2>`}
-      <div class="form">
-        <div class="split"><div class="pick-list">${mine.map(row).join('')}</div>
-          ${extra.length ? `<div class="split-head"><b>Alongside it</b></div><div class="pick-list">${extra.map(row).join('')}</div>` : ''}</div>
-        <div class="finish"><button class="go" id="start-btn" onclick="startSession('plan', startKey)">Start ${esc(SESSION_LABEL[startKey]||startKey)}</button></div>
-      </div>
-      <div class="or"><span>or</span></div>
-      <p class="ex-detail">Off-plan day? Start empty and add each exercise as you get to it.</p>
-      <div class="finish"><button class="alt" onclick="startSession('custom')">Build as I go</button></div>
-      <a class="extra-link" onclick="showDrafts()">Draft splits</a>
-    </div>`;
+      <div class="pick-list">${mine.map(row).join('')}</div>
+    </div>
+    ${SPLIT ? `<div class="slide home-more">
+      <h2 class="ex-name">Additional sessions</h2>
+      <p class="ex-detail">Do these any time, whichever split you're on.</p>
+      <div class="pick-list">${extra.map(row).join('')}</div>
+    </div>` : ''}
+    <div class="home-bar"><button class="go" id="start-btn" onclick="startSession('plan', startKey)">Start ${esc(SESSION_LABEL[startKey]||startKey)}</button>
+      <button onclick="startSession('custom')">Build as I go</button>
+      <a class="extra-link" onclick="showDrafts()">Draft a split or session</a></div>`;
 }
 async function startSession(mode, key){
+  endPreview();
   cur = Object.assign(emptyDraft(), { mode, session_key: mode==='plan' ? key : 'custom', day: todayISO(), started_at: new Date().toISOString() });
   cur.saved_at = Date.now(); writeLocal(CUR_KEY, cur);
-  idx=0; dir=1; pos=0; pickGroup='';
+  idx=0; dir=1; pickGroups=[];
   pushDraft();
   goHome();
 }
@@ -228,6 +248,24 @@ const GROUPS = [
   ['arms',      'Arms',       /bicep|tricep|grip|(hammer|bicep|ez|barbell|dumbbell) curl|skull|\bdips?\b/],
   ['core',      'Core',       /core|\babs\b|oblique|anti-rotation|plank|dead bug|pallof|crunch|carry/],
   ['glutes',    'Glutes',     /glute|hip thrust|bridge/],
+  ['lats',      'Lats',       /\blats?\b|pulldown|pull-?up|chin-?up/],
+  ['upper-back','Upper back', /upper[- ]back|mid-back|\brow\b|face pull|pull-apart/],
+  ['lower-back','Lower back', /lower[- ]back|good morning|back extension/],
+  ['biceps',    'Biceps',     /bicep|(hammer|ez|barbell|dumbbell) curl/],
+  ['triceps',   'Triceps',    /tricep|skull|\bdips?\b/],
+  ['grip',      'Forearms & grip', /grip|farmer|dead hang|wrist|forearm/],
+  ['traps',     'Traps',      /\btraps?\b|shrug|farmer/],
+  ['upper-chest','Upper chest', /upper chest|incline.*(press|fly)/],
+  ['mid-chest', 'Mid chest',  /bench|chest press|push-?up|\bfly|flye/],
+  ['lower-chest','Lower chest', /lower chest|decline|incline push-?up/],
+  ['front-shoulders','Front shoulders', /shoulder press|overhead press|front raise/],
+  ['side-shoulders','Side shoulders', /lateral raise|side shoulder/],
+  ['rear-shoulders','Rear shoulders', /rear|face pull|pull-apart|reverse fly/],
+  ['abs',       'Abs',        /\babs\b|crunch|sit-?up|curl-?up|plank|dead bug|leg raise/],
+  ['obliques',  'Obliques',   /oblique|side plank|wood ?chop|twist/],
+  ['rotation',  'Rotation control', /rotation core|anti-rotation|pallof|wood ?chop|bird dog/],
+  ['rotator-cuff','Rotator cuff', /rotator|external rotation|internal rotation/],
+  ['quads',     'Quads',      /quad|squat|lunge|leg press|step-?up|split/],
   ['legs',      'Legs',       /quad|\blegs?\b|squat|lunge|step-?up|leg press|split/],
   ['hamstrings','Hamstrings', /hamstring|hinge|deadlift|\brdl\b|nordic|good morning/],
   ['calves',    'Calves & ankles', /calf|calves|ankle|\bfoot\b|pogo/],
@@ -239,17 +277,80 @@ function groupsOf(ex){
   if(e && e.groups && e.groups.length) return e.groups;
   const s = (ex.target || ex.name).toLowerCase(); return GROUPS.filter(g => g[2].test(s)).map(g => g[0]);
 }
-let pickGroup = '';
-function setPickGroup(g){ pickGroup = pickGroup === g ? '' : g; renderChips(); renderPicks(); }
-function renderChips(){
-  const all = [...library().values()];
-  const have = GROUPS.filter(g => all.some(x => groupsOf(x.ex).includes(g[0])));
-  document.getElementById('pick-chips').innerHTML = `<button class="chip ${pickGroup ? '' : 'on'}" onclick="setPickGroup('')">All</button>` +
-    have.map(g => `<button class="chip ${pickGroup === g[0] ? 'on' : ''}" onclick="setPickGroup('${g[0]}')">${esc(g[1])}</button>`).join('');
+// Muscle-group filters: any number at once, an exercise in any of them shows. Tap the chips, or type \ (or /) in the
+// search box and the start of a group: "\chest" then Enter, a space or a tap. Backspace in an empty box takes off the last one.
+// Some groups are parents: \legs, then quads, glutes, hamstrings… A parent covers all of its subgroups and the broad tag
+// (last in its row); choosing a subgroup narrows it down. TOP is the order of the first row.
+const PARENTS = [['p-chest','Chest',['upper-chest','mid-chest','lower-chest'],['chest']], ['p-back','Back',['lats','upper-back','traps','lower-back'],['back']],
+                 ['p-shoulders','Shoulders',['front-shoulders','side-shoulders','rear-shoulders','rotator-cuff'],['shoulders']], ['p-arms','Arms',['biceps','triceps','grip'],['arms']],
+                 ['p-legs','Legs',['quads','glutes','hamstrings','calves','hips'],['legs']],
+                 ['p-core','Core',['abs','obliques','rotation'],['core']]];
+const TOP = ['p-chest','p-back','p-shoulders','p-arms','p-legs','p-core','mobility'];
+const parentOf = k => PARENTS.find(p => p[2].includes(k) || p[3].includes(k)), subsOf = k => PARENTS.find(p => p[0] === k)?.[2] || [];
+const groupName = k => (PARENTS.find(p => p[0] === k) || GROUPS.find(g => g[0] === k))[1];
+const pickWanted = () => new Set(pickGroups.flatMap(k => { const p = PARENTS.find(p => p[0] === k); return p ? [...p[2], ...p[3]] : [k]; }));
+let pickGroups = [], pickHi = 0;
+// every parent that's on, itself or through one of its subgroups, in the order I chose them: each shows its own row
+const openParents = () => [...new Set(pickGroups.map(k => subsOf(k).length ? k : parentOf(k)?.[0]).filter(Boolean))];
+const FILTER = /(^|\s)[\\/]([a-z]*)$/i;
+const pickText = () => document.getElementById('pick-q').value.replace(FILTER, '').trim();       // the search without a half-typed filter
+// every filter with something in it, in order, each parent followed by its subgroups
+function pickHave(){
+  const has = new Set([...library().values()].flatMap(x => groupsOf(x.ex)));
+  return TOP.flatMap(k => { const p = PARENTS.find(p => p[0] === k); if(!p) return has.has(k) ? [k] : []; return [...p[2], ...p[3]].some(x => has.has(x)) ? [k, ...p[2].filter(x => has.has(x))] : []; });
+}
+function pickOptions(){
+  const m = FILTER.exec(document.getElementById('pick-q').value); if(!m) return null;
+  const t = m[2].toLowerCase(), hit = k => groupName(k).toLowerCase().startsWith(t) ? 0 : groupName(k).toLowerCase().split(/[^a-z]+/).some(w => w.startsWith(t)) ? 1 : 2;
+  const last = openParents().at(-1), near = k => last && parentOf(k)?.[0] === last ? 0 : 1;            // after \legs, its muscles lead the menu
+  return pickHave().filter(k => !pickGroups.includes(k) && hit(k) < 2).sort((a,b) => hit(a) - hit(b) || near(a) - near(b));
+}
+function togglePickGroup(k){
+  if(!k) pickGroups = [];
+  else if(pickGroups.includes(k)) pickGroups = pickGroups.filter(x => x !== k);
+  else pickGroups = [...pickGroups.filter(x => x !== parentOf(k)?.[0] && !subsOf(k).includes(x)), k];      // a subgroup takes over from its parent, a parent from its subgroups
+  renderChips(); renderPicks();
+}
+function choosePick(g){                                // from the typed menu: the filter goes on, the typed part goes away
+  const q = document.getElementById('pick-q'); q.value = q.value.replace(FILTER, '$1'); if(!q.value.trim()) q.value = '';
+  pickHi = 0; togglePickGroup(g); renderPickMenu(); q.focus();
+}
+function renderPickMenu(){
+  const opts = pickOptions(), box = document.getElementById('pick-menu'), q = document.getElementById('pick-q');
+  box.hidden = !opts; q.setAttribute('aria-expanded', !!opts); if(!opts){ q.removeAttribute('aria-activedescendant'); return; }
+  pickHi = Math.max(0, Math.min(pickHi, opts.length - 1));
+  box.innerHTML = opts.map((g,i) => `<div role="option" id="pick-opt-${i}" class="${i===pickHi?'on':''}" aria-selected="${i===pickHi}" onclick="choosePick('${g}')">${esc(groupName(g))}${parentOf(g) ? `<small>${esc(parentOf(g)[1])}</small>` : ''}</div>`).join('') || '<p>No muscle group like that.</p>';
+  if(opts.length){ q.setAttribute('aria-activedescendant', 'pick-opt-' + pickHi); const on = box.children[pickHi]; box.scrollTop = Math.max(0, on.offsetTop - box.offsetTop - box.clientHeight + on.offsetHeight); }
+}
+function pickInput(q){
+  const m = /(^|\s)[\\/]([a-z]+)\s$/i.exec(q.value);   // a space finishes a filter, so several can be typed in a row
+  if(m){ q.value = q.value.slice(0, -1); const o = pickOptions(); if(o.length) return choosePick(o[0]); q.value += ' '; }
+  pickHi = 0; renderPickMenu(); renderPicks();
+}
+function pickKeydown(e){
+  const q = e.target, opts = pickOptions();
+  if(e.key === 'Backspace' && !q.value && pickGroups.length){ e.preventDefault(); return togglePickGroup(pickGroups.at(-1)); }
+  if(!opts) return;
+  if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); pickHi += e.key === 'ArrowDown' ? 1 : -1; renderPickMenu(); }
+  else if(e.key === 'Enter' && opts.length){ e.preventDefault(); choosePick(opts[pickHi]); }
+  else if(e.key === 'Escape'){ e.preventDefault(); q.value = q.value.replace(FILTER, '$1'); renderPickMenu(); renderPicks(); }
+}
+function renderChips(){                                // filters that are on sit in the search box as tags; the rows below offer the rest
+  const have = pickHave(), chip = k => `<button class="chip" onclick="togglePickGroup('${k}')">${esc(groupName(k))}</button>`;
+  document.getElementById('pick-tags').innerHTML = pickGroups.map(k => `<button class="tag" aria-label="Remove filter ${esc(groupName(k))}" onclick="event.stopPropagation(); togglePickGroup('${k}'); document.getElementById('pick-q').focus()">${esc(groupName(k))} <span aria-hidden="true">&times;</span></button>`).join('');
+  document.getElementById('pick-q').placeholder = pickGroups.length ? '' : 'Search, or \\ to filter';
+  // top row: the groups. One that's open stays there, outlined, with its own row of muscles underneath.
+  const top = have.filter(k => !parentOf(k)), open = openParents();
+  document.getElementById('pick-chips').innerHTML = `<button class="chip ${pickGroups.length ? '' : 'on'}" onclick="togglePickGroup('')">All</button>`
+    + top.map(k => open.includes(k) ? chip(k).replace('class="chip"', 'class="chip open" aria-expanded="true"') : pickGroups.includes(k) ? '' : chip(k)).join('');
+  document.getElementById('pick-subs').innerHTML = open.map(p => {
+    const subs = subsOf(p).filter(k => have.includes(k) && !pickGroups.includes(k));
+    return subs.length ? `<div class="chips subs" role="group" aria-label="${esc(groupName(p))} muscles">${open.length > 1 ? `<span>${esc(groupName(p))}</span>` : ''}${subs.map(chip).join('')}</div>` : '';
+  }).join('');
 }
 let pickTo = null;       // where a pick goes: null = the open session, or { add(ex, slot), back, title } for a draft plan
 function showPicker(to){
-  pickTo = to || null; pickGroup = pickTo ? '' : pickGroup;
+  pickTo = to || null; pickPage = 0; pickKey = ''; pickHi = 0; if(pickTo) pickGroups = [];
   view='pick'; setTabs('pick');
   const n = list().length;
   document.getElementById('root').innerHTML = `
@@ -257,38 +358,49 @@ function showPicker(to){
     <div class="slide">
       <h2 class="ex-name">${pickTo ? pickTo.title : n ? 'Add an exercise' : 'What are you doing first?'}</h2>
       <p class="ex-detail">Search the plan and everything you've done before, or type a new one.</p>
-      <div class="log-row"><input id="pick-q" type="search" placeholder="e.g. row, squat, plank" autocomplete="off" oninput="renderPicks()"></div>
+      <div class="pick-box" onclick="document.getElementById('pick-q').focus()"><span id="pick-tags"></span><input id="pick-q" type="search" placeholder="Search, or \\ to filter" autocomplete="off" autocapitalize="off" role="combobox" aria-expanded="false" aria-controls="pick-menu" aria-label="Search exercises. Type a backslash to filter by muscle group" oninput="pickInput(this)" onkeydown="pickKeydown(event)"></div>
+      <div id="pick-menu" class="pick-menu" role="listbox" aria-label="Muscle groups" hidden></div>
       <div id="pick-chips" class="chips"></div>
+      <div id="pick-subs"></div>
       <div id="pick-list" class="pick-list"></div>
+      <div id="pick-pages" class="pages"></div>
     </div>`;
   renderChips(); renderPicks();
   document.getElementById('pick-q').focus();
 }
+const PER_PAGE = 10;
+let pickPage = 0, pickKey = '';
+function pickTurn(d){ pickPage += d; renderPicks(); document.getElementById('pick-chips').scrollIntoView({ block:'start' }); }
 function renderPicks(){
-  const q = document.getElementById('pick-q').value.trim(), ql = q.toLowerCase();
+  const q = pickText(), ql = q.toLowerCase(), wanted = pickWanted();
   const all = [...library().values()];
   const hits = all.filter(x => (!ql || x.ex.name.toLowerCase().includes(ql) || (x.ex.target||'').toLowerCase().includes(ql))
-                           && (!pickGroup || groupsOf(x.ex).includes(pickGroup)));
+                           && (!pickGroups.length || groupsOf(x.ex).some(g => wanted.has(g))));
   // things I've done before first (most recent), then the rest of the plan alphabetically
   // with a muscle group picked, the lifts come before the stretches and warm-ups for it
-  const soft = x => pickGroup && pickGroup !== 'mobility' && groupsOf(x.ex).includes('mobility') ? 1 : 0;
+  const soft = x => pickGroups.length && !pickGroups.includes('mobility') && groupsOf(x.ex).includes('mobility') ? 1 : 0;
   const first = x => pickTo?.first?.(x) ? 0 : 1;          // adding to a draft's section: its usual exercises lead
   hits.sort((a,b) => (first(a) - first(b)) || (soft(a) - soft(b)) || ((lastSets[exKey(b.ex)]?.day||'').localeCompare(lastSets[exKey(a.ex)]?.day||'')) || a.ex.name.localeCompare(b.ex.name));
-  const shown = hits.slice(0, 60);
+  const key = ql + '|' + pickGroups; if(key !== pickKey){ pickKey = key; pickPage = 0; }        // a new search starts at the first page
+  const pages = Math.max(1, Math.ceil(hits.length / PER_PAGE)); pickPage = Math.min(pickPage, pages - 1);
+  const from = pickPage * PER_PAGE, shown = hits.slice(from, from + PER_PAGE);
   PICKS = shown;
   let html = shown.map((x,i) => {
     const last = lastSets[exKey(x.ex)];
     const sub = [x.ex.target, last ? 'last ' + fmtDay(last.day) : ''].filter(Boolean).join(' · ');
-    return `<button class="pick${pickTo ? ' with-pic' : ''}" onclick="addItem(${i})">${pickTo ? exThumb(exKey(x.ex)) : ''}<span>${esc(x.ex.name)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
+    const pick = `<button class="pick" onclick="addItem(${i})"><span>${esc(x.ex.name)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
+    return pickTo ? `<div class="pick-pic">${exEye(exKey(x.ex))}${pick}</div>` : pick;
   }).join('');
   if(q && slugify(q) && !all.some(x => exKey(x.ex) === slugify(q))) html += `<button class="pick new" onclick="addNew()"><span>+ Add “${esc(q)}”</span><small>New exercise</small></button>`;
-  if(!html) html = `<div class="empty">${pickGroup ? 'Nothing in this group yet.' : 'Type an exercise name to add it.'}</div>`;
+  if(!html) html = `<div class="empty">${pickGroups.length ? 'Nothing matches those filters.' : 'Type an exercise name to add it.'}</div>`;
   document.getElementById('pick-list').innerHTML = html;
+  document.getElementById('pick-pages').innerHTML = pages < 2 ? '' : `<button onclick="pickTurn(-1)" ${pickPage ? '' : 'disabled'}>Previous</button>
+    <span role="status">${from+1}&ndash;${from+shown.length} of ${hits.length}</span><button onclick="pickTurn(1)" ${pickPage < pages-1 ? '' : 'disabled'}>Next</button>`;
 }
 let PICKS = [];
 function addItem(i){ const x = PICKS[i]; if(x) pushItem(x.ex, x.slot); }
 // a new exercise: the database adds it to the catalogue when its first set is saved (sets_fill_exercise)
-function addNew(){ const name = document.getElementById('pick-q').value.trim(); if(slugify(name)) pushItem({ name, exercise:slugify(name), detail:'', log:true }, null); }
+function addNew(){ const name = pickText(); if(slugify(name)) pushItem({ name, exercise:slugify(name), detail:'', log:true }, null); }
 function pushItem(src, slot){
   if(pickTo) return pickTo.add(src, slot);
   const { alts, id, ...ex } = src;                       // an added exercise is exactly what I picked: no swapping
@@ -307,13 +419,12 @@ function removeItem(){
 
 // ---------------------------------------------------------------- the workout cards
 function exId(){ return list()[idx].id; }
-function toggleVideoView(){ videoView=!videoView; renderSlide(); }
 function activeEx(){
   const base = list()[idx];
   const v = draft().swaps[base.id];
   if(!v || !base.alts || !base.alts[v-1]) return base;
   const a = base.alts[v-1];
-  return { id:base.id, stage:base.stage, detail:base.detail, log:base.log, rest:(a.rest||base.rest), prog:(a.prog||base.prog),
+  return { id:base.id, stage:base.stage, detail:(a.detail||base.detail), log:(a.log ?? base.log), rest:(a.rest||base.rest), prog:(a.prog||base.prog),
            exercise:exKey(a), name:a.name, target:a.target, startW:a.startW, imgs:a.imgs, svgs:a.svgs, caps:a.caps, cues:a.cues, vid:a.vid, yt:a.yt, alts:base.alts };
 }
 function cycleSwap(){
@@ -322,11 +433,11 @@ function cycleSwap(){
   const cur = draft().swaps[base.id]||0;
   draft().swaps[base.id] = (cur+1) % (base.alts.length+1);
   delete draft().sets[base.id];                  // a different exercise: start its sets fresh
-  saveState(); pos=0; renderSlide();
+  saveState(); renderSlide();
 }
-function resetSwap(){ draft().swaps[exId()]=0; delete draft().sets[exId()]; saveState(); pos=0; renderSlide(); }
+function resetSwap(){ draft().swaps[exId()]=0; delete draft().sets[exId()]; saveState(); renderSlide(); }
 
-function go(d){ const n=idx+d; if(n<0||n>=list().length) return; dir=d; idx=n; pos=0; renderSlide(); }
+function go(d){ const n=idx+d; if(n<0||n>=list().length) return; dir=d; idx=n; renderSlide(); }
 // Ticking done moves on to the next card (after a beat, so the tick registers); unticking stays put.
 function toggleDone(){
   const d=draft(), id=exId(); d.checked[id]=!d.checked[id]; saveState();
@@ -348,8 +459,8 @@ function setsFor(ex){
 // Sets with numbers count as done when I save (unless I've unticked the exercise), without ticking the box:
 // the tick stays mine, so tapping it always means "done, next card".
 function setVal(i, field, v){ const ex=activeEx(); setsFor(ex)[i][field]=v; saveState(); }
-function hasNumbers(id){ return (cur.sets[id]||[]).some(s => String(s.w||'').trim() || String(s.r||'').trim()); }
-function exDone(id){ return cur.checked[id] === true || (cur.checked[id] !== false && hasNumbers(id)); }
+function hasNumbers(id){ return (draft().sets[id]||[]).some(s => String(s.w||'').trim() || String(s.r||'').trim()); }
+function exDone(id){ return draft().checked[id] === true || (draft().checked[id] !== false && hasNumbers(id)); }
 function refreshDone(id){
   const on = !!cur.checked[id], el = document.querySelector('.done-toggle');
   if(el){ el.className = 'done-toggle' + (on?' checked':''); el.querySelector('input').checked = on; el.lastChild.textContent = on ? 'Done' : 'Mark as done'; }
@@ -361,6 +472,7 @@ function applyWeight(w){ const ex=activeEx(); setsFor(ex).forEach(s=>{ if(!s.w) 
 const num = v => { const m = String(v||'').replace(',', '.').match(/-?\d+(\.\d+)?/); return m ? parseFloat(m[0]) : null; };
 function fmtKg(x){ return x==null ? '' : (Math.round(x*10)/10)+'kg'; }
 
+const loadOf = ex => LOADS[EXERCISES[exKey(ex)]?.load];      // what this exercise's weight number means (loads.js)
 function suggestion(ex){
   const last = lastSets[exKey(ex)];
   if(!last || !last.sets.length) return null;
@@ -370,10 +482,11 @@ function suggestion(ex){
   const what = last.sets.map(s => hold ? (s.seconds!=null ? s.seconds+'s' : '–') : (s.reps ?? '–')).join(', ');
   const dayTxt = new Date(last.day+'T12:00').toLocaleDateString(undefined,{day:'numeric',month:'short'});
   let next = null;
-  if(!hold && w!=null && sp.hi && last.sets.length >= sp.n && last.sets.every(s => (s.reps||0) >= sp.hi)){
-    next = w + 2;     // double progression: every set at the top of the range -> move up (2kg is the smallest dumbbell step)
+  const load = loadOf(ex), each = load === LOADS.hands ? ' each hand' : '';
+  if(!hold && w!=null && sp.hi && (!load || load.step) && last.sets.length >= sp.n && last.sets.every(s => (s.reps||0) >= sp.hi)){
+    next = w + (load ? load.step : 2);     // double progression: every set at the top of the range -> move up (2kg is the smallest dumbbell step)
   }
-  return { text:`Last time (${dayTxt}): ${w!=null?fmtKg(w)+' × ':''}${what}`, w, next };
+  return { text:`Last time (${dayTxt}): ${w!=null?fmtKg(w)+each+' × ':''}${what}`, w, next, each };
 }
 
 async function finishSession(){
@@ -482,38 +595,57 @@ function updateTimerUI(done){
   if(ring){ const frac = timer.total? (timer.remaining/timer.total):0; ring.style.strokeDashoffset = 2*Math.PI*52*(1-frac); }
 }
 
-function setPos(p){
-  pos=p;
-  const ex=activeEx();
-  const imgEl=document.getElementById('ex-img'), capEl=document.getElementById('pos-pill'), svgStage=document.getElementById('svg-stage');
-  if(imgEl && ex.imgs){ imgEl.src=imgSrc(ex.imgs[p]); }
-  if(svgStage && ex.svgs){ svgStage.innerHTML = ex.svgs[p] + `<span class="pos-pill" id="pos-pill">${ex.caps[p]||ex.caps[0]}</span>`; }
-  if(capEl && !svgStage){ capEl.textContent=ex.caps[p]||ex.caps[0]; }
-  document.querySelectorAll('.pos-toggle button').forEach((b,i)=>b.className = i===p?'active':'');
+// How to do an exercise: picture or video with the switch, the position buttons and the cues. One component, used on the
+// workout cards (key 'card') and in the how-to viewer (key 'viewer'). Switching redraws only this part of the page.
+const HOWTO = {};
+function howTo(ex, key, video){ HOWTO[key] = { ex, video:!!video, pos:0 }; return `<div data-howto="${key}">${howToInner(key)}</div>`; }
+function howToSet(key, change){
+  Object.assign(HOWTO[key], change); if(key === 'card') videoView = HOWTO[key].video;       // the next card opens the same way
+  document.querySelector(`[data-howto="${key}"]`).innerHTML = howToInner(key);
+}
+function howToInner(key){
+  const { ex, video, pos } = HOWTO[key], caps = ex.caps || [], pics = ex.svgs || ex.imgs || [], hasPic = pics.length > 0;
+  const showVideo = video || (!hasPic && ex.yt);       // no photo or drawing: show the video straight away
+  let media = '';
+  if(showVideo) media = ex.yt
+    ? `<iframe src="https://www.youtube-nocookie.com/embed/${esc(ex.yt)}?rel=0&playsinline=1" title="${esc(ex.name)} demo" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe>`
+    : `<div class="video-missing">No video picked for this one yet<a href="${videoUrl(ex.vid||ex.name)}" target="_blank" rel="noopener">Search YouTube</a></div>`;
+  else if(hasPic) media = (ex.svgs ? ex.svgs[pos] : `<img src="${imgSrc(ex.imgs[pos])}" alt="${esc(ex.name)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
+        <div class="photo-fallback">Image couldn't load. Try the video instead.</div>`) + (caps.length ? `<span class="pos-pill">${esc(caps[pos]||caps[0])}</span>` : '');
+  if(media) media = `<div class="media-wrap">${hasPic ? `<button class="view-switch" onclick="howToSet('${key}',{video:${!video}})">${video ? 'Picture' : '&#9654; Video'}</button>` : ''}<div class="photo-stage">${media}</div></div>`;
+  const toggle = !showVideo && pics.length > 1 && caps.length > 1
+    ? `<div class="pos-toggle">${[0,1].map(i => `<button class="${i===pos?'active':''}" aria-pressed="${i===pos}" onclick="howToSet('${key}',{pos:${i}})">${esc(caps[i])}</button>`).join('')}</div>` : '';
+  const cues = (ex.cues||[]).map(c => `<li${/video|no photo/i.test(c) ? ' class="watch"' : ''}>${esc(c)}</li>`).join('');
+  return media + toggle + (cues ? `<ul class="cues">${cues}</ul>` : '');
 }
 
 // ---------------------------------------------------------------- top bar
 function setTabs(active){
+  if(active !== 'preview') endPreview();
   const bar = document.getElementById('tabs');
-  if(cur && active && active !== 'start'){
+  if(cur && active !== 'preview' && active && active !== 'start'){
     const at = cur.started_at ? new Date(cur.started_at).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }) : '';
     bar.innerHTML = `<span class="sess-name" onclick="goHome()">${esc(sessTitle())}</span><span class="sess-at">${at ? 'started ' + at : ''}</span>
       <button class="sess-discard" onclick="discardSession()">Discard</button>`;
     bar.style.display = '';
   } else { bar.innerHTML = ''; bar.style.display = 'none'; }
-  document.getElementById('btn-history').className = 'icon-btn' + (active==='history'?' active':'');
-  document.getElementById('btn-drafts').className = 'icon-btn' + (active==='drafts'?' active':'');
-  document.getElementById('btn-log').className = 'icon-btn' + (active==='log'?' active':'');
+  // the icon for where I am is highlighted; home is the start page, or the session when one is open
+  const at = { start:'home', workout:'home', pick:pickTo ? 'drafts' : 'home', drafts:'drafts', preview:'drafts', log:'log', history:'history' }[active];
+  for(const k of ['home','drafts','log','history']){
+    const b = document.getElementById('btn-'+k); b.classList.toggle('active', k === at); k === at ? b.setAttribute('aria-current','page') : b.removeAttribute('aria-current');
+  }
 }
 
 function renderSlide(){
   if(!loaded) return;
-  if(!cur) return showStart();
-  const list=window.list(); if(!list.length) return showPicker();
+  if(!cur && !preview) return showStart();
+  const list=window.list();
+  if(!list.length && preview){ view='preview'; setTabs('preview'); document.getElementById('root').innerHTML = preview.head + '<div class="slide"><div class="empty">Nothing in this session yet.</div></div>' + preview.foot; return; }
+  if(!list.length) return showPicker();
   if(idx >= list.length) idx = list.length - 1;
-  view='workout'; setTabs('workout');
+  view = preview ? 'preview' : 'workout'; setTabs(view);
   const baseEx=list[idx], ex=activeEx(), d=draft();
-  pos=0;
+ 
   const isDone=!!d.checked[baseEx.id];
   const enter = dir>=0?'24px':'-24px';
 
@@ -525,34 +657,7 @@ function renderSlide(){
   const aL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>';
   const aR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>';
 
-  let mediaStage;
-  if(ex.svgs){ mediaStage = `<div class="photo-stage" id="svg-stage">${ex.svgs[0]}<span class="pos-pill" id="pos-pill">${ex.caps[0]}</span></div>`; }
-  else if(ex.svg){ mediaStage = `<div class="photo-stage">${ex.svg}<span class="pos-pill" id="pos-pill">${ex.caps[0]}</span></div>`; }
-  else if(ex.imgs){
-    mediaStage = `<div class="photo-stage">
-        <img id="ex-img" src="${imgSrc(ex.imgs[0])}" alt="${esc(ex.name)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
-        <div class="photo-fallback">Image couldn't load — tap "Watch a real demo" below</div>
-        <span class="pos-pill" id="pos-pill">${ex.caps[0]}</span>
-      </div>`;
-  } else { mediaStage = ''; }
-  const hasPic = !!mediaStage;                         // no photo or drawing: show the video straight away
-  if(videoView || (!hasPic && ex.yt)){
-    mediaStage = ex.yt
-      ? `<div class="photo-stage"><iframe src="https://www.youtube-nocookie.com/embed/${ex.yt}?rel=0&playsinline=1" title="${esc(ex.name)} demo" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe></div>`
-      : `<div class="photo-stage"><div class="video-missing">No video picked for this one yet<a href="${videoUrl(ex.vid)}" target="_blank" rel="noopener">Search YouTube</a></div></div>`;
-  }
-  if(mediaStage){ mediaStage = `<div class="media-wrap">${hasPic ? `<button class="view-switch" onclick="toggleVideoView()">${videoView ? 'Picture' : '&#9654; Video'}</button>` : ''}${mediaStage}</div>`; }
-
-  let posToggle='';
-  if(!videoView && ((ex.imgs && ex.imgs.length>1) || (ex.svgs && ex.svgs.length>1)) && ex.caps.length>1){
-    posToggle = `<div class="pos-toggle"><button class="active" onclick="setPos(0)">${ex.caps[0]}</button><button onclick="setPos(1)">${ex.caps[1]}</button></div>`;
-  }
-
-  let cues='<ul class="cues">';
-  (ex.cues||[]).forEach(c=>{ const cls = c.toLowerCase().includes('video')||c.toLowerCase().includes('no photo') ? ' class="watch"' : ''; cues+=`<li${cls}>${c}</li>`; });
-  cues+='</ul>';
-
-  const doneToggle = `<label class="done-toggle ${isDone?'checked':''}"><input type="checkbox" ${isDone?'checked':''} onchange="toggleDone()">${isDone?'Done':'Mark as done'}</label>`;
+  const doneToggle = preview ? '' : `<label class="done-toggle ${isDone?'checked':''}"><input type="checkbox" ${isDone?'checked':''} onchange="toggleDone()">${isDone?'Done':'Mark as done'}</label>`;
   let logBlock;
   if(ex.log){
     const sets = setsFor(ex), sp = setPlan(ex.detail), hold = parseHold(ex.detail) !== null;
@@ -560,34 +665,37 @@ function renderSlide(){
     const sug = suggestion(ex);
     const anyW = sets.some(s=>s.w);
     let hint='';
-    if(sug){
+    if(preview){ hint = (ex.startW ? `<div class="wt-hint">Current progression: ${esc(ex.startW)}</div>` : '') + (sug ? `<div class="wt-hint suggest">${esc(sug.text)}</div>` : ''); }
+    else if(sug){
       hint = `<div class="wt-hint suggest">${esc(sug.text)}</div>`;
-      if(!anyW && sug.next!=null) hint += `<div class="wt-hint" onclick="applyWeight('${sug.next}')">Every set hit ${sp.hi} last time — try ${fmtKg(sug.next)} &middot; tap to use</div>`;
-      else if(!anyW && sug.w!=null) hint += `<div class="wt-hint" onclick="applyWeight('${sug.w}')">Use ${fmtKg(sug.w)} again &middot; tap to fill</div>`;
+      if(!anyW && sug.next!=null) hint += `<div class="wt-hint" onclick="applyWeight('${sug.next}')">Every set hit ${sp.hi} last time — try ${fmtKg(sug.next)}${sug.each} &middot; tap to use</div>`;
+      else if(!anyW && sug.w!=null) hint += `<div class="wt-hint" onclick="applyWeight('${sug.w}')">Use ${fmtKg(sug.w)}${sug.each} again &middot; tap to fill</div>`;
     } else if(ex.startW && !anyW){
-      hint=`<div class="wt-hint suggest">Suggested start: ${esc(ex.startW)}<span class="wt-note"> — adjust to how it feels</span></div>`;
+      hint=`<div class="wt-hint suggest">Current progression: ${esc(ex.startW)}<span class="wt-note"> — adjust to how it feels</span></div>`;
     }
     const repPh = hold ? 'secs' : (sp.lo ? (sp.lo===sp.hi ? String(sp.lo) : sp.lo+'-'+sp.hi) : 'reps');
+    const off = preview ? 'disabled' : '';
     const rows = sets.map((s,i)=>`<div class="set-row"><span class="set-no">${i+1}</span>
-        <input inputmode="decimal" placeholder="kg" value="${esc(s.w)}" oninput="setVal(${i},'w',this.value)">
+        <input ${off} inputmode="decimal" placeholder="kg" value="${esc(s.w)}" oninput="setVal(${i},'w',this.value)">
         <span class="x">×</span>
-        <input inputmode="numeric" placeholder="${repPh}" value="${esc(s.r)}" oninput="setVal(${i},'r',this.value)">${hold?'':`
-        <input class="rir" inputmode="numeric" placeholder="RIR" title="Reps left in the tank" value="${esc(s.rir||'')}" oninput="setVal(${i},'rir',this.value)">`}</div>`).join('');
+        <input ${off} inputmode="numeric" placeholder="${repPh}" value="${esc(s.r)}" oninput="setVal(${i},'r',this.value)">${hold?'':`
+        <input ${off} class="rir" inputmode="numeric" placeholder="RIR" title="Reps left in the tank" value="${esc(s.rir||'')}" oninput="setVal(${i},'rir',this.value)">`}</div>`).join('');
     logBlock=`<div class="log-block">
-      <div class="sets${hold?'':' with-rir'}"><div class="set-head"><span>Set</span><span>Weight</span><span></span><span>${hold?'Seconds':'Reps'}</span>${hold?'':'<span title="Reps left in the tank">In tank</span>'}</div>
+      <div class="sets${hold?'':' with-rir'}"><div class="set-head"><span>Set</span><span>${esc(loadOf(ex)?.unit === 'band' ? 'Weight' : loadOf(ex)?.unit || 'Weight')}</span><span></span><span>${hold?'Seconds':'Reps'}</span>${hold?'':'<span title="Reps left in the tank">In tank</span>'}</div>
       ${rows}</div>
-      <div class="set-tools"><button onclick="addSet()">+ set</button>${sets.length>1?'<button onclick="removeSet()">− set</button>':''}</div>
+      ${ex.log && loadOf(ex) === LOADS.hands && !preview ? '<p class="wt-each">Two dumbbells: write the weight of one.</p>' : ''}
+      ${preview ? '' : `<div class="set-tools"><button onclick="addSet()">+ set</button>${sets.length>1?'<button onclick="removeSet()">− set</button>':''}</div>`}
       ${hint}
-      <div class="log-row"><input type="text" placeholder="How it felt" value="${n}" oninput="setN(this.value)"></div>
+      ${preview ? '' : `<div class="log-row"><input type="text" placeholder="How it felt" value="${n}" oninput="setN(this.value)"></div>`}
       ${doneToggle}</div>`;
   } else {
-    logBlock=`<div class="log-block">${doneToggle}</div>`;
+    logBlock = preview ? '' : `<div class="log-block">${doneToggle}</div>`;
   }
 
   const atStart=idx===0, atEnd=idx===list.length-1;
   const nav=`<div class="nav"><button class="prev" onclick="go(-1)" ${atStart?'disabled':''}>${aL} Prev</button><button class="next" onclick="go(1)" ${atEnd?'disabled':''}>Next ${aR}</button></div>`;
   const nAdded = (d.items||[]).length;
-  const finish = atEnd ? `<div class="finish"><button class="alt" onclick="showPicker()">+ Add another exercise</button></div>
+  const finish = preview ? '' : atEnd ? `<div class="finish"><button class="alt" onclick="showPicker()">+ Add another exercise</button></div>
                           <div class="finish"><button onclick="finishSession()">Finish &amp; save</button></div>`
                        : `<a class="extra-link" onclick="showPicker()">+ Add an exercise${d.mode==='plan' && nAdded ? ` (${nAdded} added)` : ''}</a>`;
   const removeLink = baseEx.added ? `<a class="extra-link" onclick="removeItem()">Remove from this session</a>` : '';
@@ -623,18 +731,17 @@ function renderSlide(){
   }
 
   document.getElementById('root').innerHTML = `
+    ${preview ? preview.head : ''}
     <div class="counter">${STAGE_LABEL[ex.stage]||''} &middot; ${idx+1} of ${list.length}</div>
     ${dots}
     <div class="slide" style="--enter:${enter}">
       <span class="stage-badge stage-${ex.stage}">${STAGE_LABEL[ex.stage]||''}</span>
       <h2 class="ex-name">${esc(ex.name)}</h2>
-      ${ex.detail ? `<p class="ex-detail">${ex.detail}</p>` : ''}
-      ${ex.target ? `<div class="target-pill">${ex.target}</div>` : ''}
+      ${ex.detail ? `<p class="ex-detail">${esc(ex.detail)}</p>` : ''}
+      ${ex.target ? `<div class="target-pill">${esc(ex.target)}</div>` : ''}
       ${swapControl}
-      ${mediaStage}
-      ${posToggle}
-      ${cues}
-      ${ex.prog ? `<div class="prog-note"><span class="prog-label">Progression</span>${ex.prog}</div>` : ''}
+      ${howTo(ex, 'card', videoView)}
+      ${ex.prog ? `<div class="prog-note"><span class="prog-label">Tip</span>${esc(ex.prog)}</div>` : ''}
       <a class="videolink" href="${ex.yt ? 'https://www.youtube.com/watch?v='+ex.yt : videoUrl(ex.vid||ex.name)}" target="_blank" rel="noopener">${playIcon} ${ex.yt ? 'Open on YouTube' : 'Watch a real demo'}</a>
       ${logBlock}
       ${timerBlock}
@@ -642,6 +749,7 @@ function renderSlide(){
       ${finish}
       ${removeLink}
     </div>
+    ${preview ? preview.foot : ''}
     <p class="credit">Exercise photos from the public-domain free-exercise-db. Equipment may differ slightly from your plan — the movement is what matters.</p>`;
   const _ti = timerInfo(ex); stopTick(); timer.running=false; timer.total=_ti.seconds; timer.remaining=_ti.seconds; timer.mode=_ti.mode; timer.label=_ti.label; updateTimerUI();
 }
@@ -649,16 +757,15 @@ function renderSlide(){
 // ---------------------------------------------------------------- history
 function fmtDay(iso){ return new Date(iso+'T12:00').toLocaleDateString(undefined,{weekday:'short', day:'numeric', month:'short'}); }
 const backIcon = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>';
-const back = () => `<span class="backlink" onclick="goHome()">${backIcon} ${cur ? 'Back to the session' : 'Back'}</span>`;
 
 async function showHistory(){
   view='history'; setTabs('history');
-  document.getElementById('root').innerHTML = back() + '<div class="loading">Loading&hellip;</div>';
+  document.getElementById('root').innerHTML = '<div class="loading">Loading&hellip;</div>';
   const { data, error } = await db.from('activities')
     .select('id,day,type,session_key,title,duration_min,distance_km,effort,notes,source,sets(exercise,set_no,weight_kg,reps,seconds,done,note)')
     .eq('status','done').order('day',{ascending:false}).order('created_at',{ascending:false}).limit(40);
-  if(error){ document.getElementById('root').innerHTML = back() + `<div class="empty">${esc(error.message)}</div>`; return; }
-  let html = back();
+  if(error){ document.getElementById('root').innerHTML = `<div class="empty">${esc(error.message)}</div>`; return; }
+  let html = '';
   if(!data.length){ html += '<div class="empty">Nothing saved yet.<br>Finish a gym session, or log a run or other sport with <b>+</b>.</div>'; }
   html += '<div class="history-wrap">';
   for(const a of data){
@@ -691,7 +798,7 @@ async function deleteActivity(id){
 function showLog(){
   view='log'; setTabs('log');
   const opts = SPORTS.map(([k,l]) => `<option value="${k}">${l}</option>`).join('');
-  document.getElementById('root').innerHTML = back() + `
+  document.getElementById('root').innerHTML = `
     <div class="slide">
       <h2 class="ex-name">Log an activity</h2>
       <p class="ex-detail">Runs, football, swims, climbs, anything outside the gym cards. Garmin will fill runs in automatically later.</p>
@@ -737,7 +844,7 @@ function snapBack(card){
 }
 document.addEventListener('touchstart', e => {
   drag = null;
-  if(view !== 'workout' || e.touches.length !== 1 || e.target.closest('input, textarea, select, iframe')) return;
+  if((view !== 'workout' && view !== 'preview') || e.touches.length !== 1 || e.target.closest('input, textarea, select, iframe')) return;
   const card = e.target.closest('.slide'); if(!card) return;
   const t = e.touches[0];
   drag = { card, x:t.clientX, y:t.clientY, dx:0, vx:0, lastX:t.clientX, lastT:performance.now(), lock:null };

@@ -7,7 +7,7 @@ and exercises typed in on the phone are added to exercises.json. The coach calls
 """
 import datetime as dt, json, pathlib, shutil, sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-FIELDS = ("id", "aliases", "source", "name", "target", "imgs", "caps", "cues", "vid", "yt", "svgs", "groups")
+FIELDS = ("id", "aliases", "source", "name", "target", "imgs", "caps", "cues", "vid", "yt", "svgs", "groups", "measure", "per", "load")
 
 
 def used_ids(plan):

@@ -1,6 +1,6 @@
 """Plan and profile changes the coach asks for, as a list of small ops.
 
-    {"op": "set", "slot": "upperH:dumbbell-chest-press", "field": "startW", "value": "16kg", "why": "..."}
+    {"op": "set", "slot": "upperH:dumbbell-chest-press", "field": "startW", "value": {"now": {"one_dumbbell_kg": 16}, "aim": {"one_dumbbell_kg": 18}}, "why": "..."}
     {"op": "swap", "slot": "lower:nordic-curl", "exercise": "lying-leg-curl", "why": "..."}
     {"op": "profile", "path": "sports.football.usual_day", "value": "Saturday", "why": "..."}
 
@@ -9,10 +9,11 @@ bumps under double progression and card tips. Everything else waits for Vis's ta
 Applying writes plan.json / db/profile.json (backup first) and publishes the next plan version through
 db/import_plan.py, which also uploads the catalogue and profile.
 """
-import copy, datetime as dt, json, pathlib, re, shutil, subprocess, sys
+import copy, datetime as dt, json, pathlib, re, shutil, subprocess, sys, threading, uuid
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO / "db"))
+sys.path[:0] = [str(REPO / "db"), str(REPO / "bot")]
+import loads
 
 AUTO_FIELDS = {"prog", "cues", "startW"}
 GATED_FIELDS = {"detail", "rest", "log", "stage"}
@@ -21,6 +22,10 @@ DECISIONS = REPO / "coach" / "decisions.md"
 
 class Bad(ValueError):
     pass
+
+
+def slug(t):
+    return re.sub(r"[^a-z0-9]+", "-", str(t).lower()).strip("-")       # same rule as schema.sql
 
 
 def is_auto(op):
@@ -53,9 +58,16 @@ def check_shape(op):
     elif kind == "profile":
         if not op.get("path") or "value" not in op:
             raise Bad("profile needs path and value")
-    elif kind == "plan_request":
-        if not str(op.get("summary") or "").strip():
-            raise Bad("plan_request needs summary (the agreed plan, in full)")
+    elif kind == "plan_draft":
+        ses = op.get("sessions")
+        if not str(op.get("name") or "").strip() or not isinstance(ses, list) or not ses:
+            raise Bad("plan_draft needs name and sessions")
+        for x in ses:
+            if not isinstance(x, dict) or not x.get("main"):
+                raise Bad("every plan_draft session needs main exercises")
+            for stage in ("warmup", "main", "cooldown"):
+                if not all(isinstance(e, dict) and slug(e.get("exercise") or "") for e in x.get(stage) or []):
+                    raise Bad("every plan_draft exercise needs an exercise id")
     else:
         raise Bad(f"unknown op {kind!r}")
 
@@ -89,16 +101,30 @@ def set_path(obj, path, value):
             raise Bad(f"{'.'.join(keys[:i])} is not an object")
 
 
+def progression(v, ex):
+    """A current progression given as named fields ({"now": {...}, "aim": {...}}), as the stored text for this exercise's load."""
+    if not isinstance(v, dict):
+        raise Bad(f"the current progression must be named fields, not {v!r}")
+    try:
+        text = loads.progression(v.get("now"), v.get("aim"), ex.get("load"))
+    except (ValueError, TypeError) as e:
+        raise Bad(f"{ex.get('id')}: {e}")
+    if not text:
+        raise Bad(f"{ex.get('id')}: no weight given")
+    return text
+
+
 def apply_ops(ops, plan, exercises, profile):
     """Pure: returns new (plan, profile) or raises Bad. Nothing touches disk."""
     plan, profile = copy.deepcopy(plan), copy.deepcopy(profile)
-    ids = {e["id"] for e in exercises}
+    ids = {e["id"]: e for e in exercises}
     for op in ops:
         check_shape(op)
-        if op["op"] == "plan_request":
-            continue                            # saved for the desk build, not applied to the plan files
+        if op["op"] == "plan_draft":
+            continue                            # goes to the app's Draft splits, never the live plan
         if op["op"] == "set":
-            find_slot(plan, op["slot"])[op["field"]] = op["value"]
+            s = find_slot(plan, op["slot"])
+            s[op["field"]] = progression(op["value"], ids.get(s["exercise"]) or {}) if op["field"] == "startW" else op["value"]
         elif op["op"] == "swap":
             if op["exercise"] not in ids:
                 raise Bad(f"no exercise {op['exercise']!r} in the catalogue")
@@ -116,12 +142,16 @@ def apply_ops(ops, plan, exercises, profile):
 def describe(op):
     why = f" ({op['why']})" if op.get("why") else ""
     if op["op"] == "set":
+        if op["field"] == "startW" and isinstance(op["value"], dict):
+            parts = [f"{w} " + ", ".join(f"{k.replace('_kg', '').replace('_', ' ')} {x:g}kg" if isinstance(x, (int, float)) else f"{x} {k}" for k, x in (op["value"].get(w) or {}).items())
+                     for w in ("now", "aim") if op["value"].get(w)]
+            return f"{op['slot']} current progression: {', '.join(parts)}{why}"
         v = op["value"] if isinstance(op["value"], str) else json.dumps(op["value"], ensure_ascii=False)
         return f"{op['slot']} {op['field']}: {v[:160]}{why}"
     if op["op"] == "swap":
         return f"{op['slot']}: swap to {op['exercise']}{why}"
-    if op["op"] == "plan_request":
-        return f"plan rebuild, built at the desk: {op['summary'].splitlines()[0][:160]}"
+    if op["op"] == "plan_draft":
+        return f"draft split: {op['name']} ({len(op['sessions'])} sessions)"
     return f"profile {op['path']} = {json.dumps(op['value'], ensure_ascii=False)[:160]}{why}"
 
 
@@ -137,43 +167,129 @@ def active_version():
     return r[0]["version"] if s == 200 and r else None
 
 
-def commit(ops, note, *, dry=False, repo=REPO):
-    """Apply ops to the files and publish. Returns the new version (or the would-be version when dry)."""
+LOCK = threading.RLock()        # Telegram changes and app jobs run side by side; only one may publish at a time
+
+
+def load(repo):
     import pull_plan
     pull_plan.pull(repo)                        # start from what is live: Vis may have published a draft from the app
-    plan = json.loads((repo / "plan.json").read_text())
-    exercises = json.loads((repo / "exercises.json").read_text())
-    profile = json.loads((repo / "db" / "profile.json").read_text())
-    new_plan, new_profile = apply_ops(ops, plan, exercises, profile)
+    return [json.loads((repo / f).read_text()) for f in ("plan.json", "exercises.json", "db/profile.json")]
+
+
+def publish(plan, profile, note, repo):
+    """Back up, write the files and make them the next live version. Files go back if that fails."""
     version = next_version(active_version())
-    if dry:
-        return version
-    stamp = dt.datetime.now().strftime("%Y-%m-%d-%H%M")
-    bak = repo / "original" / f"backup-{stamp}-coach"
+    bak = repo / "original" / f"backup-{dt.datetime.now():%Y-%m-%d-%H%M%S}-coach"
     bak.mkdir(parents=True, exist_ok=True)
     for f in ("plan.json", "exercises.json", "db/profile.json"):
         shutil.copy(repo / f, bak / pathlib.Path(f).name)
-    (repo / "plan.json").write_text(json.dumps(new_plan, indent=1, ensure_ascii=False) + "\n")
-    (repo / "db" / "profile.json").write_text(json.dumps(new_profile, indent=1, ensure_ascii=False) + "\n")
+    (repo / "plan.json").write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n")
+    (repo / "db" / "profile.json").write_text(json.dumps(profile, indent=1, ensure_ascii=False) + "\n")
     r = subprocess.run([sys.executable, str(repo / "db" / "import_plan.py"), version, note[:300]],
                        cwd=repo, capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         shutil.copy(bak / "plan.json", repo / "plan.json")
         shutil.copy(bak / "profile.json", repo / "db" / "profile.json")
         raise RuntimeError(f"publish failed, files restored: {(r.stderr or r.stdout)[-300:]}")
-    log_decisions([f"{version} by coach: {describe(op)}" for op in ops])
     return version
 
 
-def save_request(op, repo=REPO):
-    """An agreed plan rebuild: saved in full for the desk (Claude Code, adjust-plan skill) and logged."""
-    d = repo / "coach" / "plan-requests"
-    d.mkdir(parents=True, exist_ok=True)
-    f = d / f"{dt.datetime.now():%Y-%m-%d-%H%M}.md"
-    f.write_text(f"# Plan rebuild agreed {dt.date.today()}\n\nWhy: {op.get('why', '')}\n\n{op['summary'].strip()}\n")
-    log_decisions([f"Vis agreed a plan rebuild, waiting for the desk build: coach/plan-requests/{f.name}"],
-                  repo / "coach" / "decisions.md")
-    return f
+def commit(ops, note, *, dry=False, repo=REPO):
+    """Apply ops to the files and publish. Returns the new version (or the would-be version when dry)."""
+    with LOCK:
+        plan, exercises, profile = load(repo)
+        new_plan, new_profile = apply_ops(ops, plan, exercises, profile)
+        if dry:
+            return next_version(active_version())
+        version = publish(new_plan, new_profile, note, repo)
+    log_decisions([f"{version} by coach: {describe(op)}" for op in ops])
+    keep, new = stale_alternates(ops)
+    ask_alternates(keep, keep=True)
+    ask_alternates(new, keep=False)
+    return version
+
+
+def stale_alternates(ops):
+    """Slots whose alternates no longer match: (same alternates, new numbers), (a different main exercise, so new ones)."""
+    new = {o["slot"] for o in ops if o["op"] == "swap"}
+    keep = {o["slot"] for o in ops if o["op"] == "set" and o["field"] in ("startW", "detail")} - new
+    return sorted(keep), sorted(new)
+
+
+def ask_alternates(slots, keep):
+    """Leave the job for the bot's app-jobs loop, so whoever made the change doesn't wait for it."""
+    if not slots:
+        return
+    import sb
+    s, r = sb.call("POST", "/rest/v1/coach_jobs", {"user_id": sb.user_id(), "kind": "alternates", "input": {"slots": list(slots), "keep": keep}},
+                   prefer="return=minimal")
+    if s >= 300:
+        print("couldn't queue the alternates:", s, r, flush=True)
+
+
+def put_alternates(plan, found):
+    """Pure: found = {slot id: (main exercise it was made for, [alternates])}. Returns how many slots changed."""
+    n = 0
+    for slots in plan["days"].values():
+        for s in slots:
+            ex, alts = found.get(s["id"], (None, None))
+            if alts and s["exercise"] == ex and s.get("alts") != alts:
+                s["alts"], n = alts, n + 1
+    return n
+
+
+def save_alternates(found, repo=REPO):
+    with LOCK:
+        plan, _, profile = load(repo)
+        n = put_alternates(plan, found)
+        return (publish(plan, profile, f"coach: alternates for {n} exercises", repo) if n else None), n
+
+
+def draft_plan(op, exercises, live):
+    """A plan_draft op as a draft split in the app's format (the same shape as plan.json)."""
+    names, types = {e["id"]: e["name"] for e in exercises}, {e["id"]: e for e in exercises}
+    slots = {(s["stage"], s["exercise"]): s for ss in live["days"].values() for s in ss}
+    days, labels = {}, {}
+    run = uuid.uuid4().hex[:6]                  # day keys end up on saved sessions, so two drafts never share one
+    for i, ses in enumerate(op["sessions"], 1):
+        k = f"day-{run}-{i}"
+        days[k] = []
+        if str(ses.get("name") or "").strip():
+            labels[k] = ses["name"].strip()
+        for stage in ("warmup", "main", "cooldown"):
+            for x in ses.get(stage) or []:
+                ex = slug(x["exercise"])
+                was = slots.get((stage, ex), {})
+                s = {"id": f"{k}:{ex}", "stage": stage, "exercise": ex, "detail": str(x.get("detail") or was.get("detail") or ""),
+                     "log": was.get("log", stage == "main")}
+                n = 2
+                while any(o["id"] == s["id"] for o in days[k]):
+                    s["id"], n = f"{k}:{ex}-{n}", n + 1
+                if ex not in names:
+                    s["name"] = x["exercise"]   # new to the catalogue; publishing the draft adds it
+                if x.get("tip"):
+                    s["prog"] = str(x["tip"])
+                if isinstance(x.get("weight"), dict) and any(x["weight"].values()):
+                    s["startW"] = progression(x["weight"], types.get(ex) or {})
+                for f in ("alts", "rest"):
+                    if was.get(f):
+                        s[f] = copy.deepcopy(was[f])
+                days[k].append(s)
+    return {"name": op["name"].strip(), "goal": str(op.get("goal") or "").strip(), "days": days, "day_order": list(days),
+            "day_labels": labels, "stage_labels": live.get("stage_labels", {}),
+            "edited_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")}
+
+
+def save_draft(op, repo=REPO):
+    """Put the coach's draft into the app (tagged as the coach's: created_by agent). The live plan isn't touched."""
+    import pull_plan, sb
+    pull_plan.pull(repo)
+    plan = draft_plan(op, json.loads((repo / "exercises.json").read_text()), json.loads((repo / "plan.json").read_text()))
+    s, r = sb.call("POST", "/rest/v1/plans", {"user_id": sb.user_id(), "version": "draft", "active": False, "created_by": "agent",
+                                              "plan": plan}, prefer="return=minimal")
+    if s >= 300:
+        raise RuntimeError(f"{s} {r}")
+    log_decisions([f"coach saved a draft split to the app: {plan['name']}"])
 
 
 def log_decisions(lines, path=DECISIONS):

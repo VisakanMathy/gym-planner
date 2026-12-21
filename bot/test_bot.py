@@ -4,11 +4,11 @@
 """
 import datetime as dt, json, pathlib, sys, tempfile, unittest
 sys.path[:0] = [str(pathlib.Path(__file__).parent)]
-import actions, nudge
+import actions, loads, nudge
 
 T = dt.date(2026, 12, 10)          # a Thursday
 PLAN = {"days": {"lower": [{"id": "lower:goblet-squat", "exercise": "goblet-squat", "detail": "4 x 6-8", "prog": "old"}]}}
-EXS = [{"id": "goblet-squat"}, {"id": "front-squat"}]
+EXS = [{"id": "goblet-squat", "load": "one"}, {"id": "front-squat"}]
 PROFILE = {"sports": [{"sport": "football", "usual_day": "Monday"}], "goal": "x"}
 
 
@@ -38,7 +38,7 @@ class Actions(unittest.TestCase):
 
     def test_apply_set_swap_profile(self):
         plan, prof = actions.apply_ops([
-            {"op": "set", "slot": "lower:goblet-squat", "field": "startW", "value": "22kg"},
+            {"op": "set", "slot": "lower:goblet-squat", "field": "startW", "value": {"now": {"dumbbell_kg": 22}}},
             {"op": "swap", "slot": "lower:goblet-squat", "exercise": "front-squat", "prog": "new tip"},
             {"op": "profile", "path": "sports.football.usual_day", "value": "Saturday"}], PLAN, EXS, PROFILE)
         s = plan["days"]["lower"][0]
@@ -52,18 +52,22 @@ class Actions(unittest.TestCase):
         with self.assertRaises(actions.Bad):
             actions.apply_ops([{"op": "swap", "slot": "lower:goblet-squat", "exercise": "made-up"}], PLAN, EXS, PROFILE)
 
-    def test_plan_request_is_gated_and_not_applied(self):
-        op = {"op": "plan_request", "summary": "S1: chest press 3 x 6-10\nS2: ...", "why": "agreed"}
-        auto, gated, err = actions.split([op, {"op": "plan_request"}])
+    def test_plan_draft(self):
+        op = {"op": "plan_draft", "name": "Full body", "goal": "g", "sessions": [
+            {"warmup": [{"exercise": "goblet-squat"}], "main": [{"exercise": "front-squat", "detail": "3 x 5", "weight": {"now": {"dumbbell_kg": 20}}, "tip": "t"},
+                                                                {"exercise": "front-squat"}, {"exercise": "Zercher Lift"}]},
+            {"name": "Legs", "main": [{"exercise": "goblet-squat"}]}]}
+        auto, gated, err = actions.split([op, {"op": "plan_draft", "name": "x", "sessions": [{"main": []}]}])
         self.assertEqual((auto, gated, len(err)), ([], [op], 1))
-        plan, prof = actions.apply_ops([op], PLAN, EXS, PROFILE)
-        self.assertEqual(plan, PLAN)
-        with tempfile.TemporaryDirectory() as d:
-            repo = pathlib.Path(d); (repo / "coach").mkdir()
-            (repo / "coach" / "decisions.md").write_text("# Coach decisions\n\n## Open questions\n")
-            f = actions.save_request(op, repo)
-            self.assertIn("S2: ...", f.read_text())
-            self.assertIn("plan-requests", (repo / "coach" / "decisions.md").read_text())
+        self.assertEqual(actions.apply_ops([op], PLAN, EXS, PROFILE)[0], PLAN)
+        live = {"days": {"a": [{"id": "a:g", "stage": "main", "exercise": "goblet-squat", "detail": "4 x 6-8", "log": True}]}}
+        d = actions.draft_plan(op, [{"id": "goblet-squat", "name": "G"}, {"id": "front-squat", "name": "F", "load": "one"}], live)
+        one, two = (d["days"][k] for k in d["day_order"])
+        self.assertEqual([s["stage"] for s in one], ["warmup", "main", "main", "main"])
+        self.assertEqual((one[0]["log"], one[1]["startW"], one[1]["prog"], one[3]["name"]), (False, "20kg", "t", "Zercher Lift"))
+        self.assertEqual(len({s["id"] for s in one}), 4)
+        self.assertEqual(two[0]["detail"], "4 x 6-8")
+        self.assertEqual(list(d["day_labels"].values()), ["Legs"])
 
     def test_versions(self):
         self.assertEqual(actions.next_version("v3.4.5"), "v3.6.0")
@@ -127,6 +131,91 @@ class Nudges(unittest.TestCase):
         acts = [{"id": "g", "day": str(ago(2)), "type": "gym", "session_key": "s2"},
                 {"id": "f", "day": str(ago(1)), "type": "football", "title": "5-a-side"}]
         self.assertIn("legs48", [f["key"].split(":")[0] for f in nudge.findings(acts, [], T, days, slots)])
+
+
+class Progress(unittest.TestCase):
+    def test_history_prompt_and_answer(self):
+        import jobs as progress
+        def row(day, no, w, r, rir=None, note=None):
+            return {"exercise_id": "press", "set_no": no, "weight_kg": w, "reps": r, "seconds": None, "reps_in_tank": rir, "note": note, "activities": {"day": day}}
+        hist = progress.group([row("2026-12-14", 2, 16, 6), row("2026-12-14", 1, 16.0, 8, 1, "ok"), row("2026-12-07", 1, 14, 10),
+                               row("2026-12-01", 1, 14, 8), row("2026-11-20", 1, 12, 8), row("2026-12-15", 1, None, None)])
+        self.assertEqual([d for d, _ in hist["press"]], ["2026-12-14", "2026-12-07", "2026-12-01"])
+        items = [{"slot": "s1:press", "exercise": "press", "name": "Press", "set_rep": "3 x 6-10", "load": "hands"}, {"slot": "s1:new", "exercise": "new", "set_rep": "2 x 8"}]
+        text = progress.ask(items, hist)
+        self.assertIn("2026-12-14: 16kg x 8 @1 RIR, 16kg x 6 | note: ok", text)
+        self.assertIn("no logged sets", text)
+        self.assertIn("the number is ONE of them", text)
+        out = progress.parse('Here: [{"slot":"s1:press","now":{"one_dumbbell_kg":16},"aim":{"both_dumbbells_kg":36},"why":"w"},{"slot":"made:up"},{"slot":"s1:new","now":{},"why":"none"}]', items, hist)
+        self.assertEqual([o["slot"] for o in out], ["s1:press", "s1:new"])
+        self.assertEqual((out[0]["text"], out[0]["from"]["sets"], out[1]["from"]), ("16kg → aim 18kg each hand", "16kg x 8 @1 RIR, 16kg x 6", None))
+        with self.assertRaises(ValueError):
+            progress.parse("sorry", items, hist)
+
+
+class Routine(unittest.TestCase):
+    def test_suggested_warmup(self):
+        import jobs
+        q = {"section": "warmup", "name": "S2", "main": [{"exercise": "squat", "name": "Squat", "set_rep": "3 x 5"}], "have": ["cat-cow"]}
+        live = {"days": {"lower": [{"stage": "warmup", "exercise": "hip-circles", "detail": "x 8"}, {"stage": "cooldown", "exercise": "calf-stretch"}]}}
+        text = jobs.ask_routine(q, live)
+        self.assertIn("lower: hip-circles x 8", text)
+        self.assertNotIn("calf-stretch", text)
+        out = jobs.parse_routine('[{"exercise":"hip-circles","detail":"x 8","why":"w"},{"exercise":"made-up"},{"exercise":"cat-cow"},{"exercise":"hip-circles"}]',
+                                 q, {"hip-circles", "cat-cow"})
+        self.assertEqual([o["exercise"] for o in out], ["hip-circles"])
+        with self.assertRaises(ValueError):
+            jobs.parse_routine("[]", q, set())
+
+
+class Alternates(unittest.TestCase):
+    TYPES = {"press": {"measure": "reps", "load": "hands"}, "plank": {"measure": "sec"}, "lunge": {"measure": "reps", "per": "leg", "load": "one"},
+             "dead-bug": {"measure": "reps", "per": "side"}, "push-ups": {"measure": "reps", "load": "body"}}
+    SLOT = {"id": "a:dead-bug", "stage": "main", "exercise": "dead-bug", "detail": "3 x 8 each side", "alts": [{"exercise": "plank", "detail": "old"}, {"exercise": "press", "detail": "x"}]}
+
+    def test_wording(self):
+        import jobs
+        t = self.TYPES
+        self.assertEqual(jobs.write_sr(3, 6, 8, t["lunge"], "main"), "3 x 6-8 each leg")
+        self.assertEqual(jobs.write_sr(1, 10, 10, t["press"], "warmup"), "x 10")
+        self.assertEqual(jobs.write_sr(3, 20, 30, t["plank"], "main"), "3 x 20-30 sec")
+        p = loads.progression
+        self.assertEqual(p({"one_dumbbell_kg": 16}, {"both_dumbbells_kg": 36}, "hands"), "16kg → aim 18kg each hand")
+        self.assertEqual(p({"added_kg": 0}, {"added_kg": 5}, "body"), "bodyweight → aim bodyweight + 5kg")
+        self.assertEqual((p({"added_kg": 0}, {"added_kg": 0}, "body"), p({"band": "blue"}, {}, "band"), p({}, {}, "one")), ("bodyweight", "blue band", ""))
+        for bad, load in (({"dumbbell_kg": 40}, "hands"), ("40kg", "hands"), ({"band": "pink"}, "band"), ({"stack_kg": 900}, "stack")):
+            with self.assertRaises(ValueError):
+                p(bad, {}, load)
+        self.assertEqual(set(loads.LOADS), {e["load"] for e in json.loads((actions.REPO / "drafts/exercise-types.json").read_text()).values() if e["load"]}
+                         if (actions.REPO / "drafts/exercise-types.json").exists() else set(loads.LOADS))
+
+    def test_coach_must_name_the_weight(self):
+        ex = [{"id": "press", "load": "hands"}]
+        plan = {"days": {"a": [{"id": "a:press", "exercise": "press"}]}}
+        op = lambda v: [{"op": "set", "slot": "a:press", "field": "startW", "value": v}]
+        self.assertEqual(actions.apply_ops(op({"now": {"both_dumbbells_kg": 40}}), plan, ex, {})[0]["days"]["a"][0]["startW"], "20kg each hand")
+        for v in ("40kg", {"now": {"stack_kg": 40}}, {}):
+            with self.assertRaises(actions.Bad):
+                actions.apply_ops(op(v), plan, ex, {})
+        self.assertIn("current progression: now one dumbbell 16kg", actions.describe(op({"now": {"one_dumbbell_kg": 16}})[0]))
+
+    def test_new_and_refreshed(self):
+        import jobs
+        reply = json.dumps([{"slot": "a:dead-bug", "alts": [{"exercise": "plank", "n": 3, "lo": 20, "hi": 30, "now": {"stack_kg": 9}, "tip": "t"}, {"exercise": "squat", "n": 1, "lo": 5},
+                                                              {"exercise": "made-up", "n": 3, "lo": 5}, {"exercise": "lunge", "n": 3, "lo": 8, "hi": 8, "now": {"dumbbell_kg": 20}, "aim": {"dumbbell_kg": 22}}]}])
+        new = jobs.parse_alternates(reply, [self.SLOT], {"dead-bug", "press"}, self.TYPES, False)["a:dead-bug"]
+        self.assertEqual(new, ("dead-bug", [{"exercise": "plank", "detail": "3 x 20-30 sec", "log": True, "prog": "t"},
+                                            {"exercise": "lunge", "detail": "3 x 8 each leg", "log": True, "startW": "20kg → aim 22kg"}]))
+        kept = jobs.parse_alternates(reply, [self.SLOT], {"dead-bug"}, self.TYPES, True)["a:dead-bug"][1]
+        self.assertEqual([a["exercise"] for a in kept], ["plank", "press"])
+        self.assertEqual((kept[0]["detail"], kept[1]), ("3 x 20-30 sec", {"exercise": "press", "detail": "x"}))
+
+    def test_what_goes_stale_and_saving(self):
+        ops = [{"op": "set", "slot": "a", "field": "startW"}, {"op": "set", "slot": "b", "field": "prog"}, {"op": "swap", "slot": "c", "exercise": "x"}, {"op": "set", "slot": "c", "field": "detail"}]
+        self.assertEqual(actions.stale_alternates(ops), (["a"], ["c"]))
+        plan = {"days": {"a": [{"id": "1", "exercise": "x"}, {"id": "2", "exercise": "changed"}]}}
+        self.assertEqual(actions.put_alternates(plan, {"1": ("x", [{"exercise": "y"}]), "2": ("was", [{"exercise": "z"}])}), 1)
+        self.assertNotIn("alts", plan["days"]["a"][1])
 
 
 class PullPlan(unittest.TestCase):

@@ -59,7 +59,7 @@ create table if not exists exercises (
   id          text not null,
   name        text not null,
   target      text,
-  groups      text[] not null default '{}',   -- chest, back, shoulders, arms, core, glutes, legs, hamstrings, calves, hips, mobility
+  groups      text[] not null default '{}',   -- broad (chest, back, shoulders, arms, legs, core, mobility) plus the muscles: PARENTS in app.js
   imgs        text[],
   caps        text[],
   cues        text[],
@@ -71,6 +71,11 @@ create table if not exists exercises (
   created_at  timestamptz not null default now(),
   primary key (user_id, id)
 );
+
+-- What kind of exercise it is, so the draft editor only offers amounts that make sense. Null = not said yet.
+alter table exercises add column if not exists measure text check (measure in ('reps', 'sec', 'min'));                   -- counted in
+alter table exercises add column if not exists per text check (per in ('leg', 'arm', 'side', 'way'));                    -- "each leg"; null = both together
+alter table exercises add column if not exists load text check (load in ('hands', 'one', 'stack', 'plates', 'bar', 'body', 'band'));  -- null = nothing to add
 
 -- Every set of every gym exercise.
 create table if not exists sets (
@@ -142,6 +147,20 @@ create table if not exists messages (
   created_at  timestamptz not null default now()
 );
 
+-- Work the app asks the coach (on my Mac) to do, and its answer. The app inserts, the bot fills in `output`,
+-- the app copies the answer into the draft and closes the row.
+create table if not exists coach_jobs (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null default auth.uid() references auth.users on delete cascade,
+  kind        text not null check (kind in ('progression', 'routine', 'alternates')),
+  input       jsonb not null,
+  output      jsonb,
+  status      text not null default 'pending' check (status in ('pending', 'working', 'done', 'failed', 'closed')),
+  error       text,
+  created_at  timestamptz not null default now()
+);
+create index if not exists coach_jobs_open on coach_jobs (user_id, created_at) where status <> 'closed';
+
 -- One row per day from Garmin: sleep, HRV, resting HR, Body Battery, readiness, training load, VO2max.
 -- The columns are what the weekly review reads; `data` keeps the rest of Garmin's daily summary.
 create table if not exists daily_metrics (
@@ -179,7 +198,7 @@ alter table daily_metrics add column if not exists load_28d integer;
 do $$
 declare t text;
 begin
-  foreach t in array array['profile', 'plans', 'exercises', 'activities', 'daily_metrics', 'sets', 'schedule', 'proposals', 'messages'] loop
+  foreach t in array array['profile', 'plans', 'exercises', 'activities', 'daily_metrics', 'sets', 'schedule', 'proposals', 'messages', 'coach_jobs'] loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists own_rows on %I', t);
     execute format('create policy own_rows on %I for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()))', t);

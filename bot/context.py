@@ -21,6 +21,9 @@ def plan_lines(plan=None):
     if sp:                                      # the sessions that belong together, all meant to be done each week
         names = [plan.get("day_labels", {}).get(k, k) for k in sp["days"]]
         out.append(f"Current split: {sp['name']} = {', '.join(names)}." + (f" Goal: {sp['goal']}" if sp.get("goal") else ""))
+        fixed = [plan.get("day_labels", {}).get(k, k) for k in plan["days"] if k not in sp["days"]]
+        if fixed:
+            out.append(f"Additional sessions, kept whatever the split: {', '.join(fixed)}.")
     for day, slots in plan["days"].items():
         mains = [s for s in slots if s.get("stage") == "main"]
         if not mains:
@@ -29,7 +32,7 @@ def plan_lines(plan=None):
         for s in mains:
             bits = [s["id"], s.get("exercise", ""), s.get("detail") or ""]
             if s.get("startW"):
-                bits.append("weight: " + s["startW"])
+                bits.append("current progression: " + s["startW"])
             out.append("- " + " | ".join(b for b in bits if b))
     return "\n".join(out)
 
@@ -43,7 +46,15 @@ def knowledge():
     dec = REPO / "coach" / "decisions.md"
     if dec.exists():
         parts.append(("AGREED DECISIONS", dec.read_text().strip()))
-    parts.append(("LIVE PLAN, main lifts (slot id | exercise | sets x reps | weight)", plan_lines()))
+    parts.append(("LIVE PLAN, main lifts (slot id | exercise | Set/rep | current progression)", plan_lines()))
+    ex = json.loads((REPO / "exercises.json").read_text())
+    broad = {"chest", "back", "shoulders", "arms", "legs", "core"}     # covered by the exact muscles next to them
+
+    def about(e):
+        kind = "/".join(filter(None, (e.get("measure"), e.get("per") and "each " + e["per"], e.get("load"))))
+        exact = [x for x in e.get("groups") or [] if x not in broad] or e.get("groups") or []
+        return e["id"] + " [" + "; ".join(filter(None, (kind, ", ".join(exact)))) + "]"
+    parts.append(("EXERCISE IDS IN THE CATALOGUE [counted in / each side / load type; muscles]", "\n".join(about(e) for e in ex)))
     return "\n\n".join(f"=== {t} ===\n{b}" for t, b in parts)
 
 

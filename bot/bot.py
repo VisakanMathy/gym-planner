@@ -14,7 +14,7 @@ import datetime as dt, json, os, pathlib, re, subprocess, sys, threading, time, 
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO / "db"), str(REPO / "bot")]
-import sb, actions, nudge, context
+import sb, actions, nudge, context, jobs, loads
 
 STATE = REPO / "coach" / "state"
 CLAUDE = pathlib.Path.home() / ".local" / "bin" / "claude"
@@ -36,13 +36,19 @@ detail. Lead with what to do.
 
 CHANGING THINGS: you have no write tools. To change the plan or profile, end your reply with one block:
 <actions>[ ...ops... ]</actions>
+Vis's words: "Set/rep" is an exercise's sets and reps (field `detail`); "current progression" is its weight now and
+the aim (field `startW`). Use those names.
+""" + loads.legend() + """
+For `startW` the value is always {"now":{...},"aim":{...}}, e.g. {"now":{"one_dumbbell_kg":16},"aim":{"one_dumbbell_kg":18}}.
 Ops (slot ids from plan.json, exercise ids from exercises.json):
   {"op":"set","slot":"<slot id>","field":"prog|cues|startW|detail|rest","value":<new value>,"why":"<short>"}
   {"op":"swap","slot":"<slot id>","exercise":"<exercise id>","prog":"<optional new tip>","why":"<short>"}
   {"op":"profile","path":"<dotted path, e.g. sports.football.usual_day>","value":<value>,"why":"<short>"}
-  {"op":"plan_request","summary":"<the whole agreed plan: every session, exercise, sets x reps, RIR, weight>","why":"<short>"}
-Use plan_request only for a rebuild the ops above can't express (new sessions, new days, many swaps), and only once
-Vis has agreed the design. It is saved for a desk build (not applied from Telegram); say so plainly.
+  {"op":"plan_draft","name":"<split name>","goal":"<what doing every session gets Vis>","sessions":[{"name":"<optional>",
+   "warmup":[...],"main":[{"exercise":"<exercise id>","detail":"3 x 6-10","weight":{"now":{"one_dumbbell_kg":16},"aim":{"one_dumbbell_kg":18}},"tip":"<RIR, superset partner>"}],"cooldown":[...]}]}
+Use plan_draft when Vis asks for a new split or a rebuild (new sessions, many swaps). It is saved straight to "Draft splits"
+in the app, tagged as yours; the live plan does not change until Vis publishes it there. Leave out Vis's additional sessions (Morning, Home): they stay whatever the split. Send the whole split, warm-ups
+and cool-downs included. Say it's a draft to look at, and keep the message to the main idea: the detail is in the app.
 Applied straight away (Vis agreed): `set` on prog, cues or startW, for weight/rep bumps that follow double
 progression and for card tips. Say in the reply what you changed. Everything else is shown to Vis with a button,
 so phrase it as a suggestion. Keep fields you aren't changing out of the ops. No block if nothing changes.
@@ -212,6 +218,14 @@ def think(text, *, dry=False, live=None, extra=""):
 def apply_auto(ops, dry=False):
     auto, gated, errors = actions.split(ops)
     notes = [f"(skipped a malformed change: {e})" for e in errors]
+    drafts, gated = [o for o in gated if o["op"] == "plan_draft"], [o for o in gated if o["op"] != "plan_draft"]
+    for o in drafts:                               # a draft changes nothing live, so it needs no button
+        try:
+            if not dry:
+                actions.save_draft(o)
+            notes.append(f"✨ {'Would save' if dry else 'Saved'} \"{o['name']}\" to Draft splits in the app. Publish it there if you like it.")
+        except Exception as e:
+            notes.append(f"⚠️ Couldn't save the draft to the app: {e}")
     if auto:
         try:
             v = actions.commit(auto, "coach auto: " + "; ".join(actions.describe(o) for o in auto), dry=dry)
@@ -252,12 +266,7 @@ def answer(kind, pid):
         remember("me", "No to: " + "; ".join(actions.describe(o) for o in p["ops"]))
         return send("Left as it is.")
     remember("me", "Yes to: " + "; ".join(actions.describe(o) for o in p["ops"]))
-    reqs = [o for o in p["ops"] if o["op"] == "plan_request"]
-    ops = [o for o in p["ops"] if o["op"] != "plan_request"]
-    for o in reqs:
-        f = actions.save_request(o)
-        send(f"📝 Saved the agreed plan ({f.name}). It gets built into the app at the desk; "
-             "nothing in the app has changed yet.")
+    ops = p["ops"]
     if ops:
         try:
             v = actions.commit(ops, "approved: " + "; ".join(actions.describe(o) for o in ops))
@@ -361,7 +370,7 @@ def fmt_set(x):
 
 
 def gym_sets(activity_id):
-    s, r = sb.call("GET", "/rest/v1/sets?select=exercise,slot,set_no,weight_kg,reps,seconds,reps_in_tank,note,created_at"
+    s, r = sb.call("GET", "/rest/v1/sets?select=exercise,exercise_id,slot,set_no,weight_kg,reps,seconds,reps_in_tank,note,created_at"
                           f"&activity_id=eq.{activity_id}&order=created_at,set_no")
     return r if s == 200 else []
 
@@ -419,7 +428,7 @@ def session_detail(a):
         slot = plan.get(key, {})
         last = before.get(key)
         lines.append(f"- {e['name']} [{key}] planned {slot.get('detail') or '?'}"
-                     + (f", weight {slot['startW']}" if slot.get("startW") else "")
+                     + (f", current progression {slot['startW']}" if slot.get("startW") else "")
                      + f" | logged: {', '.join(fmt_set(x) for x in numbers) or 'no numbers'}"
                      + (f" | last time: {', '.join(fmt_set(x) for x in last['sets'])}" if last else "")
                      + (f" | note: {' / '.join(e['notes'])}" if e["notes"] else ""))
@@ -471,6 +480,10 @@ def review_sessions(dry=False, only=None, limit=2):
             live.finish(f"⚠️ Couldn't review that session: {e}"[:400])
             continue
         auto, gated, notes = apply_auto(ops)
+        if a["type"] == "gym":                         # an alternate was done instead: its own numbers have moved too
+            main = {x["id"]: x["exercise"] for ss in json.loads((REPO / "plan.json").read_text())["days"].values() for x in ss}
+            swapped = {x["slot"] for x in gym_sets(a["id"]) if x.get("slot") in main and x.get("exercise_id") != main[x["slot"]]}
+            actions.ask_alternates(sorted(swapped - {o.get("slot") for o in auto}), keep=True)
         body = "\n\n".join([reply] + notes)
         live.finish(body)
         remember("agent", f"[review of {a['day']} {a['type']}] {body}")
@@ -481,10 +494,23 @@ def review_sessions(dry=False, only=None, limit=2):
 
 
 # ---------------------------------------------------------------- main
+def app_jobs():
+    """Requests from the app (e.g. "update the current progressions"), next to the Telegram loop so neither waits."""
+    jobs.reset()
+    while True:
+        try:
+            if jobs.work(coach, context.build, log):
+                continue
+        except Exception as e:
+            log("app jobs:", e)
+        time.sleep(4)
+
+
 def run():
     if not TOKEN or not CHAT_ID:
         sys.exit("COACH_TELEGRAM_TOKEN / TELEGRAM_CHAT_ID missing from ~/gym-planner/.env")
     log("coach bot up")
+    threading.Thread(target=app_jobs, daemon=True).start()
     rt = read("runtime.json", {})
     while True:
         try:
