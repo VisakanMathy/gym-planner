@@ -13,7 +13,7 @@ import sb
 TABLES = {"activities": ("profile_activities", "created_at"), "goals": ("profile_goals", "position"), "injuries": ("profile_injuries", "created_at")}
 FIELDS = {   # what may be changed; `activity` on a goal stands for activity_id
     "activities": {"name", "status", "often", "days", "months", "level", "details", "garmin_types", "coach"},
-    "goals": {"position", "activity", "kind", "title", "measure", "aim", "due", "lifts", "note"},
+    "goals": {"position", "activity", "goal", "due", "lifts"},
     "injuries": {"kind", "name", "side", "since", "severity", "flares", "triggers", "exercises", "gap", "coach"}}
 HIDE = {"id", "user_id", "activity_id", "created_at", "updated_at"}
 

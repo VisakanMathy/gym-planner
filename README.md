@@ -5,6 +5,7 @@ Mobile web app that guides gym sessions one exercise at a time. Data (plan, sess
 - `requirements.txt`: exact Python package versions for the `db/` scripts (`.venv/bin/pip install -r requirements.txt`)
 - `index.html` + `app.js`: the app (static, served by GitHub Pages)
 - `plan-drafts.js`: My splits: build and edit splits in the app (`plans` rows with version `draft`). A split is a Draft until it's marked Ready; switching to a Ready one makes it Active (the next major version of the live plan), and edits to the active one go live with Update (a minor version).
+- `profile.js`: My profile: about me, activities, goals in my own words (drag to set priority; gym ones can track exercises from logged sets), injuries and improvements, home equipment. Rows edit in place; a new user lands here first.
 - `split-sync.js`: what a split needs to be ready, and how edits to the active split are combined with the coach's changes. Tests: `node tools/test_split_sync.mjs`.
 - `db/pull_plan.py` brings the local `plan.json` in line, and the coach runs it before reading or editing the plan; `db/save_draft.py FILE "Name"` adds one from a plan file
 - `loads.js`: what an exercise's weight means for each kind of load (one dumbbell of a pair, the stack, added to bodyweight…); shared by the app and the coach (`bot/loads.py`)

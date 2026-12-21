@@ -228,39 +228,36 @@ create table if not exists profile_goals (
   user_id      uuid not null default auth.uid() references auth.users on delete cascade,
   position     integer not null,
   activity_id  uuid,
-  kind         text not null check (kind in ('number', 'habit', 'fun', 'strength')),
-  title        text,
-  measure      text,                                       -- number: what is measured, e.g. "5k time"
-  aim          text,                                       -- number or habit: "Under 20:00", "3 times a week"
+  goal         text not null default '',                   -- what I want, in my own words
   due          date,                                       -- null = no date
-  lifts        jsonb not null default '[]'::jsonb check (jsonb_typeof(lifts) = 'array'),   -- strength: [{"exercise": id, "target": 22, "unit": "kg"}]
-  note         text,
+  lifts        jsonb not null default '[]'::jsonb check (jsonb_typeof(lifts) = 'array'),   -- gym only: [{"exercise": id, "target": 22, "unit": "kg"}]
   created_at   timestamptz not null default now(),
   updated_at   timestamptz not null default now(),
-  check (kind <> 'strength' or activity_id is null),
+  check (trim(goal) <> ''),
+  check (activity_id is null or lifts = '[]'::jsonb),
   -- both columns, so a goal can only point at my own activity; removing the activity removes its goals
   foreign key (user_id, activity_id) references profile_activities (user_id, id) on delete cascade
 );
 create index if not exists profile_goals_order on profile_goals (user_id, position);
 create index if not exists profile_goals_activity on profile_goals (user_id, activity_id);
 
--- Injuries to protect, and sides that are weaker.
+-- Injuries to protect, sides that are weaker, and improvements: things to build up where nothing hurts.
 create table if not exists profile_injuries (
   id          uuid primary key default gen_random_uuid(),
   user_id     uuid not null default auth.uid() references auth.users on delete cascade,
-  kind        text not null check (kind in ('injury', 'weaker_side')),
+  kind        text not null check (kind in ('injury', 'weaker_side', 'improvement')),
   name        text,
   side        text check (side in ('left', 'right', 'both', 'middle')),
   since       date,                                        -- roughly: the first of the month
   severity    text check (severity in ('mild', 'moderate', 'severe')),
   flares      text check (flares in ('most_days', 'weekly', 'monthly', 'rarely', 'not_any_more')),   -- not_any_more = resolved
   triggers    text[] not null default '{}',
-  exercises   text[] not null default '{}',                -- weaker side: catalogue ids where I notice it
+  exercises   text[] not null default '{}',                -- weaker side or improvement: catalogue ids where I notice it
   gap         text check (gap in ('slight', 'clear', 'large')),
   coach       jsonb not null default '{}'::jsonb,          -- joints, muscles and what changes in the plan; only the coach writes this
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now(),
-  check (case kind when 'injury' then coalesce(trim(name), '') <> '' else coalesce(side in ('left', 'right'), false) end)
+  check (case kind when 'weaker_side' then coalesce(side in ('left', 'right'), false) else coalesce(trim(name), '') <> '' end)
 );
 create index if not exists profile_injuries_user on profile_injuries (user_id);
 

@@ -79,7 +79,7 @@ async function loadAll(){
   if(err){ document.getElementById('root').innerHTML = `<div class="empty">Couldn't load your data.<br>${esc(err.message)}</div>`; return; }
   MY_ACTS = ['active','occasional','thinking'].flatMap(s => acts.filter(a => a.status === s));
   EXERCISES = {}; for(const e of exs) EXERCISES[e.id] = e;
-  if(!plans.length){ document.getElementById('root').innerHTML = '<div class="empty">No active plan yet.</div>'; return; }
+  if(!plans.length){ PLAN_META = { days:{} }; PLAN = {}; return showProfile(); }      // a new user: the profile comes before a plan
   PLAN_ID = plans[0].id; PLAN_META = plans[0].plan; PLAN = hydrate(PLAN_META.days);
   SPLIT = PLAN_META.split || null;
   doneThisWeek = {}; for(const a of week) if(a.session_key && a.day > (doneThisWeek[a.session_key]||'')) doneThisWeek[a.session_key] = a.day;
@@ -358,17 +358,17 @@ function showPicker(to){
   view='pick'; setTabs('pick');
   const n = list().length;
   document.getElementById('root').innerHTML = `
-    ${pickTo ? `<span class="backlink" onclick="${pickTo.back}">${backIcon} Back to the draft</span>` : n ? `<span class="backlink" onclick="renderSlide()">${backIcon} Back to the session</span>` : ''}
+    ${pickTo ? `<span class="backlink" onclick="${pickTo.back}">${backIcon} ${pickTo.backLabel || 'Back to the draft'}</span>` : n ? `<span class="backlink" onclick="renderSlide()">${backIcon} Back to the session</span>` : ''}
     <div class="slide">
       <h2 class="ex-name">${pickTo ? pickTo.title : n ? 'Add an exercise' : 'What are you doing first?'}</h2>
-      <p class="ex-detail">Search the plan and everything you've done before, or type a new one.</p>
+      <p class="ex-detail">${pickTo?.hint || "Search the plan and everything you've done before, or type a new one."}</p>
       <div class="pick-box" onclick="document.getElementById('pick-q').focus()"><span id="pick-tags"></span><input id="pick-q" type="search" placeholder="Search, or \\ to filter" autocomplete="off" autocapitalize="off" role="combobox" aria-expanded="false" aria-controls="pick-menu" aria-label="Search exercises. Type a backslash to filter by muscle group" oninput="pickInput(this)" onkeydown="pickKeydown(event)"></div>
       <div id="pick-menu" class="pick-menu" role="listbox" aria-label="Muscle groups" hidden></div>
       <div id="pick-chips" class="chips"></div>
       <div id="pick-subs"></div>
       <div id="pick-list" class="pick-list"></div>
       <div id="pick-pages" class="pages"></div>
-    </div>`;
+    </div>${pickTo?.has ? `<div class="pick-done"><button class="pf-btn go" id="pick-done" onclick="${pickTo.back}">Done</button></div>` : ''}`;
   renderChips(); renderPicks();
   document.getElementById('pick-q').focus();
 }
@@ -392,12 +392,14 @@ function renderPicks(){
   let html = shown.map((x,i) => {
     const last = lastSets[exKey(x.ex)];
     const sub = [x.ex.target, last ? 'last ' + fmtDay(last.day) : ''].filter(Boolean).join(' · ');
-    const pick = `<button class="pick" onclick="addItem(${i})"><span>${esc(x.ex.name)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
+    const on = pickTo?.has?.(exKey(x.ex));               // choosing several: tapping again takes it off
+    const pick = `<button class="pick${on ? ' on' : ''}" ${pickTo?.has ? `aria-pressed="${on}"` : ''} onclick="addItem(${i})"><span>${esc(x.ex.name)}${on ? ' <em>Added</em>' : ''}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
     return pickTo ? `<div class="pick-pic">${exEye(exKey(x.ex))}${pick}</div>` : pick;
   }).join('');
-  if(q && slugify(q) && !all.some(x => exKey(x.ex) === slugify(q))) html += `<button class="pick new" onclick="addNew()"><span>+ Add “${esc(q)}”</span><small>New exercise</small></button>`;
-  if(!html) html = `<div class="empty">${pickGroups.length ? 'Nothing matches those filters.' : 'Type an exercise name to add it.'}</div>`;
+  if(!pickTo?.has && q && slugify(q) && !all.some(x => exKey(x.ex) === slugify(q))) html += `<button class="pick new" onclick="addNew()"><span>+ Add “${esc(q)}”</span><small>New exercise</small></button>`;
+  if(!html) html = `<div class="empty">${pickGroups.length ? 'Nothing matches those filters.' : pickTo?.has ? 'Nothing matches that search.' : 'Type an exercise name to add it.'}</div>`;
   document.getElementById('pick-list').innerHTML = html;
+  if(pickTo?.has) document.getElementById('pick-done').textContent = pickTo.count() ? `Done, ${pickTo.count()} chosen` : 'Done';
   document.getElementById('pick-pages').innerHTML = pages < 2 ? '' : `<button onclick="pickTurn(-1)" ${pickPage ? '' : 'disabled'}>Previous</button>
     <span role="status">${from+1}&ndash;${from+shown.length} of ${hits.length}</span><button onclick="pickTurn(1)" ${pickPage < pages-1 ? '' : 'disabled'}>Next</button>`;
 }
@@ -634,8 +636,8 @@ function setTabs(active){
     bar.style.display = '';
   } else { bar.innerHTML = ''; bar.style.display = 'none'; }
   // the icon for where I am is highlighted; home is the start page, or the session when one is open
-  const at = { start:'home', workout:'home', pick:pickTo ? 'drafts' : 'home', drafts:'drafts', preview:'drafts', log:'log', history:'history' }[active];
-  for(const k of ['home','drafts','log','history']){
+  const at = { start:'home', workout:'home', pick:pickTo ? pickTo.tab || 'drafts' : 'home', drafts:'drafts', preview:'drafts', log:'log', history:'history', profile:'profile' }[active];
+  for(const k of ['home','drafts','log','history','profile']){
     const b = document.getElementById('btn-'+k); b.classList.toggle('active', k === at); k === at ? b.setAttribute('aria-current','page') : b.removeAttribute('aria-current');
   }
 }

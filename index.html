@@ -385,6 +385,93 @@
   .pd-more { margin-top:10px; }
   .thumb { display:block; flex-shrink:0; width:60px; height:44px; border-radius:7px; overflow:hidden; background:#efece4; }
   .thumb img, .thumb svg { width:100% !important; height:100%; object-fit:cover; display:block; }
+  /* my profile */
+  .pf { display:flex; flex-direction:column; gap:14px; }
+  .pf button, .pf input, .pf select { font-family:inherit; }
+  .pf button { cursor:pointer; }
+  .pf-top { padding:4px 4px 0; }
+  .pf-top p { margin:3px 0 0; font-size:14px; color:var(--ink-soft); }
+  .pf-card { background:var(--card); border:1px solid var(--line); border-radius:16px; }
+  .pf-card h2, .pf-card h3, .pf-card h4 { margin:0; }
+  .pf-card h2 button { display:flex; align-items:center; gap:12px; width:100%; padding:18px 20px; border:none; background:none; color:var(--ink); text-align:left; }
+  .pf-card h2 span { flex:1; min-width:0; display:flex; flex-direction:column; gap:4px; }
+  .pf-card h2 b { font-size:21px; font-weight:600; letter-spacing:-.01em; }
+  .pf-card h2 small { font-size:14px; font-weight:400; line-height:1.45; color:var(--ink-soft); }
+  .pf-card h2 em { font-style:normal; font-size:13px; font-weight:600; color:var(--moss); white-space:nowrap; }
+  .pf-turn { width:17px; height:17px; flex-shrink:0; color:var(--moss); transition:transform .18s; }
+  .pf-turn.on { transform:rotate(180deg); }
+  .pf-body { padding:0 20px 20px; display:flex; flex-direction:column; gap:12px; }
+  .pf-body.pf-alone { padding-top:20px; }
+  .pf-back { align-self:flex-start; margin:0; padding:6px 0; border:none; background:none; }
+  .pf h3 { margin:4px 0 -4px; font-size:14px; font-weight:600; color:var(--moss); }
+  .pf h4, .pf legend, .pf-label { padding:0; font-size:14px; font-weight:600; }
+  .pf-hint { margin:0; font-size:13px; line-height:1.45; color:var(--ink-soft); }
+  .pf-note { margin:0; font-size:14px; line-height:1.45; color:var(--ink-soft); }
+  .pf-facts { margin:0; }
+  .pf-facts div { display:flex; justify-content:space-between; gap:16px; padding:8px 0; border-top:1px solid var(--line); font-size:14px; line-height:1.4; }
+  .pf-facts dt { flex-shrink:0; max-width:50%; color:var(--ink-soft); }
+  .pf-facts dd { margin:0; min-width:0; text-align:right; font-weight:500; overflow-wrap:anywhere; }
+  .pf-btn { min-height:46px; padding:8px 14px; border-radius:10px; border:1px solid var(--moss); font-size:15px; font-weight:600; background:var(--card); color:var(--moss); cursor:pointer; font-family:inherit; }
+  .pf-btn.go { background:var(--moss); color:#fff; }
+  .pf-btn[aria-disabled=true] { opacity:.5; }
+  .pf-row { display:flex; gap:10px; }
+  .pf-row > * { flex:1; min-width:0; }
+  .pf-label { display:flex; flex-direction:column; gap:6px; }
+  .pf input, .pf select { width:100%; min-width:0; height:46px; padding:0 12px; border:1px solid var(--line); border-radius:8px; background:var(--paper); color:var(--ink); font-size:16px; font-weight:400; }
+  .pf textarea { width:100%; min-width:0; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--paper); color:var(--ink); font-family:inherit; font-size:16px; font-weight:400; line-height:1.4; resize:vertical; }
+  .pf input[type=month], .pf input[type=date] { -webkit-appearance:none; appearance:none; }
+  .pf-field { min-width:0; margin:4px 0 0; padding:0; border:none; display:flex; flex-direction:column; gap:8px; }
+  .pf-chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .pf-field legend + .pf-chips { margin-top:8px; }
+  .pf-chips button { min-height:44px; padding:0 13px; border-radius:22px; font-size:14px; font-weight:500; border:1px solid var(--line); background:var(--card); color:var(--ink); }
+  .pf-chips button[aria-pressed=true] { border-color:var(--moss); background:var(--moss-soft); color:var(--moss); }
+  .pf-list { display:flex; flex-direction:column; gap:6px; }
+  .pf-act { border:1px solid var(--line); border-radius:10px; background:var(--paper); }
+  .pf-act.on { border-color:var(--moss); background:var(--moss-soft); }
+  .pf-item, .pf-goal { display:flex; align-items:flex-start; gap:10px; padding:10px 0; }
+  .pf-act.pf-item { padding:10px 4px 10px 12px; }
+  .pf-item > div, .pf-goal > div { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; overflow-wrap:anywhere; }
+  .pf-item b, .pf-goal b, .pf-lifts b, .pf-editing > b { font-size:15px; font-weight:600; }
+  .pf-item small, .pf-goal small, .pf-lifts small { font-size:13px; line-height:1.4; color:var(--ink-soft); }
+  .pf-item h4 { margin-top:6px; font-size:13px; }
+  .pf-item ul { margin:0; padding-left:18px; font-size:13px; line-height:1.45; }
+  .pf-item .pf-coach { margin-top:6px; }
+  .pf-lifts span { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+  .pf-lifts b { font-weight:500; overflow-wrap:anywhere; }
+  .pf-pencil { flex-shrink:0; width:44px; height:44px; margin:-8px -4px -8px 0; padding:13px; border:none; background:none; color:var(--moss); }
+  .pf-pencil svg { width:18px; height:18px; display:block; }
+  .pf-editing { display:flex; flex-direction:column; gap:12px; padding:12px; scroll-margin-top:12px; }
+  .pf-goal { background:var(--card); }
+  .pf-goal > i { width:12px; font-style:normal; font-size:15px; font-weight:600; color:var(--moss); }
+  .pf-goal .pd-grip { margin:-10px -4px -10px -8px; }
+  .pf-goal.dragging { z-index:20; padding:10px 8px; border-radius:10px; border:1px solid var(--moss); box-shadow:0 8px 24px rgba(31,36,32,.22); }
+  .pf-rows .pd-gap { margin:0; }
+  .pf-rows > li > .pf-form { margin:10px 0; }
+  .pf-words { margin:0; font-size:14px; line-height:1.45; white-space:pre-line; }
+  .pf-goal .pf-bar { margin-top:6px; }
+  .pf-rows { margin:0; padding:0; list-style:none; }
+  .pf-rows > li { border-top:1px solid var(--line); }
+  .pf-remove { min-height:44px; border:none; background:none; color:#9a5232; font-size:14px; font-weight:600; }
+  .pf-bar p { display:flex; justify-content:space-between; gap:12px; margin:0 0 5px; font-size:14px; }
+  .pf-bar p span:last-child { flex-shrink:0; color:var(--ink-soft); }
+  .pf-bar div, .pf-bar i { display:block; height:7px; border-radius:4px; background:var(--line); }
+  .pf-bar i { background:var(--moss); }
+  .pf-form { display:flex; flex-direction:column; gap:12px; padding:14px; border:1px solid var(--moss); border-radius:10px; scroll-margin-top:12px; }
+  .pf-form > h3 { margin:0; font-size:17px; color:var(--ink); }
+  .pf-lifts > div { display:flex; gap:10px; align-items:center; padding:8px 0; border-top:1px solid var(--line); }
+  .pf-lifts input { width:72px; flex-shrink:0; padding:0 8px; }
+  .pf-lifts em, .pf-band em { font-style:normal; font-size:14px; color:var(--ink-soft); }
+  .pf-lifts button, .pf-band button { width:32px; height:44px; flex-shrink:0; padding:0; border:none; background:none; color:var(--ink-soft); font-size:20px; }
+  .pf-band { display:flex; gap:8px; align-items:center; }
+  .pf-band input:nth-of-type(2) { width:80px; flex-shrink:0; }
+  .pf-sug { align-self:flex-start; min-height:44px; padding:0 14px; border:1px solid var(--moss); border-radius:8px; background:var(--card); color:var(--moss); font-size:14px; font-weight:600; }
+  .pf-coach { padding:10px 12px 4px; border-radius:10px; background:var(--coach-soft); }
+  .pf-coach p { display:flex; align-items:center; gap:5px; margin:0 0 6px; font-size:12px; font-weight:600; color:var(--coach); }
+  .pf-coach p svg { width:12px; height:12px; }
+  .pick.on { border-color:var(--moss); background:var(--moss-soft); }
+  .pick em { font-style:normal; font-size:12px; font-weight:600; color:var(--moss); }
+  .pick-done { position:sticky; bottom:0; margin:14px -16px -40px; padding:12px 16px calc(12px + env(safe-area-inset-bottom)); background:var(--paper); border-top:1px solid var(--line); }
+  .pick-done button { width:100%; }
 </style>
 </head>
 <body>
@@ -397,6 +484,7 @@
         <button class="icon-btn" id="btn-drafts" onclick="showDrafts()" title="My splits" aria-label="My splits"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 12l-8.4 8.4a2.1 2.1 0 1 1-3-3L12 9"/><path d="M18 15l4-4"/><path d="M21.5 11.5l-1.9-1.9A2 2 0 0 1 19 8.2V7l-2.3-2.3a6 6 0 0 0-4.2-1.7L9 3l.9.8A6.2 6.2 0 0 1 12 8.4V10l2 2h1.2a2 2 0 0 1 1.4.6l1.9 1.9"/></svg></button>
         <button class="icon-btn" id="btn-log" onclick="leaveDraft(showLog)" title="Log a run or other sport" aria-label="Log an activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
         <button class="icon-btn" id="btn-history" onclick="leaveDraft(showHistory)" title="History" aria-label="History"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg></button>
+        <button class="icon-btn" id="btn-profile" onclick="leaveDraft(showProfile)" title="Profile" aria-label="Profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></button>
       </div>
     </div>
     <div class="sessbar" id="tabs" style="display:none"></div>
@@ -414,6 +502,7 @@ const GYM_CONFIG = {"url": "https://gwwgluttupkbmtyjyfme.supabase.co", "key": "s
 <script src="loads.js"></script>
 <script src="split-sync.js"></script>
 <script src="plan-drafts.js"></script>
+<script src="profile.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

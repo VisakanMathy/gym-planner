@@ -224,7 +224,7 @@ class Alternates(unittest.TestCase):
 class UserProfile(unittest.TestCase):
     OLD = {"about": {"weight_kg": 70}, "_updated_at": "p1",
            "activities": [{"id": "a1", "key": "football", "name": "Football", "days": ["Mon"], "updated_at": "t1"}],
-           "goals": [{"id": "g1", "position": 1, "activity": "football", "activity_id": "a1", "kind": "fun", "updated_at": "t2"}],
+           "goals": [{"id": "g1", "position": 1, "activity": "football", "activity_id": "a1", "goal": "Enjoy it", "updated_at": "t2"}],
            "injuries": [{"id": "i1", "kind": "injury", "name": "Knee", "flares": None, "updated_at": "t3"}]}
 
     def edit(self, *ops):
@@ -235,14 +235,14 @@ class UserProfile(unittest.TestCase):
         self.assertEqual(self.edit(), [])
         self.assertEqual(self.edit(("activities.football.days", ["Sat"])), [("profile_activities", "a1", {"days": ["Sat"]}, "t1")])
         self.assertEqual(self.edit(("about.weight_kg", 71)), [("profile", None, {"about": {"weight_kg": 71}}, "p1")])
-        self.assertEqual(self.edit(("activities", {"name": "Padel Tennis"}), ("goals", {"activity": "football", "kind": "habit"})),
+        self.assertEqual(self.edit(("activities", {"name": "Padel Tennis"}), ("goals", {"activity": "football", "goal": "Play weekly"})),
                          [("profile_activities", None, {"name": "Padel Tennis", "key": "padel-tennis"}, None),
-                          ("profile_goals", None, {"kind": "habit", "activity_id": "a1", "position": 2}, None)])
+                          ("profile_goals", None, {"goal": "Play weekly", "activity_id": "a1", "position": 2}, None)])
 
     def test_unknown_fields_and_whole_lists_are_refused(self):
         import user_profile
         for path, value in (("activities.football.usual_day", "Saturday"), ("activities.football.key", "soccer"), ("injuries", []), ("injuries", ["Knee"]),
-                            ("goals.fun.activity", "chess"), ("activities", {"name": "Football"})):
+                            ("goals.football.activity", "chess"), ("activities", {"name": "Football"})):
             with self.assertRaises(user_profile.Bad, msg=path):
                 self.edit((path, value))
 
