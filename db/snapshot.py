@@ -7,25 +7,27 @@ Shared by the coach bot, the coach agent (training-snapshot skill) and the weekl
 """
 import collections, datetime as dt, json, pathlib, subprocess, sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-import sb
+import sb, user_profile
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
 
-def get(path):
-    s, r = sb.call("GET", "/rest/v1/" + path)
+def get(table, query, uid):
+    s, r = sb.call("GET", sb.mine(table, query, uid))
     if s != 200:
-        raise RuntimeError(f"Supabase {s} on {path}: {r}")
+        raise RuntimeError(f"Supabase {s} on {table}: {r}")
     return r
 
 
-def bundle(today):
+def bundle(today, uid=None):
+    """One user's data; without a uid, the user the coach works for."""
+    uid = uid or sb.user_id()
     week_start = today - dt.timedelta(days=today.weekday())
     since = week_start - dt.timedelta(weeks=3)
     lift_since = today - dt.timedelta(weeks=6)
 
-    acts = get(f"activities?select=day,type,session_key,title,status,duration_min,distance_km,avg_hr,data"
-               f"&day=gte.{since}&day=lte.{today}&status=eq.done&order=day")
+    acts = get("activities", f"select=day,type,session_key,title,status,duration_min,distance_km,avg_hr,data"
+               f"&day=gte.{since}&day=lte.{today}&status=eq.done&order=day", uid)
     activities = []
     for a in acts:
         g = (a.get("data") or {}).get("garmin") or {}
@@ -44,9 +46,9 @@ def bundle(today):
             row["notes"] = notes
         activities.append(row)
 
-    sets = get(f"sets?select=exercise,set_no,weight_kg,reps,seconds,reps_in_tank,note,"
+    sets = get("sets", f"select=exercise,set_no,weight_kg,reps,seconds,reps_in_tank,note,"
                f"activities!inner(day,session_key,status)&activities.day=gte.{lift_since}"
-               f"&activities.status=eq.done&order=created_at")
+               f"&activities.status=eq.done&order=created_at", uid)
     lifts = collections.defaultdict(lambda: collections.defaultdict(list))
     for s in sets:
         if s["weight_kg"] is None and s["reps"] is None and s["seconds"] is None:
@@ -58,13 +60,12 @@ def bundle(today):
             x += f" (RIR {s['reps_in_tank']})"
         lifts[s["exercise"]][s["activities"]["day"]].append(x)
 
-    metrics = get(f"daily_metrics?select=day,sleep_score,sleep_min,hrv_ms,hrv_status,resting_hr,body_battery_high,"
-                  f"body_battery_low,stress_avg,vo2max,load_7d,load_28d&day=gte.{today - dt.timedelta(days=20)}&order=day")
+    metrics = get("daily_metrics", f"select=day,sleep_score,sleep_min,hrv_ms,hrv_status,resting_hr,body_battery_high,"
+                  f"body_battery_low,stress_avg,vo2max,load_7d,load_28d&day=gte.{today - dt.timedelta(days=20)}&order=day", uid)
 
-    profile = json.loads((REPO / "db" / "profile.json").read_text())
     return {
         "today": str(today), "this_week": f"{week_start} (Mon) to {today}",
-        "profile_and_targets": profile,
+        "profile_and_targets": user_profile.view(user_profile.load(uid)),
         "activities_last_4_weeks": activities,
         "lift_history_6_weeks": {k: dict(v) for k, v in lifts.items()},
         "daily_metrics_last_3_weeks": [{k: v for k, v in m.items() if v is not None} for m in metrics],

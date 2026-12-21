@@ -1,10 +1,12 @@
--- Gym planner database (Supabase / Postgres). Single user; every row belongs to auth.uid().
--- The app (publishable key + login) can only see its own rows; the agent uses the secret key.
+-- Gym planner database (Supabase / Postgres). Every row belongs to one user (auth.uid()), except `guides`, which are shared.
+-- The app (publishable key + login) can only see its own rows. The scripts and the coach use the secret key, which skips
+-- those rules, so every query they make names the user (sb.mine).
 -- Safe to re-run.
 
 create extension if not exists pgcrypto;
 
--- Who I am, what I'm training for, my sports, injuries, equipment, preferences and week rules.
+-- About me, home equipment, and what the coach keeps for itself (preferences, week rules).
+-- Activities, goals and injuries have their own tables: profile_activities, profile_goals, profile_injuries.
 create table if not exists profile (
   user_id     uuid primary key default auth.uid() references auth.users on delete cascade,
   data        jsonb not null default '{}'::jsonb,
@@ -30,8 +32,7 @@ create table if not exists activities (
   user_id      uuid not null default auth.uid() references auth.users on delete cascade,
   day          date not null,
   started_at   timestamptz,
-  type         text not null check (type in ('gym', 'run', 'cycle', 'swim', 'football', 'climb', 'tennis',
-                                             'snowboard', 'surf', 'walk', 'mobility', 'other')),
+  type         text not null,            -- any activity: a key from profile_activities, or another short name ('run', 'kayaking')
   session_key  text,                     -- gym day key: morning, lower, upperH, upperV, full
   title        text,
   status       text not null default 'done' check (status in ('in_progress', 'done')),
@@ -49,6 +50,11 @@ create table if not exists activities (
 );
 create unique index if not exists activities_external on activities (user_id, source, external_id) where external_id is not null;
 create index if not exists activities_day on activities (user_id, day desc);
+
+-- Any activity is allowed, as a short lower-case name (databases made before this had a fixed list).
+alter table activities drop constraint if exists activities_type_check;
+alter table activities drop constraint if exists activities_type_format;
+alter table activities add constraint activities_type_format check (type ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and length(type) <= 40);
 
 -- The exercise catalogue: one row per exercise, with a stable id (a slug of the name, e.g. 'goblet-squat').
 -- Holds what an exercise IS (name, photos, video, default cues, muscle groups). How it's done on a given
@@ -194,16 +200,120 @@ create table if not exists daily_metrics (
 alter table daily_metrics add column if not exists load_7d integer;     -- for databases made before these
 alter table daily_metrics add column if not exists load_28d integer;
 
+-- ---------------------------------------------------------------- the profile page
+-- What I do, or am thinking of doing. `activities` is the log; this is the list the plan is built around.
+create table if not exists profile_activities (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null default auth.uid() references auth.users on delete cascade,
+  key           text not null check (key ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and length(key) <= 40),   -- what activities.type holds; never changes
+  name          text not null check (length(trim(name)) between 1 and 60),
+  status        text not null default 'active' check (status in ('active', 'occasional', 'thinking')),
+  often         text check (often in ('most_days', 'few_a_week', 'weekly', 'monthly', 'yearly')),   -- null = not sure
+  days          text[] not null default '{}' check (days <@ array['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']),
+  months        text[] not null default '{}'                                                        -- empty = all year
+                check (months <@ array['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']),
+  level         text check (level in ('new', 'casual', 'regular', 'competitive')),
+  details       jsonb not null default '{}'::jsonb check (jsonb_typeof(details) = 'object'),        -- extra facts: {"Best times": "10K 55:00"}
+  garmin_types  text[] not null default '{}',              -- Garmin sports that count as this one, on top of the standard names
+  coach         jsonb not null default '{}'::jsonb,        -- how the coach uses it; only the coach writes this
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  unique (user_id, key),
+  unique (user_id, id)
+);
+
+-- What I'm training for, in priority order: when two clash, the lower position wins. No activity = a gym goal.
+create table if not exists profile_goals (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null default auth.uid() references auth.users on delete cascade,
+  position     integer not null,
+  activity_id  uuid,
+  kind         text not null check (kind in ('number', 'habit', 'fun', 'strength')),
+  title        text,
+  measure      text,                                       -- number: what is measured, e.g. "5k time"
+  aim          text,                                       -- number or habit: "Under 20:00", "3 times a week"
+  due          date,                                       -- null = no date
+  lifts        jsonb not null default '[]'::jsonb check (jsonb_typeof(lifts) = 'array'),   -- strength: [{"exercise": id, "target": 22, "unit": "kg"}]
+  note         text,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now(),
+  check (kind <> 'strength' or activity_id is null),
+  -- both columns, so a goal can only point at my own activity; removing the activity removes its goals
+  foreign key (user_id, activity_id) references profile_activities (user_id, id) on delete cascade
+);
+create index if not exists profile_goals_order on profile_goals (user_id, position);
+create index if not exists profile_goals_activity on profile_goals (user_id, activity_id);
+
+-- Injuries to protect, and sides that are weaker.
+create table if not exists profile_injuries (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null default auth.uid() references auth.users on delete cascade,
+  kind        text not null check (kind in ('injury', 'weaker_side')),
+  name        text,
+  side        text check (side in ('left', 'right', 'both', 'middle')),
+  since       date,                                        -- roughly: the first of the month
+  severity    text check (severity in ('mild', 'moderate', 'severe')),
+  flares      text check (flares in ('most_days', 'weekly', 'monthly', 'rarely', 'not_any_more')),   -- not_any_more = resolved
+  triggers    text[] not null default '{}',
+  exercises   text[] not null default '{}',                -- weaker side: catalogue ids where I notice it
+  gap         text check (gap in ('slight', 'clear', 'large')),
+  coach       jsonb not null default '{}'::jsonb,          -- joints, muscles and what changes in the plan; only the coach writes this
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  check (case kind when 'injury' then coalesce(trim(name), '') <> '' else coalesce(side in ('left', 'right'), false) end)
+);
+create index if not exists profile_injuries_user on profile_injuries (user_id);
+
+-- Researched guides, shared by everyone. Nothing in a row says who asked for it or anything about them.
+create table if not exists guides (
+  id          uuid primary key default gen_random_uuid(),
+  activity    text not null,                               -- the activity's key
+  level       text not null check (level in ('new', 'casual', 'regular', 'competitive')),
+  version     integer not null default 1,
+  guide       jsonb not null,
+  sources     jsonb not null default '[]'::jsonb,
+  checked_on  date not null default current_date,
+  recheck_on  date,
+  created_at  timestamptz not null default now(),
+  unique (activity, level, version)
+);
+
 -- Row level security: each table only shows the signed-in user's own rows.
 do $$
 declare t text;
 begin
-  foreach t in array array['profile', 'plans', 'exercises', 'activities', 'daily_metrics', 'sets', 'schedule', 'proposals', 'messages', 'coach_jobs'] loop
+  foreach t in array array['profile', 'plans', 'exercises', 'activities', 'daily_metrics', 'sets', 'schedule', 'proposals', 'messages', 'coach_jobs',
+                           'profile_activities', 'profile_goals', 'profile_injuries'] loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists own_rows on %I', t);
     execute format('create policy own_rows on %I for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()))', t);
   end loop;
 end $$;
+
+-- Signed-in users can read every guide and write none.
+alter table guides enable row level security;
+drop policy if exists read_guides on guides;
+create policy read_guides on guides for select to authenticated using (true);
+revoke all on guides from anon, authenticated;
+grant select on guides to authenticated;
+
+-- The new tables: nothing for signed-out visitors, and the app can't write the columns the coach fills in.
+do $$
+declare t text; cols text;
+begin
+  foreach t in array array['profile_activities', 'profile_goals', 'profile_injuries'] loop
+    execute format('revoke all on %I from anon, authenticated', t);
+    execute format('grant select, delete on %I to authenticated', t);
+    select string_agg(quote_ident(column_name), ', ') into cols from information_schema.columns
+     where table_schema = 'public' and table_name = t and column_name not in ('coach', 'created_at', 'updated_at');
+    execute format('grant insert (%s) on %I to authenticated', cols, t);
+    select string_agg(quote_ident(column_name), ', ') into cols from information_schema.columns
+     where table_schema = 'public' and table_name = t and column_name not in ('id', 'user_id', 'key', 'coach', 'created_at', 'updated_at');
+    execute format('grant update (%s) on %I to authenticated', cols, t);
+    execute format('grant all on %I to service_role', t);
+  end loop;
+end $$;
+grant all on guides to service_role;
 
 -- keep updated_at current
 create or replace function touch_updated_at() returns trigger language plpgsql as $$
@@ -212,6 +322,12 @@ drop trigger if exists activities_touch on activities;
 create trigger activities_touch before update on activities for each row execute function touch_updated_at();
 drop trigger if exists profile_touch on profile;
 create trigger profile_touch before update on profile for each row execute function touch_updated_at();
+drop trigger if exists profile_activities_touch on profile_activities;
+create trigger profile_activities_touch before update on profile_activities for each row execute function touch_updated_at();
+drop trigger if exists profile_goals_touch on profile_goals;
+create trigger profile_goals_touch before update on profile_goals for each row execute function touch_updated_at();
+drop trigger if exists profile_injuries_touch on profile_injuries;
+create trigger profile_injuries_touch before update on profile_injuries for each row execute function touch_updated_at();
 drop trigger if exists daily_metrics_touch on daily_metrics;
 create trigger daily_metrics_touch before update on daily_metrics for each row execute function touch_updated_at();
 
@@ -242,7 +358,7 @@ create trigger sets_fill_exercise before insert or update of exercise, exercise_
 -- security_invoker: the view runs under the signed-in user's row security, not the owner's.
 drop view if exists last_sets;
 create view last_sets with (security_invoker = true) as
-select s.exercise_id, s.exercise, s.set_no, s.weight_kg, s.reps, s.seconds, a.day
+select s.exercise_id, s.exercise, s.set_no, s.weight_kg, s.reps, s.seconds, a.day, s.user_id
 from sets s
 join activities a on a.id = s.activity_id and a.status = 'done'
 join (select distinct on (s2.user_id, s2.exercise_id) s2.user_id, s2.exercise_id, a2.day

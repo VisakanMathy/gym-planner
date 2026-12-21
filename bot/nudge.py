@@ -136,15 +136,15 @@ def findings(activities, sets, today, leg_days=frozenset({"lower"}), leg_slots=f
 def fetch(today, days=35):
     import sb
     since = today - dt.timedelta(days=days)
-    s, acts = sb.call("GET", "/rest/v1/activities?select=id,day,type,session_key,title,status,distance_km,"
-                             f"duration_min,data&day=gte.{since}&status=eq.done&order=day")
+    s, acts = sb.call("GET", sb.mine("activities", "select=id,day,type,session_key,title,status,distance_km,"
+                             f"duration_min,data&day=gte.{since}&status=eq.done&order=day"))
     if s != 200:
         raise RuntimeError(f"Supabase {s}: {acts}")
     gym = [a["id"] for a in acts if a["type"] == "gym" and (today - d(a["day"])).days < NEW_DAYS]
     sets = []
     if gym:
-        s, sets = sb.call("GET", "/rest/v1/sets?select=activity_id,slot,exercise,reps,weight_kg,reps_in_tank,note"
-                                 f"&activity_id=in.({','.join(gym)})")
+        s, sets = sb.call("GET", sb.mine("sets", "select=activity_id,slot,exercise,reps,weight_kg,reps_in_tank,note"
+                                 f"&activity_id=in.({','.join(gym)})"))
         if s != 200:
             raise RuntimeError(f"Supabase {s}: {sets}")
     return acts, sets

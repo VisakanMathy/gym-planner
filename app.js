@@ -7,6 +7,8 @@ const db = supabase.createClient(GYM_CONFIG.url, GYM_CONFIG.key, { auth: { persi
 let PLAN = {}, PLAN_META = {}, PLAN_ID = null;
 let STAGE_LABEL = { warmup:'Warm-up', main:'Main session', cooldown:'Cool-down', mobility:'Mobility' };
 let SESSION_LABEL = { morning:'Morning', lower:'Lower', upperH:'Upper H', upperV:'Upper V', full:'Home / Stability' };
+let MY_ACTS = [];         // my activities from the profile: [{key, name, status}], what I can log
+// Names for the standard types. Other activities go by my own name for them, or by the type itself ('kayaking').
 const SPORTS = [['run','Run'],['cycle','Cycle'],['swim','Swim'],['football','Football'],['climb','Climb'],['tennis','Tennis'],
                 ['snowboard','Snowboard'],['surf','Surf'],['walk','Walk'],['mobility','Mobility'],['gym','Gym (other)'],['other','Other']];
 
@@ -65,15 +67,17 @@ async function signOut(){ await db.auth.signOut(); loaded=false; showLogin(); }
 
 // ---------------------------------------------------------------- load + save
 async function loadAll(){
-  const [{ data:plans, error:e1 }, { data:open, error:e2 }, { data:sets, error:e3 }, { data:exs, error:e4 }, { data:week, error:e5 }] = await Promise.all([
+  const [{ data:plans, error:e1 }, { data:open, error:e2 }, { data:sets, error:e3 }, { data:exs, error:e4 }, { data:week, error:e5 }, { data:acts, error:e6 }] = await Promise.all([
     db.from('plans').select('id,version,plan').eq('active', true).limit(1),
     db.from('activities').select('id,day,session_key,started_at,data').eq('type','gym').eq('status','in_progress').order('started_at',{ascending:false}).limit(1),
     db.from('last_sets').select('exercise_id,exercise,weight_kg,reps,seconds,set_no,day'),
     db.from('exercises').select('id,name,target,groups,imgs,caps,cues,vid,yt,svgs,aliases,source,measure,per,load'),
     db.from('activities').select('session_key,day').eq('type','gym').eq('status','done').gte('day', mondayISO()),
+    db.from('profile_activities').select('key,name,status').order('created_at').order('id'),
   ]);
-  const err = e1||e2||e3||e4||e5;
+  const err = e1||e2||e3||e4||e5||e6;
   if(err){ document.getElementById('root').innerHTML = `<div class="empty">Couldn't load your data.<br>${esc(err.message)}</div>`; return; }
+  MY_ACTS = ['active','occasional','thinking'].flatMap(s => acts.filter(a => a.status === s));
   EXERCISES = {}; for(const e of exs) EXERCISES[e.id] = e;
   if(!plans.length){ document.getElementById('root').innerHTML = '<div class="empty">No active plan yet.</div>'; return; }
   PLAN_ID = plans[0].id; PLAN_META = plans[0].plan; PLAN = hydrate(PLAN_META.days);
@@ -769,7 +773,7 @@ async function showHistory(){
   if(!data.length){ html += '<div class="empty">Nothing saved yet.<br>Finish a gym session, or log a run or other sport with <b>+</b>.</div>'; }
   html += '<div class="history-wrap">';
   for(const a of data){
-    const tag = a.type==='gym' ? (a.session_key==='custom' ? 'Gym' : SESSION_LABEL[a.session_key]||'Gym') : (SPORTS.find(s=>s[0]===a.type)||[0,a.type])[1];
+    const tag = a.type==='gym' ? (a.session_key==='custom' ? 'Gym' : SESSION_LABEL[a.session_key]||'Gym') : activityName(a.type);
     const bits = [a.duration_min?a.duration_min+' min':'', a.distance_km?a.distance_km+' km':'', a.effort?'effort '+a.effort+'/10':''].filter(Boolean).join(' · ');
     html += `<div class="history-entry"><div class="history-date-row"><span class="history-date">${fmtDay(a.day)}</span><span class="history-tag">${esc(tag)}</span></div>`;
     if(bits) html += `<div class="history-item"><span class="n">${esc(bits)}</span><span class="w">${a.source==='garmin'?'Garmin':''}</span></div>`;
@@ -795,15 +799,26 @@ async function deleteActivity(id){
 }
 
 // ---------------------------------------------------------------- log another sport
+function activityName(type){
+  return MY_ACTS.find(a => a.key === type)?.name || SPORTS.find(s => s[0] === type)?.[1] || type.charAt(0).toUpperCase() + type.slice(1).replace(/-/g,' ');
+}
+// The type to save for a name someone typed: their own activity, a standard one by its usual names, or the name itself.
+const ALSO_CALLED = { running:'run', jog:'run', jogging:'run', cycling:'cycle', 'bike-ride':'cycle', swimming:'swim', soccer:'football', climbing:'climb',
+                      bouldering:'climb', snowboarding:'snowboard', surfing:'surf', walking:'walk', hike:'walk', hiking:'walk', yoga:'mobility', stretching:'mobility' };
+function activityKey(name){
+  const k = slugify(name).slice(0,40).replace(/-+$/,''), mine = MY_ACTS.find(a => a.key === k || slugify(a.name) === k);
+  return !k ? 'other' : mine ? mine.key : Object.hasOwn(ALSO_CALLED, k) ? ALSO_CALLED[k] : k;
+}
 function showLog(){
   view='log'; setTabs('log');
-  const opts = SPORTS.map(([k,l]) => `<option value="${k}">${l}</option>`).join('');
+  const opts = MY_ACTS.map(a => `<option value="${esc(a.key)}">${esc(a.name)}</option>`).join('') + '<option value="">Something else</option>';
   document.getElementById('root').innerHTML = `
     <div class="slide">
       <h2 class="ex-name">Log an activity</h2>
       <p class="ex-detail">Runs, football, swims, climbs, anything outside the gym cards. Garmin will fill runs in automatically later.</p>
       <div class="form">
-        <label>Type<select id="lg-type">${opts}</select></label>
+        <label>Type<select id="lg-type" onchange="document.getElementById('lg-else').hidden = !!this.value">${opts}</select></label>
+        <label id="lg-else"${MY_ACTS.length ? ' hidden' : ''}>What was it?<input id="lg-name" maxlength="60" placeholder="e.g. Kayaking"></label>
         <label>Date<input id="lg-day" type="date" value="${todayISO()}"></label>
         <div class="form-row">
           <label>Minutes<input id="lg-min" inputmode="numeric" placeholder="45"></label>
@@ -817,9 +832,11 @@ function showLog(){
 }
 async function saveLog(){
   const v = id => document.getElementById(id).value.trim();
-  const row = { type:v('lg-type'), day:v('lg-day')||todayISO(), duration_min:num(v('lg-min')), distance_km:num(v('lg-km')),
+  const name = v('lg-type') ? activityName(v('lg-type')) : v('lg-name');
+  if(!name) return toast('Say what the activity was', true);
+  const row = { type:v('lg-type') || activityKey(name), day:v('lg-day')||todayISO(), duration_min:num(v('lg-min')), distance_km:num(v('lg-km')),
                 effort:parseInt(v('lg-effort')), notes:v('lg-notes')||null, source:'manual', status:'done',
-                title:(SPORTS.find(s=>s[0]===v('lg-type'))||[0,'Activity'])[1] };
+                title:name };
   const { error } = await db.from('activities').insert(row);
   if(error) return toast(error.message, true);
   toast('Saved'); showHistory();

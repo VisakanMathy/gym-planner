@@ -9,7 +9,7 @@ import actions, loads, nudge
 T = dt.date(2026, 12, 10)          # a Thursday
 PLAN = {"days": {"lower": [{"id": "lower:goblet-squat", "exercise": "goblet-squat", "detail": "4 x 6-8", "prog": "old"}]}}
 EXS = [{"id": "goblet-squat", "load": "one"}, {"id": "front-squat"}]
-PROFILE = {"sports": [{"sport": "football", "usual_day": "Monday"}], "goal": "x"}
+PROFILE = {"sports": [{"sport": "football", "usual_day": "Monday"}], "goal": "x", "injuries": []}
 
 
 def run(id, day, km, title="Run", label=None, zones=None):
@@ -40,11 +40,14 @@ class Actions(unittest.TestCase):
         plan, prof = actions.apply_ops([
             {"op": "set", "slot": "lower:goblet-squat", "field": "startW", "value": {"now": {"dumbbell_kg": 22}}},
             {"op": "swap", "slot": "lower:goblet-squat", "exercise": "front-squat", "prog": "new tip"},
-            {"op": "profile", "path": "sports.football.usual_day", "value": "Saturday"}], PLAN, EXS, PROFILE)
+            {"op": "profile", "path": "sports.football.usual_day", "value": "Saturday"},
+            {"op": "profile", "path": "injuries", "value": {"kind": "injury", "name": "Elbow"}}], PLAN, EXS, PROFILE)
         s = plan["days"]["lower"][0]
         self.assertEqual((s["exercise"], s["prog"], s.get("startW")), ("front-squat", "new tip", None))
         self.assertEqual(prof["sports"][0]["usual_day"], "Saturday")
+        self.assertEqual(prof["injuries"], [{"kind": "injury", "name": "Elbow"}])
         self.assertEqual(PLAN["days"]["lower"][0]["prog"], "old")          # inputs untouched
+        self.assertEqual(PROFILE["injuries"], [])
 
     def test_bad_refs_raise(self):
         with self.assertRaises(actions.Bad):
@@ -218,6 +221,55 @@ class Alternates(unittest.TestCase):
         self.assertNotIn("alts", plan["days"]["a"][1])
 
 
+class UserProfile(unittest.TestCase):
+    OLD = {"about": {"weight_kg": 70}, "_updated_at": "p1",
+           "activities": [{"id": "a1", "key": "football", "name": "Football", "days": ["Mon"], "updated_at": "t1"}],
+           "goals": [{"id": "g1", "position": 1, "activity": "football", "activity_id": "a1", "kind": "fun", "updated_at": "t2"}],
+           "injuries": [{"id": "i1", "kind": "injury", "name": "Knee", "flares": None, "updated_at": "t3"}]}
+
+    def edit(self, *ops):
+        import user_profile
+        return user_profile.changes(self.OLD, actions.apply_ops([{"op": "profile", "path": p, "value": v} for p, v in ops], PLAN, EXS, self.OLD)[1])
+
+    def test_only_what_changed_is_written(self):
+        self.assertEqual(self.edit(), [])
+        self.assertEqual(self.edit(("activities.football.days", ["Sat"])), [("profile_activities", "a1", {"days": ["Sat"]}, "t1")])
+        self.assertEqual(self.edit(("about.weight_kg", 71)), [("profile", None, {"about": {"weight_kg": 71}}, "p1")])
+        self.assertEqual(self.edit(("activities", {"name": "Padel Tennis"}), ("goals", {"activity": "football", "kind": "habit"})),
+                         [("profile_activities", None, {"name": "Padel Tennis", "key": "padel-tennis"}, None),
+                          ("profile_goals", None, {"kind": "habit", "activity_id": "a1", "position": 2}, None)])
+
+    def test_unknown_fields_and_whole_lists_are_refused(self):
+        import user_profile
+        for path, value in (("activities.football.usual_day", "Saturday"), ("activities.football.key", "soccer"), ("injuries", []), ("injuries", ["Knee"]),
+                            ("goals.fun.activity", "chess"), ("activities", {"name": "Football"})):
+            with self.assertRaises(user_profile.Bad, msg=path):
+                self.edit((path, value))
+
+    def test_the_coach_sees_no_ids_or_blanks(self):
+        import user_profile
+        self.assertEqual(user_profile.view(self.OLD)["injuries"], [{"kind": "injury", "name": "Knee"}])
+        self.assertNotIn("_updated_at", user_profile.view(self.OLD))
+
+
+class OneUser(unittest.TestCase):
+    def test_every_query_names_the_user(self):
+        """Reads, changes and deletes go through sb.mine; a bare path is only for adding a row, which names the user in it."""
+        import re
+        root = pathlib.Path(__file__).resolve().parents[1]
+        for f in [*root.glob("db/*.py"), *root.glob("bot/*.py")]:
+            if f.name not in ("sb.py", "test_bot.py"):
+                for call in re.findall(r"call\(\s*\"(?:GET|PATCH|DELETE)\",\s*f?\"/rest/v1/[^\n]*", f.read_text()):
+                    self.fail(f"{f.name}: {call}")
+
+    def test_garmin_uses_the_users_own_list(self):
+        import garmin_sync
+        own = {"padel": "padel", "hiking": "hill-walks"}
+        self.assertEqual([garmin_sync.type_of(k, own) for k in ("padel", "hiking", "running", "kayaking", "disc_golf", "")],
+                         ["padel", "hill-walks", "run", "kayaking", "disc-golf", "other"])
+        self.assertEqual(garmin_sync.type_of("padel", {}), "tennis")
+
+
 class PullPlan(unittest.TestCase):
     def test_pull(self):
         import pull_plan
@@ -227,11 +279,11 @@ class PullPlan(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             t = pathlib.Path(t)
             (t / "plan.json").write_text(json.dumps(PLAN)); (t / "exercises.json").write_text("[]")
-            self.assertEqual(pull_plan.pull(t, call), "v4.0.0")
+            self.assertEqual(pull_plan.pull(t, call, "me"), "v4.0.0")
             self.assertEqual(json.loads((t / "plan.json").read_text()), live)
             self.assertEqual(json.loads((t / "exercises.json").read_text())[0]["id"], "new")
             self.assertEqual(len(list((t / "original").glob("*/plan.json"))), 1)
-            self.assertIsNone(pull_plan.pull(t, call))
+            self.assertIsNone(pull_plan.pull(t, call, "me"))
 
 
 class Usage(unittest.TestCase):

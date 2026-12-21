@@ -1,4 +1,5 @@
-"""Loads exercises.json into the exercise catalogue, plan.json as a new plan version, and profile.json as the profile.
+"""Loads exercises.json into the exercise catalogue and plan.json as a new plan version. The profile isn't touched: it
+lives in the database (db/user_profile.py).
 
     .venv/bin/python db/import_plan.py VERSION "note"              # becomes the active plan
     .venv/bin/python db/import_plan.py VERSION "note" --inactive   # stored, but the app keeps the current one
@@ -30,10 +31,8 @@ if missing:
 ok("exercises:", *sb.call("POST", "/rest/v1/exercises?on_conflict=user_id,id", [dict(e, user_id=uid) for e in exercises],
                           prefer="resolution=merge-duplicates,return=minimal"))
 if not inactive:
-    ok("deactivate old plan:", *sb.call("PATCH", f"/rest/v1/plans?user_id=eq.{uid}&active=is.true", {"active": False}))
+    ok("deactivate old plan:", *sb.call("PATCH", sb.mine("plans", "active=is.true", uid), {"active": False}))
 s, r = sb.call("POST", "/rest/v1/plans", {"user_id": uid, "version": version, "plan": plan, "note": note,
                                           "created_by": "import", "active": not inactive}, prefer="return=representation")
 ok("plan:", s, r)
 print("  ", r[0]["version"], "active" if r[0]["active"] else "stored, not active", r[0]["id"])
-prof = json.loads((HERE / "db/profile.json").read_text())
-ok("profile:", *sb.call("POST", "/rest/v1/profile", {"user_id": uid, "data": prof}, prefer="resolution=merge-duplicates,return=minimal"))

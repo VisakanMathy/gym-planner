@@ -2,12 +2,12 @@
 
     {"op": "set", "slot": "upperH:dumbbell-chest-press", "field": "startW", "value": {"now": {"one_dumbbell_kg": 16}, "aim": {"one_dumbbell_kg": 18}}, "why": "..."}
     {"op": "swap", "slot": "lower:nordic-curl", "exercise": "lying-leg-curl", "why": "..."}
-    {"op": "profile", "path": "sports.football.usual_day", "value": "Saturday", "why": "..."}
+    {"op": "profile", "path": "activities.football.days", "value": ["Sat"], "why": "..."}
 
 Auto (applied straight away, agreed 2026-12-10): `set` on the tip fields (prog, cues, startW), i.e. weight/rep
 bumps under double progression and card tips. Everything else waits for Vis's tap.
-Applying writes plan.json / db/profile.json (backup first) and publishes the next plan version through
-db/import_plan.py, which also uploads the catalogue and profile.
+Plan ops write plan.json (backup first) and publish the next plan version through db/import_plan.py, which also uploads
+the catalogue. Profile ops change the profile in the database (db/user_profile.py) and publish nothing.
 """
 import copy, datetime as dt, json, pathlib, re, shutil, subprocess, sys, threading, uuid
 
@@ -81,19 +81,22 @@ def find_slot(plan, slot_id):
 
 
 def set_path(obj, path, value):
-    """Dotted path; inside a list, a key picks the item that has that value (sports.football → sport == football)."""
+    """Dotted path; inside a list, a key picks the item that has that value (activities.football → key == football).
+    A path that ends at a list, with an object as the value, adds that object to it."""
     keys = path.split(".")
     for i, k in enumerate(keys):
         last = i == len(keys) - 1
         if isinstance(obj, list):
             hit = [x for x in obj if isinstance(x, dict) and k in [str(v) for v in x.values()]]
-            if not hit:
-                raise Bad(f"no item {k!r} in {'.'.join(keys[:i]) or 'profile'}")
+            if len(hit) != 1:
+                raise Bad(f"{'no' if not hit else 'more than one'} item {k!r} in {'.'.join(keys[:i]) or 'profile'}")
             if last:
                 raise Bad("can't replace a whole list item; name a field")
             obj = hit[0]
         elif isinstance(obj, dict):
-            if last:
+            if last and isinstance(obj.get(k), list) and isinstance(value, dict):
+                obj[k].append(value)
+            elif last:
                 obj[k] = value
             else:
                 obj = obj.setdefault(k, {})
@@ -163,7 +166,7 @@ def next_version(active):
 
 def active_version():
     import sb
-    s, r = sb.call("GET", "/rest/v1/plans?select=version&active=is.true")
+    s, r = sb.call("GET", sb.mine("plans", "select=version&active=is.true"))
     return r[0]["version"] if s == 200 and r else None
 
 
@@ -173,36 +176,48 @@ LOCK = threading.RLock()        # Telegram changes and app jobs run side by side
 def load(repo):
     import pull_plan
     pull_plan.pull(repo)                        # start from what is live: Vis may have published a draft from the app
-    return [json.loads((repo / f).read_text()) for f in ("plan.json", "exercises.json", "db/profile.json")]
+    return [json.loads((repo / f).read_text()) for f in ("plan.json", "exercises.json")]
 
 
-def publish(plan, profile, note, repo):
+def publish(plan, note, repo):
     """Back up, write the files and make them the next live version. Files go back if that fails."""
     version = next_version(active_version())
     bak = repo / "original" / f"backup-{dt.datetime.now():%Y-%m-%d-%H%M%S}-coach"
     bak.mkdir(parents=True, exist_ok=True)
-    for f in ("plan.json", "exercises.json", "db/profile.json"):
-        shutil.copy(repo / f, bak / pathlib.Path(f).name)
+    for f in ("plan.json", "exercises.json"):
+        shutil.copy(repo / f, bak / f)
     (repo / "plan.json").write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n")
-    (repo / "db" / "profile.json").write_text(json.dumps(profile, indent=1, ensure_ascii=False) + "\n")
     r = subprocess.run([sys.executable, str(repo / "db" / "import_plan.py"), version, note[:300]],
                        cwd=repo, capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         shutil.copy(bak / "plan.json", repo / "plan.json")
-        shutil.copy(bak / "profile.json", repo / "db" / "profile.json")
         raise RuntimeError(f"publish failed, files restored: {(r.stderr or r.stdout)[-300:]}")
     return version
 
 
 def commit(ops, note, *, dry=False, repo=REPO):
-    """Apply ops to the files and publish. Returns the new version (or the would-be version when dry)."""
+    """Apply the ops. Returns the new plan version (the would-be one when dry), or None when only the profile changed."""
+    import user_profile
     with LOCK:
-        plan, exercises, profile = load(repo)
+        plan, exercises = load(repo)
+        about_me = any(o.get("op") == "profile" for o in ops)
+        profile = user_profile.load() if about_me else {}
         new_plan, new_profile = apply_ops(ops, plan, exercises, profile)
+        if about_me:
+            try:
+                user_profile.changes(profile, new_profile)      # refuse a bad field before anything is published
+            except user_profile.Bad as e:
+                raise Bad(str(e))
+        replan = any(o.get("op") != "profile" for o in ops)
         if dry:
-            return next_version(active_version())
-        version = publish(new_plan, new_profile, note, repo)
-    log_decisions([f"{version} by coach: {describe(op)}" for op in ops])
+            return next_version(active_version()) if replan else None
+        if about_me:
+            user_profile.save(profile, new_profile)
+        try:
+            version = publish(new_plan, note, repo) if replan else None
+        except Exception as e:
+            raise RuntimeError(f"the profile change is saved, but the plan change isn't: {e}") if about_me else e
+    log_decisions([f"{version or 'profile'} by coach: {describe(op)}" for op in ops])
     keep, new = stale_alternates(ops)
     ask_alternates(keep, keep=True)
     ask_alternates(new, keep=False)
@@ -240,9 +255,9 @@ def put_alternates(plan, found):
 
 def save_alternates(found, repo=REPO):
     with LOCK:
-        plan, _, profile = load(repo)
+        plan, _ = load(repo)
         n = put_alternates(plan, found)
-        return (publish(plan, profile, f"coach: alternates for {n} exercises", repo) if n else None), n
+        return (publish(plan, f"coach: alternates for {n} exercises", repo) if n else None), n
 
 
 def draft_plan(op, exercises, live):

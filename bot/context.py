@@ -41,8 +41,8 @@ def knowledge():
     parts = [("RULEBOOK", trim((KNOW / "Gym_Agent_Rulebook.md").read_text()))]
     for f in sorted(KNOW.glob("*_Guidelines.md")):
         parts.append((f.stem.replace("_", " ").upper(), trim(f.read_text())))
-    profile = json.loads((REPO / "db" / "profile.json").read_text())
-    parts.append(("PROFILE", json.dumps(profile, ensure_ascii=False, separators=(",", ":"))))
+    import user_profile
+    parts.append(("PROFILE", json.dumps(user_profile.view(user_profile.load()), ensure_ascii=False, separators=(",", ":"))))
     dec = REPO / "coach" / "decisions.md"
     if dec.exists():
         parts.append(("AGREED DECISIONS", dec.read_text().strip()))

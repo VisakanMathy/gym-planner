@@ -9,10 +9,12 @@ Mobile web app that guides gym sessions one exercise at a time. Data (plan, sess
 - `db/pull_plan.py` brings the local `plan.json` in line, and the coach runs it before reading or editing the plan; `db/save_draft.py FILE "Name"` adds one from a plan file
 - `loads.js`: what an exercise's weight means for each kind of load (one dumbbell of a pair, the stack, added to bodyweight…); shared by the app and the coach (`bot/loads.py`)
 - `db/schema.sql`: database tables and row-level security
-- `db/import_plan.py`: load `exercises.json` into the exercise catalogue and `plan.json` as a new plan version (`--inactive` to store without switching)
+- `db/user_profile.py`: the profile (about me, home equipment, activities, goals, injuries), read from and saved to the database, the only copy. `guides` is the one shared table: every user can read it, only the coach writes it.
+- `db/sb.py`: `sb.mine(table, query)` is the path for one user's rows. The scripts' key skips row security, so every read, change and delete uses it.
+- `db/import_plan.py`: load `exercises.json` into the exercise catalogue and `plan.json` as a new plan version, leaving the profile alone (`--inactive` to store without switching)
 - `tools/extract_plan.mjs`: pull the plan out of the original single-file app
 - `db/garmin_key.py`: copy the Garmin personal API key (Garmin's official, read-only API) from 1Password to `~/.garminconnect/personal-api.json`; re-run after making a new key
-- `db/garmin_sync.py`: Garmin activities -> `activities`, sleep/HRV/resting HR/Body Battery/VO2max and estimated training load -> `daily_metrics`; `--days N` to backfill, `--dry-run` to preview
+- `db/garmin_sync.py`: Garmin activities -> `activities` (types from the user's own list first, then the standard names, then Garmin's own), sleep/HRV/resting HR/Body Battery/VO2max and estimated training load -> `daily_metrics`; `--days N` to backfill, `--dry-run` to preview
 - `tools/install_garmin_sync.sh`: run the sync hourly with launchd (`remove` to uninstall); log in `~/Library/Logs/gym-garmin-sync.log`
 
 ## Coach bot

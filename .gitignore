@@ -1,6 +1,6 @@
 # secrets and personal data stay on this Mac
 .env
-.venv/
+.venv
 original/
 plan.json
 db/profile.json

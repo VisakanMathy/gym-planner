@@ -43,7 +43,9 @@ For `startW` the value is always {"now":{...},"aim":{...}}, e.g. {"now":{"one_du
 Ops (slot ids from plan.json, exercise ids from exercises.json):
   {"op":"set","slot":"<slot id>","field":"prog|cues|startW|detail|rest","value":<new value>,"why":"<short>"}
   {"op":"swap","slot":"<slot id>","exercise":"<exercise id>","prog":"<optional new tip>","why":"<short>"}
-  {"op":"profile","path":"<dotted path, e.g. sports.football.usual_day>","value":<value>,"why":"<short>"}
+  {"op":"profile","path":"<dotted path, e.g. activities.football.days>","value":<value>,"why":"<short>"}
+     (activities, goals and injuries are lists: name one by any of its values, then the field. A path of just the list,
+     with an object as the value, adds one. Resolved injuries: "flares":"not_any_more".)
   {"op":"plan_draft","name":"<split name>","goal":"<what doing every session gets Vis>","sessions":[{"name":"<optional>",
    "warmup":[...],"main":[{"exercise":"<exercise id>","detail":"3 x 6-10","weight":{"now":{"one_dumbbell_kg":16},"aim":{"one_dumbbell_kg":18}},"tip":"<RIR, superset partner>"}],"cooldown":[...]}]}
 Use plan_draft when Vis asks for a new split or a rebuild (new sessions, many swaps). It is saved straight to Drafts in "My splits"
@@ -105,19 +107,12 @@ def send(text, buttons=None, edit=None):
 
 
 def remember(role, text):
-    sb.call("POST", "/rest/v1/messages", {"user_id": user(), "role": role, "text": text[:8000], "channel": "telegram"},
+    sb.call("POST", "/rest/v1/messages", {"user_id": sb.user_id(), "role": role, "text": text[:8000], "channel": "telegram"},
             prefer="return=minimal")
 
 
-_uid = None
-def user():
-    global _uid
-    _uid = _uid or sb.user_id()
-    return _uid
-
-
 def history():
-    s, r = sb.call("GET", f"/rest/v1/messages?select=role,text,created_at&order=created_at.desc&limit={HISTORY}")
+    s, r = sb.call("GET", sb.mine("messages", f"select=role,text,created_at&order=created_at.desc&limit={HISTORY}"))
     rows = list(reversed(r)) if s == 200 else []
     return "\n".join(f"[{m['created_at'][:16].replace('T', ' ')}] {'Vis' if m['role'] == 'me' else 'Coach'}: {m['text']}"
                      for m in rows)
@@ -274,7 +269,7 @@ def answer(kind, pid):
             v = actions.commit(ops, "approved: " + "; ".join(actions.describe(o) for o in ops))
         except Exception as e:
             return send(f"⚠️ Couldn't apply it: {e}")
-        send(f"✅ Done. Plan is now {v}; the app picks it up next time you open it.")
+        send(f"✅ Done. Plan is now {v}; the app picks it up next time you open it." if v else "✅ Done. Your profile is updated.")
 
 
 def handle_text(text):
@@ -372,8 +367,8 @@ def fmt_set(x):
 
 
 def gym_sets(activity_id):
-    s, r = sb.call("GET", "/rest/v1/sets?select=exercise,exercise_id,slot,set_no,weight_kg,reps,seconds,reps_in_tank,note,created_at"
-                          f"&activity_id=eq.{activity_id}&order=created_at,set_no")
+    s, r = sb.call("GET", sb.mine("sets", "select=exercise,exercise_id,slot,set_no,weight_kg,reps,seconds,reps_in_tank,note,created_at"
+                          f"&activity_id=eq.{activity_id}&order=created_at,set_no"))
     return r if s == 200 else []
 
 
@@ -417,8 +412,8 @@ def session_detail(a):
     pull_plan.pull()
     plan = {x["id"]: x for slots in json.loads((REPO / "plan.json").read_text())["days"].values() for x in slots}
     now = by_exercise(gym_sets(a["id"]))
-    s, prev = sb.call("GET", "/rest/v1/activities?select=id,day&type=eq.gym&status=eq.done"
-                             f"&session_key=eq.{a.get('session_key')}&day=lt.{a['day']}&order=day.desc&limit=1")
+    s, prev = sb.call("GET", sb.mine("activities", "select=id,day&type=eq.gym&status=eq.done"
+                             f"&session_key=eq.{a.get('session_key')}&day=lt.{a['day']}&order=day.desc&limit=1"))
     before = by_exercise(gym_sets(prev[0]["id"])) if s == 200 and prev else {}
     lines = [f"SESSION: {day:%a %d %b}, {a.get('title') or 'gym'} ({a.get('session_key')}), "
              f"{a.get('duration_min') or '?'} min. Previous same session: {prev[0]['day'] if before else 'none'}."]
@@ -445,9 +440,9 @@ def review_sessions(dry=False, only=None, limit=2):
     """Review newly finished sessions. First run only records what already exists, so history isn't reviewed."""
     today = dt.date.today()
     st = read("reviewed.json", None)
-    s, acts = sb.call("GET", "/rest/v1/activities?select=id,day,type,session_key,title,status,distance_km,duration_min,"
+    s, acts = sb.call("GET", sb.mine("activities", "select=id,day,type,session_key,title,status,distance_km,duration_min,"
                              f"avg_hr,data&status=eq.done&" + (f"id=eq.{only}" if only else f"day=gte.{today - dt.timedelta(days=2)}")
-                             + "&order=day,started_at")
+                             + "&order=day,started_at"))
     if s != 200:
         raise RuntimeError(f"Supabase {s}: {acts}")
     if st is None and not only:

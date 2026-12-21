@@ -49,8 +49,8 @@ def history(ids):
     ids = [i for i in dict.fromkeys(ids) if re.fullmatch(r"[a-z0-9-]+", i or "")]
     if not ids:
         return {}
-    s, r = sb.call("GET", "/rest/v1/sets?select=exercise_id,set_no,weight_kg,reps,seconds,reps_in_tank,note,activities!inner(day,status)"
-                          f"&exercise_id=in.({','.join(ids)})&activities.status=eq.done&order=created_at.desc&limit=1000")
+    s, r = sb.call("GET", sb.mine("sets", "select=exercise_id,set_no,weight_kg,reps,seconds,reps_in_tank,note,activities!inner(day,status)"
+                          f"&exercise_id=in.({','.join(ids)})&activities.status=eq.done&order=created_at.desc&limit=1000"))
     if s != 200:
         raise RuntimeError(f"Supabase {s}: {r}")
     return group(r)
@@ -88,12 +88,12 @@ def parse(reply, items, hist):
 
 
 def patch(job, body, only=None):
-    return sb.call("PATCH", f"/rest/v1/coach_jobs?id=eq.{job['id']}" + (f"&status=eq.{only}" if only else ""), body, prefer="return=representation")
+    return sb.call("PATCH", sb.mine("coach_jobs", f"id=eq.{job['id']}" + (f"&status=eq.{only}" if only else "")), body, prefer="return=representation")
 
 
 def reset():
     """After a restart: anything half done goes back in the queue."""
-    sb.call("PATCH", "/rest/v1/coach_jobs?status=eq.working", {"status": "pending"}, prefer="return=minimal")
+    sb.call("PATCH", sb.mine("coach_jobs", "status=eq.working"), {"status": "pending"}, prefer="return=minimal")
 
 
 ROUTINE = """TASK: suggest a {what} for one gym session.
@@ -228,7 +228,7 @@ def run_alternates(q, coach, context, plan=None, exercises=None):
     keep, only = bool(q.get("keep")), set(q.get("slots") or [])
     days = plan["days"] if only else {q["session"]: plan["days"][q["session"]]} if q.get("session") else {d: plan["days"][d] for d in (plan.get("split") or {}).get("days", plan["days"])}
     todo = {d: [s for s in ss if (not only or s["id"] in only) and (not keep or s.get("alts"))] for d, ss in days.items()}
-    s, last = sb.call("GET", "/rest/v1/last_sets?select=exercise_id,set_no,weight_kg,reps,seconds,day&order=exercise_id,set_no")
+    s, last = sb.call("GET", sb.mine("last_sets", "select=exercise_id,set_no,weight_kg,reps,seconds,day&order=exercise_id,set_no"))
     if s != 200:
         raise RuntimeError(f"Supabase {s}: {last}")
     by = {}
@@ -248,7 +248,7 @@ def run_alternates(q, coach, context, plan=None, exercises=None):
 
 
 def training_now():
-    s, r = sb.call("GET", "/rest/v1/activities?select=id&type=eq.gym&status=eq.in_progress&limit=1")
+    s, r = sb.call("GET", sb.mine("activities", "select=id&type=eq.gym&status=eq.in_progress&limit=1"))
     return s != 200 or bool(r)
 
 
@@ -269,8 +269,8 @@ def run(items, coach, context):
 
 
 def work(coach, context, log=print):
-    """Do the oldest waiting job, if there is one."""
-    s, r = sb.call("GET", "/rest/v1/coach_jobs?select=id,kind,input&status=eq.pending&order=created_at&limit=10")
+    """Do the oldest waiting job, if there is one. Only the coach's own user's: the answers go into that user's plan."""
+    s, r = sb.call("GET", sb.mine("coach_jobs", "select=id,kind,input&status=eq.pending&order=created_at&limit=10"))
     if s != 200 or not r:
         return False
     # a session in progress remembers its swaps by position, so the live plan's alternates wait until it's finished

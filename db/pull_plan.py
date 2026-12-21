@@ -14,12 +14,11 @@ def used_ids(plan):
     return {r["exercise"] for slots in plan["days"].values() for s in slots for r in [s, *s.get("alts", [])]}
 
 
-def pull(repo=None, call=None):
+def pull(repo=None, call=None, uid=None):
     """Returns the version it pulled in, or None when plan.json was already the live plan."""
-    if call is None or repo is None:
-        import sb
-        repo, call = repo or sb.HERE, call or sb.call
-    s, r = call("GET", "/rest/v1/plans?select=version,plan&active=is.true")
+    import sb
+    repo, call, uid = repo or sb.HERE, call or sb.call, uid or sb.user_id()
+    s, r = call("GET", sb.mine("plans", "select=version,plan&active=is.true", uid))
     if s != 200 or not r:
         raise RuntimeError(f"couldn't read the live plan: {s} {r}")
     live, pf, ef = r[0]["plan"], repo / "plan.json", repo / "exercises.json"
@@ -28,7 +27,7 @@ def pull(repo=None, call=None):
     exercises = json.loads(ef.read_text())
     missing = used_ids(live) - {e["id"] for e in exercises}
     if missing:
-        s, rows = call("GET", f"/rest/v1/exercises?select={','.join(FIELDS)}&id=in.({','.join(sorted(missing))})")
+        s, rows = call("GET", sb.mine("exercises", f"select={','.join(FIELDS)}&id=in.({','.join(sorted(missing))})", uid))
         if s != 200 or {x["id"] for x in rows} != missing:
             raise RuntimeError(f"live plan uses exercises that aren't in the catalogue: {sorted(missing)}")
         exercises += rows

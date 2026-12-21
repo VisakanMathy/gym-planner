@@ -29,7 +29,7 @@ CHUNK = 28                       # days per range call (sleep refuses more than 
 NEW_KEY = ("Make a new key: Garmin Connect web > Personal API Key (pick 365 days), save it in the 1Password item, "
            "then run\ncd ~/gym-planner && .venv/bin/python db/garmin_key.py")
 
-TYPE_MAP = {   # Garmin activityType.typeKey (version suffix removed) -> activities.type
+TYPE_MAP = {   # the standard names: Garmin activityType.typeKey (version suffix removed) -> activities.type
     "run": ["running", "trail_running", "treadmill_running", "track_running", "indoor_running", "ultra_run",
             "virtual_run", "obstacle_run"],
     "cycle": ["cycling", "road_biking", "mountain_biking", "indoor_cycling", "virtual_ride", "gravel_cycling",
@@ -42,6 +42,7 @@ TYPE_MAP = {   # Garmin activityType.typeKey (version suffix removed) -> activit
     "surf": ["surfing"],
     "walk": ["walking", "hiking", "casual_walking", "speed_walking"],
     "mobility": ["yoga", "pilates", "breathwork", "stretching", "mobility"],
+    "paddleboarding": ["stand_up_paddleboarding"],
     "gym": ["strength_training", "hiit", "indoor_cardio", "fitness_equipment", "elliptical", "stair_climbing",
             "indoor_rowing"],
 }
@@ -158,13 +159,24 @@ def type_key(a):
     return re.sub(r"_v\d+$", "", dig(a, "activityType", "typeKey", default="other"))
 
 
-def activity_row(a, uid):
+def own_types(uid):
+    """The user's own list: Garmin sport -> their activity. Someone with Padel in their profile gets padel, not tennis."""
+    rows = must("read profile activities", sb.call("GET", sb.mine("profile_activities", "select=key,garmin_types", uid)))
+    return {**{r["key"].replace("-", "_"): r["key"] for r in rows}, **{g: r["key"] for r in rows for g in r["garmin_types"] or []}}
+
+
+def type_of(key, own):
+    """Their own list first, then the standard names, then Garmin's own name for it."""
+    return own.get(key) or TYPE_OF.get(key) or re.sub(r"[^a-z0-9]+", "-", key.lower()).strip("-")[:40].strip("-") or "other"
+
+
+def activity_row(a, uid, own):
     key = type_key(a)
     return {
         "user_id": uid, "source": "garmin", "external_id": str(a["activityId"]),
         "day": a["startTimeLocal"][:10],
         "started_at": a["startTimeGMT"].replace(" ", "T") + "Z" if a.get("startTimeGMT") else None,
-        "type": TYPE_OF.get(key, "other"),
+        "type": type_of(key, own),
         "title": a.get("activityName") or key.replace("_", " ").title(),
         "status": "done",
         "duration_min": round(a["duration"] / 60, 1) if a.get("duration") else None,
@@ -179,17 +191,18 @@ def sync_activities(c, uid, start, end, dry):
     if not acts:
         return 0, 0
     ids = [str(a["activityId"]) for a in acts]
-    known = must("read activities", sb.call("GET", "/rest/v1/activities?select=id,source,external_id,type,day&external_id=in.("
-                                            + ",".join(ids) + f")&user_id=eq.{uid}"))
+    own = own_types(uid)
+    known = must("read activities", sb.call("GET", sb.mine("activities", "select=id,source,external_id,type,day&external_id=in.("
+                                                           + ",".join(ids) + ")", uid)))
     by_ext = {}
     for r in known:
         by_ext.setdefault(r["external_id"], []).append(r)
     days = sorted({a["startTimeLocal"][:10] for a in acts})
-    app_gym = must("read gym sessions", sb.call("GET", "/rest/v1/activities?select=id,day,started_at,status,external_id,avg_hr,data"
-                                                f"&user_id=eq.{uid}&source=eq.app&type=eq.gym&day=in.({','.join(days)})"))
+    app_gym = must("read gym sessions", sb.call("GET", sb.mine("activities", "select=id,day,started_at,status,external_id,avg_hr,data"
+                                                         f"&source=eq.app&type=eq.gym&day=in.({','.join(days)})", uid)))
     new = merged = 0
     for a in acts:
-        row, ext = activity_row(a, uid), str(a["activityId"])
+        row, ext = activity_row(a, uid, own), str(a["activityId"])
         if type_key(a) in STRENGTH:
             # the app session that day (closest start time) that isn't already merged with another watch activity
             cands = [r for r in app_gym if r["day"] == row["day"] and r["status"] == "done" and r["external_id"] in (None, ext)]
@@ -207,10 +220,10 @@ def sync_activities(c, uid, start, end, dry):
                 if dry:
                     print("  merge into app session", app["day"], row["title"], row["avg_hr"])
                 else:
-                    must("merge", sb.call("PATCH", f"/rest/v1/activities?id=eq.{app['id']}", patch, prefer="return=minimal"))
+                    must("merge", sb.call("PATCH", sb.mine("activities", f"id=eq.{app['id']}", uid), patch, prefer="return=minimal"))
                     for r in by_ext.get(ext, []):        # an earlier sync stored it on its own: drop that copy
                         if r["source"] == "garmin":
-                            must("drop duplicate", sb.call("DELETE", f"/rest/v1/activities?id=eq.{r['id']}"))
+                            must("drop duplicate", sb.call("DELETE", sb.mine("activities", f"id=eq.{r['id']}", uid)))
                 app["external_id"] = ext
                 merged += 1
                 continue
@@ -221,7 +234,7 @@ def sync_activities(c, uid, start, end, dry):
             print(f"  {'update' if mine else 'new   '} {row['day']} {row['type']:9} {row['title']}  "
                   f"{row['distance_km'] or ''}km {row['duration_min']}min HR {row['avg_hr']}")
         elif mine:
-            must("update activity", sb.call("PATCH", f"/rest/v1/activities?id=eq.{mine[0]['id']}", row, prefer="return=minimal"))
+            must("update activity", sb.call("PATCH", sb.mine("activities", f"id=eq.{mine[0]['id']}", uid), row, prefer="return=minimal"))
         else:
             must("insert activity", sb.call("POST", "/rest/v1/activities", row, prefer="return=minimal"))
             new += 1
@@ -268,8 +281,8 @@ def daily_metrics(c, uid, start, end):
         a = b + dt.timedelta(days=1)
 
     # VO2max only comes on days Garmin recalculates it: carry the latest value forward, as Garmin shows it
-    last = must("last vo2max", sb.call("GET", f"/rest/v1/daily_metrics?select=vo2max&user_id=eq.{uid}&vo2max=not.is.null"
-                                       f"&day=lt.{start.isoformat()}&order=day.desc&limit=1"))
+    last = must("last vo2max", sb.call("GET", sb.mine("daily_metrics", "select=vo2max&vo2max=not.is.null"
+                                               f"&day=lt.{start.isoformat()}&order=day.desc&limit=1", uid)))
     cur = last[0]["vo2max"] if last else None
     for d in sorted(out):
         cur = vo2.get(d, cur)
@@ -280,8 +293,8 @@ def daily_metrics(c, uid, start, end):
 def training_load(uid, start, end):
     """load_7d / load_28d for each day, from the activities' Garmin training load (any source: merged gym sessions too)."""
     since = (start - dt.timedelta(days=27)).isoformat()
-    rows = must("read loads", sb.call("GET", f"/rest/v1/activities?select=day,data->garmin->activityTrainingLoad"
-                                      f"&user_id=eq.{uid}&day=gte.{since}&day=lte.{end.isoformat()}"))
+    rows = must("read loads", sb.call("GET", sb.mine("activities", "select=day,data->garmin->activityTrainingLoad"
+                                              f"&day=gte.{since}&day=lte.{end.isoformat()}", uid)))
     per_day = collections.defaultdict(float)
     for r in rows:
         if isinstance(r.get("activityTrainingLoad"), (int, float)):
@@ -309,7 +322,7 @@ def main(state):
     # merge into what's stored: `data` keeps older keys (e.g. readiness/training history from before the switch),
     # and the columns this API doesn't have (readiness, training status, acute/chronic) are never sent, so never wiped
     stored = {r["day"]: r["data"] or {} for r in must("read stored metrics", sb.call(
-        "GET", f"/rest/v1/daily_metrics?select=day,data&user_id=eq.{uid}&day=gte.{met_from.isoformat()}"))}
+        "GET", sb.mine("daily_metrics", f"select=day,data&day=gte.{met_from.isoformat()}", uid)))}
     rows = [{"user_id": uid, "source": "garmin", "day": d, **{k: metrics[d].get(k) for k in METRIC_COLS},
              **loads[d], "data": {**stored.get(d, {}), **metrics[d]["data"]}} for d in days_with_data]
     if dry:
