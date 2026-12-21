@@ -5,21 +5,24 @@ Run by launchd as com.gymplanner.coach (tools/install_coach.sh).
     .venv/bin/python bot/bot.py run                  # the daemon
     .venv/bin/python bot/bot.py ask "legs heavy"     # one message through the coach, nothing sent or applied
     .venv/bin/python bot/bot.py nudge --dry-run      # rule checks now, print instead of send
+    .venv/bin/python bot/bot.py review <id> --dry-run  # review one finished session, print instead of send
 
 State in coach/state/: runtime.json (Telegram offset, last nudge check), pending.json (changes waiting for a tap),
 nudged.json (finding keys already sent). Conversation history lives in the Supabase `messages` table.
 """
-import datetime as dt, json, os, pathlib, re, subprocess, sys, time, traceback, urllib.parse, urllib.request, uuid
+import datetime as dt, json, os, pathlib, re, subprocess, sys, threading, time, traceback, urllib.error, urllib.parse, urllib.request, uuid
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO / "db"), str(REPO / "bot")]
-import sb, actions, nudge
+import sb, actions, nudge, context
 
 STATE = REPO / "coach" / "state"
 CLAUDE = pathlib.Path.home() / ".local" / "bin" / "claude"
 TOKEN = sb.ENV.get("COACH_TELEGRAM_TOKEN")
 CHAT_ID = int(sb.ENV.get("TELEGRAM_CHAT_ID", "0"))
 NUDGE_EVERY = 30 * 60
+REVIEW_EVERY = 2 * 60          # look for newly finished sessions
+EDIT_EVERY = 1.5               # seconds between streamed edits of the reply
 HISTORY = 16
 YES = re.compile(r"^\s*(yes|y|ok|okay|do it|go|approve|👍|✅)\b", re.I)
 NO = re.compile(r"^\s*(no|n|nope|cancel|skip|❌)\b", re.I)
@@ -37,9 +40,14 @@ Ops (slot ids from plan.json, exercise ids from exercises.json):
   {"op":"set","slot":"<slot id>","field":"prog|cues|startW|detail|rest","value":<new value>,"why":"<short>"}
   {"op":"swap","slot":"<slot id>","exercise":"<exercise id>","prog":"<optional new tip>","why":"<short>"}
   {"op":"profile","path":"<dotted path, e.g. sports.football.usual_day>","value":<value>,"why":"<short>"}
+  {"op":"plan_request","summary":"<the whole agreed plan: every session, exercise, sets x reps, RIR, weight>","why":"<short>"}
+Use plan_request only for a rebuild the ops above can't express (new sessions, new days, many swaps), and only once
+Vis has agreed the design. It is saved for a desk build (not applied from Telegram); say so plainly.
 Applied straight away (Vis agreed): `set` on prog, cues or startW, for weight/rep bumps that follow double
 progression and for card tips. Say in the reply what you changed. Everything else is shown to Vis with a button,
 so phrase it as a suggestion. Keep fields you aren't changing out of the ops. No block if nothing changes.
+Be exact about state: never say "done" or "updated" for anything that isn't in an auto-applied op. A draft is a
+draft; a button change happens only after Vis taps it.
 """
 
 
@@ -62,11 +70,20 @@ def write(name, data):
     tmp.replace(STATE / name)
 
 
-def tg(method, payload, timeout=30):
-    req = urllib.request.Request(f"https://api.telegram.org/bot{TOKEN}/{method}", method="POST",
-                                 data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read()).get("result")
+def tg(method, payload, timeout=30, retries=3):
+    """Telegram call with retries: a dropped connection mustn't lose a reply."""
+    for i in range(retries + 1):
+        req = urllib.request.Request(f"https://api.telegram.org/bot{TOKEN}/{method}", method="POST",
+                                     data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read()).get("result")
+        except urllib.error.HTTPError:
+            raise                                       # Telegram said no (bad request etc.): retrying won't help
+        except Exception:
+            if i == retries or method == "getUpdates":
+                raise
+            time.sleep(2 * (i + 1))
 
 
 def send(text, buttons=None, edit=None):
@@ -101,19 +118,74 @@ def history():
 
 
 # ---------------------------------------------------------------- the coach
-def coach(prompt, timeout=900):
+def coach(prompt, timeout=900, on_text=None):
+    """Run the coach agent once. Streams: on_text(text_so_far) is called as the reply is written."""
     env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
-    cmd = [str(CLAUDE), "-p", "--agent", "coach", "--output-format", "json", "--no-session-persistence",
+    cmd = [str(CLAUDE), "-p", "--agent", "coach", "--output-format", "stream-json", "--verbose",
+           "--include-partial-messages", "--no-session-persistence",
            "--allowedTools", "Read,Grep,Glob,WebSearch,WebFetch,Agent,Bash(.venv/bin/python db/snapshot.py:*)",
            "--disallowedTools", "Write,Edit,NotebookEdit"]
-    r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, env=env, cwd=REPO)
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True, env=env, cwd=REPO)
+    killer = threading.Timer(timeout, p.kill)
+    killer.start()
     try:
-        out = json.loads(r.stdout)
-    except Exception:
-        raise RuntimeError(f"claude exit {r.returncode}: {(r.stderr or r.stdout).strip()[:300]}")
-    if out.get("is_error") or not out.get("result"):
-        raise RuntimeError("claude error: " + str(out.get("result") or out.get("subtype"))[:300])
-    return out["result"].strip()
+        p.stdin.write(prompt)
+        p.stdin.close()
+        buf, result = "", None
+        for line in p.stdout:
+            try:
+                e = json.loads(line)
+            except Exception:
+                continue
+            if e.get("type") == "stream_event":
+                ev = e.get("event") or {}
+                if ev.get("type") == "message_start":
+                    buf = ""                      # a new turn: earlier text was preamble before a tool call
+                elif ev.get("type") == "content_block_delta" and (ev.get("delta") or {}).get("type") == "text_delta":
+                    buf += ev["delta"]["text"]
+                    if on_text:
+                        on_text(buf)
+            elif e.get("type") == "result":
+                if e.get("is_error") or not e.get("result"):
+                    raise RuntimeError("claude error: " + str(e.get("result") or e.get("subtype"))[:300])
+                result = e["result"].strip()
+        p.wait()
+        if result is None:
+            raise RuntimeError(f"claude exit {p.returncode}: {p.stderr.read().strip()[:300]}")
+        return result
+    finally:
+        killer.cancel()
+
+
+class Live:
+    """Shows the coach working in Telegram: 'typing…' plus the reply filling in, then the final text."""
+    def __init__(self, first="🏋️ Thinking…"):
+        self.msg = send(first)
+        self.mid = self.msg and self.msg.get("message_id")
+        self.last, self.shown, self.done = 0, "", threading.Event()
+        threading.Thread(target=self._typing, daemon=True).start()
+
+    def _typing(self):
+        while not self.done.wait(4):
+            try:
+                tg("sendChatAction", {"chat_id": CHAT_ID, "action": "typing"})
+            except Exception:
+                pass
+
+    def text(self, t):
+        t = t.split("<actions", 1)[0].rstrip()           # never show the change block
+        if not self.mid or not t or time.time() - self.last < EDIT_EVERY or len(t) - len(self.shown) < 25:
+            return
+        self.last, self.shown = time.time(), t
+        try:
+            tg("editMessageText", {"chat_id": CHAT_ID, "message_id": self.mid, "text": (t + " …")[:4000]})
+        except Exception:
+            pass
+
+    def finish(self, t):
+        self.done.set()
+        send(t, edit=self.mid)
 
 
 def parse(reply):
@@ -128,12 +200,16 @@ def parse(reply):
     return (reply[:m.start()] + reply[m.end():]).strip(), ops if isinstance(ops, list) else []
 
 
-def think(text, *, dry=False):
+def think(text, *, dry=False, live=None, extra=""):
     """One message from Vis -> (reply text, auto ops applied/would apply, gated ops, notes)."""
-    prompt = (f"Today is {dt.date.today():%A %d %B %Y}. Start from the training-snapshot data "
-              f"(`.venv/bin/python db/snapshot.py`) unless the question doesn't need it.\n{ACTIONS_HELP}\n"
-              f"RECENT CONVERSATION:\n{history() or '(none)'}\n\nVIS NOW: {text}")
-    reply, ops = parse(coach(prompt))
+    prompt = (f"{context.build()}\n\n=== HOW TO REPLY ===\n{ACTIONS_HELP}\n"
+              f"=== RECENT CONVERSATION ===\n{history() or '(none)'}\n\n{extra}"
+              f"=== VIS NOW ({dt.datetime.now():%a %d %b %H:%M}) ===\n{text}")
+    reply, ops = parse(coach(prompt, on_text=live.text if live else None))
+    return (reply, *apply_auto(ops, dry=dry))
+
+
+def apply_auto(ops, dry=False):
     auto, gated, errors = actions.split(ops)
     notes = [f"(skipped a malformed change: {e})" for e in errors]
     if auto:
@@ -143,7 +219,7 @@ def think(text, *, dry=False):
                          + "; ".join(f"{o['slot']} {o['field']}" for o in auto))
         except Exception as e:
             notes.append(f"⚠️ Couldn't apply the tip/weight change: {e}")
-    return reply, auto, gated, notes
+    return auto, gated, notes
 
 
 def offer(gated):
@@ -175,12 +251,19 @@ def answer(kind, pid):
     if kind != "ok":
         remember("me", "No to: " + "; ".join(actions.describe(o) for o in p["ops"]))
         return send("Left as it is.")
-    try:
-        v = actions.commit(p["ops"], "approved: " + "; ".join(actions.describe(o) for o in p["ops"]))
-    except Exception as e:
-        return send(f"⚠️ Couldn't apply it: {e}")
     remember("me", "Yes to: " + "; ".join(actions.describe(o) for o in p["ops"]))
-    send(f"✅ Done. Plan is now {v}; the app picks it up next time you open it.")
+    reqs = [o for o in p["ops"] if o["op"] == "plan_request"]
+    ops = [o for o in p["ops"] if o["op"] != "plan_request"]
+    for o in reqs:
+        f = actions.save_request(o)
+        send(f"📝 Saved the agreed plan ({f.name}). It gets built into the app at the desk; "
+             "nothing in the app has changed yet.")
+    if ops:
+        try:
+            v = actions.commit(ops, "approved: " + "; ".join(actions.describe(o) for o in ops))
+        except Exception as e:
+            return send(f"⚠️ Couldn't apply it: {e}")
+        send(f"✅ Done. Plan is now {v}; the app picks it up next time you open it.")
 
 
 def handle_text(text):
@@ -193,14 +276,14 @@ def handle_text(text):
     if last and last in pend and time.time() - pend[last]["created"] < 86400 and (YES.match(text) or NO.match(text)):
         return answer("ok" if YES.match(text) else "no", last)
     remember("me", text)
-    wait = send("🏋️ Thinking…")
+    live = Live()
     try:
-        reply, auto, gated, notes = think(text)
+        reply, auto, gated, notes = think(text, live=live)
     except Exception as e:
         log("coach failed:", e)
-        return send(f"⚠️ The coach didn't answer: {e}"[:500], edit=wait and wait.get("message_id"))
+        return live.finish(f"⚠️ The coach didn't answer: {e}"[:500])
     body = "\n\n".join([reply] + notes)
-    send(body, edit=wait and wait.get("message_id"))
+    live.finish(body)
     remember("agent", body)
     if gated:
         offer(gated)
@@ -222,11 +305,18 @@ def handle(u):
 
 
 # ---------------------------------------------------------------- nudges
+def legs():
+    """Leg days and leg lifts of the live plan, whatever its days are called."""
+    import pull_plan
+    pull_plan.pull()
+    return nudge.leg_work(json.loads((REPO / "plan.json").read_text()), json.loads((REPO / "exercises.json").read_text()))
+
+
 def check_nudges(dry=False):
     today = dt.date.today()
     acts, sets = nudge.fetch(today)
     seen = set(read("nudged.json", []))
-    fresh = [f for f in nudge.findings(acts, sets, today) if f["key"] not in seen]
+    fresh = [f for f in nudge.findings(acts, sets, today, *legs()) if f["key"] not in seen]
     if not fresh:
         return log("nudges: nothing new")
     facts = "\n".join(f"- [{f['kind']}] {f['text']}" for f in fresh)
@@ -246,6 +336,150 @@ def check_nudges(dry=False):
     write("nudged.json", sorted(seen | {f["key"] for f in fresh})[-500:])
 
 
+# ---------------------------------------------------------------- session reviews
+REVIEW_TASK = """=== YOUR TASK: REVIEW THE SESSION VIS JUST FINISHED ===
+Write the review a good coach gives straight after training. Plain text, under 900 characters, no padding.
+- One opening line on how it went overall.
+- Gym: for the lifts that matter, compare the logged sets with the planned sets x reps and RIR target and with last
+  time, and say what to do next time: add weight, add reps or repeat (double progression, rulebook section 2). Put the
+  weight/tip changes in the <actions> block (they apply automatically) and name them in the reply.
+- Act on the set notes: answer questions, fix form worries, and treat any pain as rulebook 1.6.
+- Runs and football: planned versus actual intensity (an easy run must be easy), and what it means for the next 48h.
+- Timing: what's coming in the next two days (football, key runs) and anything to adjust because of this session.
+- Skipped exercises: mention them in one line. If Vis gave a reason in the chat, accept it; if one keeps being
+  skipped, suggest a swap or dropping it rather than nagging.
+- Address every rule finding listed below.
+"""
+
+
+def fmt_set(x):
+    w = "" if x.get("weight_kg") is None else f"{float(x['weight_kg']):g}kg"
+    r = (f"x{x['reps']}" if x.get("reps") is not None else
+         f" {x['seconds']}s" if x.get("seconds") is not None else "")
+    rir = f" RIR{x['reps_in_tank']}" if x.get("reps_in_tank") is not None else ""
+    return (w + r + rir).strip() or "done"
+
+
+def gym_sets(activity_id):
+    s, r = sb.call("GET", "/rest/v1/sets?select=exercise,slot,set_no,weight_kg,reps,seconds,reps_in_tank,note,created_at"
+                          f"&activity_id=eq.{activity_id}&order=created_at,set_no")
+    return r if s == 200 else []
+
+
+def by_exercise(sets):
+    out = {}
+    for x in sets:
+        out.setdefault(x.get("slot") or x["exercise"], {"name": x["exercise"], "sets": [], "notes": []})
+        e = out[x.get("slot") or x["exercise"]]
+        e["sets"].append(x)
+        if x.get("note"):
+            e["notes"].append(x["note"])
+    return out
+
+
+def session_detail(a):
+    day = dt.date.fromisoformat(a["day"])
+    if a["type"] != "gym":
+        g = ((a.get("data") or {}).get("garmin")) or {}
+        z = [g.get(f"hrTimeInZone_{i}") or 0 for i in range(1, 6)]
+        bits = [f"SESSION: {day:%a %d %b} {a['type']} \"{a.get('title') or ''}\""]
+        if a.get("distance_km"):
+            bits.append(f"{a['distance_km']:.1f} km")
+        if a.get("duration_min"):
+            bits.append(f"{a['duration_min']:.0f} min")
+            if a.get("distance_km") and a["type"] == "run":
+                pace = a["duration_min"] / a["distance_km"]
+                bits.append(f"{int(pace)}:{round(pace % 1 * 60):02d}/km")
+        for k, lab in (("averageHR", "avg HR"), ("maxHR", "max HR"), ("trainingEffectLabel", "Garmin label"),
+                       ("aerobicTrainingEffect", "aerobic TE"), ("anaerobicTrainingEffect", "anaerobic TE"),
+                       ("maxSpeed", "max speed m/s")):
+            if g.get(k) is not None:
+                bits.append(f"{lab} {g[k]:.1f}" if isinstance(g[k], float) else f"{lab} {g[k]}")
+        if sum(z):
+            bits.append("HR zones 1-5 %: " + "/".join(f"{100 * v / sum(z):.0f}" for v in z))
+        notes = (a.get("data") or {}).get("notes")
+        if notes:
+            bits.append(f"notes: {notes}")
+        return ", ".join(bits)
+
+    import pull_plan
+    pull_plan.pull()
+    plan = {x["id"]: x for slots in json.loads((REPO / "plan.json").read_text())["days"].values() for x in slots}
+    now = by_exercise(gym_sets(a["id"]))
+    s, prev = sb.call("GET", "/rest/v1/activities?select=id,day&type=eq.gym&status=eq.done"
+                             f"&session_key=eq.{a.get('session_key')}&day=lt.{a['day']}&order=day.desc&limit=1")
+    before = by_exercise(gym_sets(prev[0]["id"])) if s == 200 and prev else {}
+    lines = [f"SESSION: {day:%a %d %b}, {a.get('title') or 'gym'} ({a.get('session_key')}), "
+             f"{a.get('duration_min') or '?'} min. Previous same session: {prev[0]['day'] if before else 'none'}."]
+    for key, e in now.items():
+        numbers = [x for x in e["sets"] if x.get("weight_kg") is not None or x.get("reps") is not None
+                   or x.get("seconds") is not None]
+        if not numbers and not e["notes"]:
+            continue                                   # ticked warm-ups and stretches
+        slot = plan.get(key, {})
+        last = before.get(key)
+        lines.append(f"- {e['name']} [{key}] planned {slot.get('detail') or '?'}"
+                     + (f", weight {slot['startW']}" if slot.get("startW") else "")
+                     + f" | logged: {', '.join(fmt_set(x) for x in numbers) or 'no numbers'}"
+                     + (f" | last time: {', '.join(fmt_set(x) for x in last['sets'])}" if last else "")
+                     + (f" | note: {' / '.join(e['notes'])}" if e["notes"] else ""))
+    skipped = [x.get("exercise", k).replace("-", " ") for k, x in plan.items()
+               if k.startswith(f"{a.get('session_key')}:") and x.get("stage") == "main" and k not in now]
+    if skipped:
+        lines.append("Planned main exercises with nothing logged (skipped): " + ", ".join(skipped))
+    return "\n".join(lines)
+
+
+def review_sessions(dry=False, only=None, limit=2):
+    """Review newly finished sessions. First run only records what already exists, so history isn't reviewed."""
+    today = dt.date.today()
+    st = read("reviewed.json", None)
+    s, acts = sb.call("GET", "/rest/v1/activities?select=id,day,type,session_key,title,status,distance_km,duration_min,"
+                             f"avg_hr,data&status=eq.done&" + (f"id=eq.{only}" if only else f"day=gte.{today - dt.timedelta(days=2)}")
+                             + "&order=day,started_at")
+    if s != 200:
+        raise RuntimeError(f"Supabase {s}: {acts}")
+    if st is None and not only:
+        write("reviewed.json", [a["id"] for a in acts])
+        return log(f"reviews: starting point recorded ({len(acts)} recent activities)")
+    done = set(st or [])
+    todo = [a for a in acts if (a["id"] == only if only else a["id"] not in done)]
+    for a in todo[:limit]:
+        done.add(a["id"])
+        if not dry:
+            write("reviewed.json", sorted(done)[-500:])
+        if a["type"] not in ("gym", "run", "football"):
+            continue
+        detail = session_detail(a)
+        if a["type"] == "gym" and "\n-" not in detail:
+            continue                                   # nothing logged with numbers (e.g. a watch-only strength session)
+        all_acts, sets = nudge.fetch(today)
+        hits = [f for f in nudge.findings(all_acts, sets, today, *legs()) if a["id"] in f["key"]]
+        facts = "\n".join(f"- [{f['kind']}] {f['text']}" for f in hits) or "(none)"
+        prompt = (f"{context.build()}\n\n=== HOW TO REPLY ===\n{ACTIONS_HELP}\n{REVIEW_TASK}\n"
+                  f"{detail}\n\nRULE FINDINGS FOR THIS SESSION:\n{facts}")
+        if dry:
+            reply, ops = parse(coach(prompt))
+            auto, gated, notes = apply_auto(ops, dry=True)
+            print(detail, "\n---\n", reply, *notes, *("WOULD ASK: " + actions.describe(o) for o in gated), sep="\n")
+            continue
+        live = Live(f"🏋️ Looking at your {'gym session' if a['type'] == 'gym' else a['type']}…")
+        try:
+            reply, ops = parse(coach(prompt, on_text=live.text))
+        except Exception as e:
+            log("review failed:", e)
+            live.finish(f"⚠️ Couldn't review that session: {e}"[:400])
+            continue
+        auto, gated, notes = apply_auto(ops)
+        body = "\n\n".join([reply] + notes)
+        live.finish(body)
+        remember("agent", f"[review of {a['day']} {a['type']}] {body}")
+        if hits:                                       # covered here, so the nudge check won't repeat them
+            write("nudged.json", sorted(set(read("nudged.json", [])) | {f["key"] for f in hits})[-500:])
+        if gated:
+            offer(gated)
+
+
 # ---------------------------------------------------------------- main
 def run():
     if not TOKEN or not CHAT_ID:
@@ -254,6 +488,13 @@ def run():
     rt = read("runtime.json", {})
     while True:
         try:
+            if time.time() - rt.get("reviewed_at", 0) > REVIEW_EVERY:
+                rt["reviewed_at"] = time.time()
+                write("runtime.json", rt)
+                try:
+                    review_sessions()
+                except Exception as e:
+                    log("review check failed:", e)
             if time.time() - rt.get("nudged_at", 0) > NUDGE_EVERY:
                 rt["nudged_at"] = time.time()
                 write("runtime.json", rt)
@@ -284,6 +525,8 @@ def main():
         print(reply, *notes, sep="\n\n")
         for o in gated:
             print("WOULD ASK:", actions.describe(o))
+    elif cmd == "review":                          # review <activity id> --dry-run
+        review_sessions(dry="--dry-run" in sys.argv, only=sys.argv[2] if len(sys.argv) > 2 and not sys.argv[2].startswith("--") else None)
     elif cmd == "nudge":
         check_nudges(dry="--dry-run" in sys.argv)
     else:

@@ -4,6 +4,7 @@ Mobile web app that guides gym sessions one exercise at a time. Data (plan, sess
 
 - `requirements.txt`: exact Python package versions for the `db/` scripts (`.venv/bin/pip install -r requirements.txt`)
 - `index.html` + `app.js`: the app (static, served by GitHub Pages)
+- `plan-drafts.js`: Draft splits: build, view, edit, delete and publish them in the app (`plans` rows with version `draft`; publishing copies one to the next major version and makes it active). `db/pull_plan.py` brings the local `plan.json` in line, and the coach runs it before reading or editing the plan; `db/save_draft.py FILE "Name"` adds one from a plan file
 - `db/schema.sql`: database tables and row-level security
 - `db/import_plan.py`: load `exercises.json` into the exercise catalogue and `plan.json` as a new plan version (`--inactive` to store without switching)
 - `tools/extract_plan.mjs`: pull the plan out of the original single-file app

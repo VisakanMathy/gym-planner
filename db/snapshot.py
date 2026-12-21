@@ -3,6 +3,7 @@ Shared by the coach bot, the coach agent (training-snapshot skill) and the weekl
 
     .venv/bin/python db/snapshot.py           # print the bundle for today
     .venv/bin/python db/snapshot.py --sync    # run the Garmin sync first, then print
+    .venv/bin/python db/snapshot.py --summary # the short text version the coach bot sends
 """
 import collections, datetime as dt, json, pathlib, subprocess, sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -32,9 +33,12 @@ def bundle(today):
         if a.get("distance_km") and a.get("duration_min") and a["type"] == "run":
             pace = a["duration_min"] / a["distance_km"]
             row["pace_per_km"] = f"{int(pace)}:{round(pace % 1 * 60):02d}"
-        for k in ("maxHR", "trainingLoad", "aerobicTrainingEffect", "anaerobicTrainingEffect"):
+        for k in ("maxHR", "trainingLoad", "aerobicTrainingEffect", "anaerobicTrainingEffect", "trainingEffectLabel"):
             if g.get(k) is not None:
                 row[k] = g[k]
+        z = [g.get(f"hrTimeInZone_{i}") or 0 for i in range(1, 6)]
+        if sum(z):
+            row["zone45_share"] = round((z[3] + z[4]) / sum(z), 2)
         notes = {k: v for k, v in ((a.get("data") or {}).get("notes") or {}).items() if v}
         if notes:
             row["notes"] = notes
@@ -48,7 +52,8 @@ def bundle(today):
         if s["weight_kg"] is None and s["reps"] is None and s["seconds"] is None:
             continue                                  # ticked warm-ups with no numbers
         w = "" if s["weight_kg"] is None else f"{float(s['weight_kg']):g}kg"
-        x = f"{w}x{s['reps']}" if s["reps"] is not None else f"{w} {s['seconds']}s".strip()
+        x = (f"{w}x{s['reps']}" if s["reps"] is not None else
+             f"{w} {s['seconds']}s".strip() if s["seconds"] is not None else w)
         if s.get("reps_in_tank") is not None:
             x += f" (RIR {s['reps_in_tank']})"
         lifts[s["exercise"]][s["activities"]["day"]].append(x)
@@ -69,7 +74,65 @@ def bundle(today):
     }
 
 
+def summary(data, lift_sessions=2):
+    """The bundle boiled down to the facts the rules need, as short text lines (about 1.5k tokens)."""
+    today = dt.date.fromisoformat(data["today"])
+    acts = data["activities_last_4_weeks"]
+    runs = [a for a in acts if a["type"] == "run"]
+    d = lambda a: dt.date.fromisoformat(a["day"])
+    out = [f"TODAY {today:%a %d %b %Y}. Week = {data['this_week']}."]
+
+    out.append("\nACTIVITIES, last 4 weeks (newest last):")
+    for a in acts:
+        bits = [f"{d(a):%a %d %b}", a["type"]]
+        if a.get("session_key"):
+            bits.append(a["session_key"])
+        if a.get("distance_km"):
+            bits.append(f"{a['distance_km']:.1f}km")
+        if a.get("duration_min"):
+            bits.append(f"{a['duration_min']:.0f}min")
+        if a.get("pace_per_km"):
+            bits.append(f"{a['pace_per_km']}/km")
+        if a.get("avg_hr"):
+            bits.append(f"HR{a['avg_hr']:.0f}")
+        if a.get("trainingEffectLabel"):
+            bits.append(a["trainingEffectLabel"])
+        if a.get("zone45_share") is not None:
+            bits.append(f"z4-5 {a['zone45_share']:.0%}")
+        if a.get("title") and a["type"] != "gym":
+            bits.append(f'"{a["title"]}"')
+        if a.get("notes"):
+            bits.append("notes: " + "; ".join(f"{k}: {v}" for k, v in a["notes"].items()))
+        out.append("- " + " ".join(bits))
+
+    longest = max((a.get("distance_km") or 0 for a in runs if (today - d(a)).days <= 30), default=0)
+    weeks = {}
+    for a in runs:
+        wk = d(a) - dt.timedelta(days=d(a).weekday())
+        weeks[wk] = weeks.get(wk, 0) + (a.get("distance_km") or 0)
+    out.append(f"\nRUNNING: longest run in the last 30 days {longest:.1f} km. Km per week (Mon start): "
+               + ", ".join(f"{w:%d %b} {k:.0f}" for w, k in sorted(weeks.items())))
+
+    out.append(f"\nLIFTS, last {lift_sessions} sessions each (per-hand dumbbell weights are per hand):")
+    for ex, days in sorted(data["lift_history_6_weeks"].items()):
+        last = sorted(days.items())[-lift_sessions:]
+        out.append(f"- {ex}: " + " | ".join(f"{dt.date.fromisoformat(day):%d %b} {', '.join(sets)}" for day, sets in last))
+
+    out.append("\nRECOVERY, last 7 days (sleep score / sleep h / HRV ms status / resting HR / body battery high):")
+    m = data["daily_metrics_last_3_weeks"]
+    for r in m[-7:]:
+        out.append(f"- {dt.date.fromisoformat(r['day']):%a %d}: {r.get('sleep_score', '-')} / "
+                   f"{(r.get('sleep_min') or 0) / 60:.1f} / {r.get('hrv_ms', '-')} {r.get('hrv_status', '')} / "
+                   f"{r.get('resting_hr', '-')} / {r.get('body_battery_high', '-')}")
+    hrv = [r["hrv_ms"] for r in m if r.get("hrv_ms")]
+    if hrv:
+        out.append(f"3-week HRV average {sum(hrv) / len(hrv):.0f} ms. VO2max {m[-1].get('vo2max', '-')}. "
+                   f"Load 7d {m[-1].get('load_7d', '-')} vs 28d {m[-1].get('load_28d', '-')} (estimates; gym barely counts).")
+    return "\n".join(out)
+
+
 if __name__ == "__main__":
     if "--sync" in sys.argv:
         subprocess.run([sys.executable, str(REPO / "db" / "garmin_sync.py")], cwd=REPO, timeout=300, capture_output=True)
-    print(json.dumps(bundle(dt.date.today()), indent=1, default=str, ensure_ascii=False))
+    data = bundle(dt.date.today())
+    print(summary(data) if "--summary" in sys.argv else json.dumps(data, indent=1, default=str, ensure_ascii=False))

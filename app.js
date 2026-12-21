@@ -15,6 +15,8 @@ const SPORTS = [['run','Run'],['cycle','Cycle'],['swim','Swim'],['football','Foo
 // { id, mode:'plan'|'custom', session_key, day, started_at, items:[exercise added on the go],
 //   checked:{exId:true}, sets:{exId:[{w,r}]}, notes:{exId}, swaps:{exId:n} }
 let cur = null;
+let SPLIT = null;         // the live plan's split: { name, goal, days:[session keys] }, sessions that belong together
+let doneThisWeek = {};    // session key -> the day I last did it, this week (Mon-Sun)
 let lastSets = {};        // exercise id -> {day, name, sets:[{weight_kg,reps,seconds}]}
 let EXERCISES = {};       // the catalogue: exercise id -> row from the exercises table
 let idx=0, dir=1, pos=0, loaded=false, view='workout';
@@ -24,6 +26,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const slugify = t => String(t||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');   // same rule as schema.sql
 const exKey = ex => ex.exercise || slugify(ex.name);       // an exercise's catalogue id
 const todayISO = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
+const mondayISO = () => { const d = new Date(); d.setDate(d.getDate() - (d.getDay()+6)%7); return new Date(d.getTime() - d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
 function toast(msg, bad){ const t=document.getElementById('toast'); t.textContent=msg; t.className='toast show'+(bad?' bad':''); clearTimeout(toast.id); toast.id=setTimeout(()=>t.className='toast',2600); }
 
 // ---------------------------------------------------------------- sign in
@@ -62,17 +65,20 @@ async function signOut(){ await db.auth.signOut(); loaded=false; showLogin(); }
 
 // ---------------------------------------------------------------- load + save
 async function loadAll(){
-  const [{ data:plans, error:e1 }, { data:open, error:e2 }, { data:sets, error:e3 }, { data:exs, error:e4 }] = await Promise.all([
+  const [{ data:plans, error:e1 }, { data:open, error:e2 }, { data:sets, error:e3 }, { data:exs, error:e4 }, { data:week, error:e5 }] = await Promise.all([
     db.from('plans').select('id,version,plan').eq('active', true).limit(1),
     db.from('activities').select('id,day,session_key,started_at,data').eq('type','gym').eq('status','in_progress').order('started_at',{ascending:false}).limit(1),
     db.from('last_sets').select('exercise_id,exercise,weight_kg,reps,seconds,set_no,day'),
     db.from('exercises').select('id,name,target,groups,imgs,caps,cues,vid,yt,svgs,aliases,source'),
+    db.from('activities').select('session_key,day').eq('type','gym').eq('status','done').gte('day', mondayISO()),
   ]);
-  const err = e1||e2||e3||e4;
+  const err = e1||e2||e3||e4||e5;
   if(err){ document.getElementById('root').innerHTML = `<div class="empty">Couldn't load your data.<br>${esc(err.message)}</div>`; return; }
   EXERCISES = {}; for(const e of exs) EXERCISES[e.id] = e;
   if(!plans.length){ document.getElementById('root').innerHTML = '<div class="empty">No active plan yet.</div>'; return; }
   PLAN_ID = plans[0].id; PLAN_META = plans[0].plan; PLAN = hydrate(PLAN_META.days);
+  SPLIT = PLAN_META.split || null;
+  doneThisWeek = {}; for(const a of week) if(a.session_key && a.day > (doneThisWeek[a.session_key]||'')) doneThisWeek[a.session_key] = a.day;
   if(PLAN_META.stage_labels) STAGE_LABEL = PLAN_META.stage_labels;
   if(PLAN_META.day_labels) SESSION_LABEL = PLAN_META.day_labels;
   document.getElementById('tools').style.display = '';
@@ -116,7 +122,7 @@ function emptyDraft(){ return { checked:{}, sets:{}, notes:{}, swaps:{}, items:[
 function draft(){ return cur; }
 // the exercises in the open session: the plan day's cards (if any) followed by anything added on the go
 function list(){ if(!cur) return []; return (cur.mode==='plan' ? (PLAN[cur.session_key]||[]) : []).concat(cur.items||[]); }
-function sessTitle(){ return !cur ? '' : cur.mode==='plan' ? (SESSION_LABEL[cur.session_key]||cur.session_key)+' day' : 'Built as I go'; }
+function sessTitle(){ return !cur ? '' : cur.mode==='plan' ? (SPLIT?.days.includes(cur.session_key) ? `${SPLIT.name}: ${SESSION_LABEL[cur.session_key]||cur.session_key}` : (SESSION_LABEL[cur.session_key]||cur.session_key)+' day') : 'Built as I go'; }
 function readLocal(day){ try { return JSON.parse(localStorage.getItem('gym-draft-'+day) || 'null'); } catch(e){ return null; } }
 function writeLocal(day, d){ try { localStorage.setItem('gym-draft-'+day, JSON.stringify(d)); } catch(e){} }
 function clearLocal(day){ try { localStorage.removeItem('gym-draft-'+day); } catch(e){} }
@@ -151,21 +157,33 @@ window.addEventListener('online', () => { if(cur) pushDraft(); });
 
 // ---------------------------------------------------------------- start / resume / discard
 function goHome(){ if(cur) { view='workout'; list().length ? renderSlide() : showPicker(); } else showStart(); }
+let startKey = null;
+function pickStart(d){ startKey = d; document.getElementById('start-btn').textContent = 'Start ' + (SESSION_LABEL[d]||d); document.querySelectorAll('.pick.sess').forEach(b => b.setAttribute('aria-pressed', b.dataset.day === d)); }
 function showStart(){
   view='start'; setTabs('start');
   const order = (PLAN_META.day_order || Object.keys(PLAN)).filter(d => PLAN[d]);
-  const opts = order.map(d => `<option value="${d}">${esc(SESSION_LABEL[d]||d)} &middot; ${PLAN[d].length} exercises</option>`).join('');
+  const mine = SPLIT ? order.filter(d => SPLIT.days.includes(d)) : order, extra = order.filter(d => !mine.includes(d));
+  const done = mine.filter(d => doneThisWeek[d]).length;
+  startKey = mine.find(d => !doneThisWeek[d]) || mine[0] || extra[0];          // the next one I haven't done this week
+  const row = d => `<button class="pick sess" data-day="${d}" aria-pressed="${d===startKey}" onclick="pickStart('${d}')"><span>${esc(SESSION_LABEL[d]||d)}</span>
+    <small>${PLAN[d].length} exercises${doneThisWeek[d] ? ` &middot; <b>&#10003; done ${esc(fmtDay(doneThisWeek[d]))}</b>` : ''}</small></button>`;
   document.getElementById('root').innerHTML = `
     <div class="slide">
-      <h2 class="ex-name">Start a session</h2>
-      <p class="ex-detail">The date and the clock start when you press Start.</p>
+      ${SPLIT ? `<p class="home-eyebrow">You're on &middot; week of ${esc(fmtDay(mondayISO()))}</p>
+      <h2 class="ex-name">${esc(SPLIT.name)}</h2>
+      ${SPLIT.goal ? `<p class="ex-detail">${esc(SPLIT.goal)}</p>` : ''}
+      <div class="week-bar" aria-hidden="true">${mine.map(d => `<i class="${doneThisWeek[d] ? 'on' : ''}"></i>`).join('')}</div>
+      <p class="week-text">${done === mine.length ? `All ${done} sessions done this week` : `${done} of ${mine.length} sessions done this week`}</p>`
+      : `<h2 class="ex-name">Start a session</h2>`}
       <div class="form">
-        <label>From the plan<select id="st-day">${opts}</select></label>
-        <div class="finish"><button class="go" onclick="startSession('plan', document.getElementById('st-day').value)">Start</button></div>
+        <div class="split"><div class="pick-list">${mine.map(row).join('')}</div>
+          ${extra.length ? `<div class="split-head"><b>Alongside it</b></div><div class="pick-list">${extra.map(row).join('')}</div>` : ''}</div>
+        <div class="finish"><button class="go" id="start-btn" onclick="startSession('plan', startKey)">Start ${esc(SESSION_LABEL[startKey]||startKey)}</button></div>
       </div>
       <div class="or"><span>or</span></div>
       <p class="ex-detail">Off-plan day? Start empty and add each exercise as you get to it.</p>
       <div class="finish"><button class="alt" onclick="startSession('custom')">Build as I go</button></div>
+      <a class="extra-link" onclick="showDrafts()">Draft splits</a>
     </div>`;
 }
 async function startSession(mode, key){
@@ -229,13 +247,15 @@ function renderChips(){
   document.getElementById('pick-chips').innerHTML = `<button class="chip ${pickGroup ? '' : 'on'}" onclick="setPickGroup('')">All</button>` +
     have.map(g => `<button class="chip ${pickGroup === g[0] ? 'on' : ''}" onclick="setPickGroup('${g[0]}')">${esc(g[1])}</button>`).join('');
 }
-function showPicker(){
+let pickTo = null;       // where a pick goes: null = the open session, or { add(ex, slot), back, title } for a draft plan
+function showPicker(to){
+  pickTo = to || null; pickGroup = pickTo ? '' : pickGroup;
   view='pick'; setTabs('pick');
   const n = list().length;
   document.getElementById('root').innerHTML = `
-    ${n ? `<span class="backlink" onclick="renderSlide()">${backIcon} Back to the session</span>` : ''}
+    ${pickTo ? `<span class="backlink" onclick="${pickTo.back}">${backIcon} Back to the draft</span>` : n ? `<span class="backlink" onclick="renderSlide()">${backIcon} Back to the session</span>` : ''}
     <div class="slide">
-      <h2 class="ex-name">${n ? 'Add an exercise' : 'What are you doing first?'}</h2>
+      <h2 class="ex-name">${pickTo ? pickTo.title : n ? 'Add an exercise' : 'What are you doing first?'}</h2>
       <p class="ex-detail">Search the plan and everything you've done before, or type a new one.</p>
       <div class="log-row"><input id="pick-q" type="search" placeholder="e.g. row, squat, plank" autocomplete="off" oninput="renderPicks()"></div>
       <div id="pick-chips" class="chips"></div>
@@ -252,13 +272,14 @@ function renderPicks(){
   // things I've done before first (most recent), then the rest of the plan alphabetically
   // with a muscle group picked, the lifts come before the stretches and warm-ups for it
   const soft = x => pickGroup && pickGroup !== 'mobility' && groupsOf(x.ex).includes('mobility') ? 1 : 0;
-  hits.sort((a,b) => (soft(a) - soft(b)) || ((lastSets[exKey(b.ex)]?.day||'').localeCompare(lastSets[exKey(a.ex)]?.day||'')) || a.ex.name.localeCompare(b.ex.name));
+  const first = x => pickTo?.first?.(x) ? 0 : 1;          // adding to a draft's section: its usual exercises lead
+  hits.sort((a,b) => (first(a) - first(b)) || (soft(a) - soft(b)) || ((lastSets[exKey(b.ex)]?.day||'').localeCompare(lastSets[exKey(a.ex)]?.day||'')) || a.ex.name.localeCompare(b.ex.name));
   const shown = hits.slice(0, 60);
   PICKS = shown;
   let html = shown.map((x,i) => {
     const last = lastSets[exKey(x.ex)];
     const sub = [x.ex.target, last ? 'last ' + fmtDay(last.day) : ''].filter(Boolean).join(' · ');
-    return `<button class="pick" onclick="addItem(${i})"><span>${esc(x.ex.name)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
+    return `<button class="pick${pickTo ? ' with-pic' : ''}" onclick="addItem(${i})">${pickTo ? exThumb(exKey(x.ex)) : ''}<span>${esc(x.ex.name)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
   }).join('');
   if(q && slugify(q) && !all.some(x => exKey(x.ex) === slugify(q))) html += `<button class="pick new" onclick="addNew()"><span>+ Add “${esc(q)}”</span><small>New exercise</small></button>`;
   if(!html) html = `<div class="empty">${pickGroup ? 'Nothing in this group yet.' : 'Type an exercise name to add it.'}</div>`;
@@ -269,6 +290,7 @@ function addItem(i){ const x = PICKS[i]; if(x) pushItem(x.ex, x.slot); }
 // a new exercise: the database adds it to the catalogue when its first set is saved (sets_fill_exercise)
 function addNew(){ const name = document.getElementById('pick-q').value.trim(); if(slugify(name)) pushItem({ name, exercise:slugify(name), detail:'', log:true }, null); }
 function pushItem(src, slot){
+  if(pickTo) return pickTo.add(src, slot);
   const { alts, id, ...ex } = src;                       // an added exercise is exactly what I picked: no swapping
   const item = Object.assign({ stage:'main', detail:'', cues:[], log:true }, ex,
                              { id:'add:' + Date.now().toString(36) + Math.random().toString(36).slice(2,6), slot, added:true });
@@ -480,6 +502,7 @@ function setTabs(active){
     bar.style.display = '';
   } else { bar.innerHTML = ''; bar.style.display = 'none'; }
   document.getElementById('btn-history').className = 'icon-btn' + (active==='history'?' active':'');
+  document.getElementById('btn-drafts').className = 'icon-btn' + (active==='drafts'?' active':'');
   document.getElementById('btn-log').className = 'icon-btn' + (active==='log'?' active':'');
 }
 

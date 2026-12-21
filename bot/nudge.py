@@ -40,7 +40,25 @@ def notes_text(a):
     return " ".join(str(v) for v in (n.values() if isinstance(n, dict) else [n]) if v)
 
 
-def findings(activities, sets, today):
+LEGS = {"legs", "glutes", "hamstrings"}
+LIGHT = {"calves", "core", "mobility", "hips"}      # calf raises, bird dogs and balance work don't make a heavy leg day
+
+
+def leg_work(plan, exercises):
+    """(session keys that are leg days, slot ids of leg lifts), read from the plan so any day name works.
+    A leg day has two or more weighted main lifts for legs, glutes or hamstrings."""
+    groups = {e["id"]: set(e.get("groups") or []) for e in exercises}
+    days, slots = {"lower"}, set()
+    for day, ss in plan["days"].items():
+        lifts = [s for s in ss if s.get("stage") == "main" and groups.get(s["exercise"], set()) & LEGS
+                 and s.get("startW") not in ("bodyweight", "no equipment")]
+        slots |= {s["id"] for s in lifts}
+        if sum(not groups[s["exercise"]] & LIGHT and "balance" not in s["exercise"] for s in lifts) >= 2:
+            days.add(day)
+    return days, slots
+
+
+def findings(activities, sets, today, leg_days=frozenset({"lower"}), leg_slots=frozenset()):
     acts = sorted((a for a in activities if a.get("status", "done") == "done"), key=lambda a: str(a["day"]))
     runs = [a for a in acts if a["type"] == "run"]
     new = [a for a in acts if (today - d(a["day"])).days < NEW_DAYS]
@@ -82,9 +100,9 @@ def findings(activities, sets, today):
         if a["type"] in ("football", "run") and (a["type"] == "football" or is_hard_run(a)):
             for x in acts:
                 gap = (day - d(x["day"])).days
-                if x["type"] == "gym" and x.get("session_key") == "lower" and 0 < gap <= 2:
+                if x["type"] == "gym" and x.get("session_key") in leg_days and 0 < gap <= 2:
                     add(f"legs48:{x['id']}:{a['id']}", "too much",
-                        f"Lower day on {x['day']} was {gap * 24}h before {a.get('title') or a['type']} on {day}. "
+                        f"Leg day on {x['day']} was {gap * 24}h before {a.get('title') or a['type']} on {day}. "
                         "Rulebook 5.1: no heavy legs within 48h before football or a key run.")
         if a["type"] == "gym":
             ss = [s for s in by_act.get(a["id"], []) if s.get("reps") is not None]
@@ -94,7 +112,8 @@ def findings(activities, sets, today):
                     f"Gym on {day}: every set logged with {min(rir)}+ reps in the tank. Rulebook 2: upper 1-3, lower 2-3; "
                     "time to add weight or reps.")
             zero = sorted({s["exercise"] for s in ss if s.get("reps_in_tank") == 0
-                           and (a.get("session_key") == "lower" or str(s.get("slot") or "").startswith("lower:"))})
+                           and (s.get("slot") in leg_slots or a.get("session_key") == "lower"
+                                or str(s.get("slot") or "").startswith("lower:"))})
             if zero:
                 add(f"failure:{a['id']}", "too much",
                     f"Leg sets taken to failure on {day} ({', '.join(zero)}). Rulebook 1.4: stop legs 2-3 reps short.")

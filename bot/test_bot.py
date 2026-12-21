@@ -2,7 +2,7 @@
 
     .venv/bin/python -m unittest bot/test_bot.py -v
 """
-import datetime as dt, pathlib, sys, tempfile, unittest
+import datetime as dt, json, pathlib, sys, tempfile, unittest
 sys.path[:0] = [str(pathlib.Path(__file__).parent)]
 import actions, nudge
 
@@ -51,6 +51,19 @@ class Actions(unittest.TestCase):
             actions.apply_ops([{"op": "set", "slot": "nope", "field": "prog", "value": 1}], PLAN, EXS, PROFILE)
         with self.assertRaises(actions.Bad):
             actions.apply_ops([{"op": "swap", "slot": "lower:goblet-squat", "exercise": "made-up"}], PLAN, EXS, PROFILE)
+
+    def test_plan_request_is_gated_and_not_applied(self):
+        op = {"op": "plan_request", "summary": "S1: chest press 3 x 6-10\nS2: ...", "why": "agreed"}
+        auto, gated, err = actions.split([op, {"op": "plan_request"}])
+        self.assertEqual((auto, gated, len(err)), ([], [op], 1))
+        plan, prof = actions.apply_ops([op], PLAN, EXS, PROFILE)
+        self.assertEqual(plan, PLAN)
+        with tempfile.TemporaryDirectory() as d:
+            repo = pathlib.Path(d); (repo / "coach").mkdir()
+            (repo / "coach" / "decisions.md").write_text("# Coach decisions\n\n## Open questions\n")
+            f = actions.save_request(op, repo)
+            self.assertIn("S2: ...", f.read_text())
+            self.assertIn("plan-requests", (repo / "coach" / "decisions.md").read_text())
 
     def test_versions(self):
         self.assertEqual(actions.next_version("v3.4.5"), "v3.6.0")
@@ -104,6 +117,32 @@ class Nudges(unittest.TestCase):
     def test_too_little(self):
         acts = [{"id": "g", "day": str(ago(9)), "type": "gym", "session_key": "upperH"}, run("a", ago(7), 8)]
         self.assertEqual(self.kinds(acts), ["nogym", "norun"])
+
+    def test_leg_day_by_exercise_not_name(self):
+        ex = [{"id": "squat", "groups": ["legs"]}, {"id": "rdl", "groups": ["hamstrings"]}, {"id": "press", "groups": ["chest"]}]
+        plan = {"days": {"s2": [{"id": "s2:squat", "stage": "main", "exercise": "squat"}, {"id": "s2:rdl", "stage": "main", "exercise": "rdl"}],
+                         "s1": [{"id": "s1:press", "stage": "main", "exercise": "press"}, {"id": "s1:squat", "stage": "main", "exercise": "squat", "startW": "bodyweight"}]}}
+        days, slots = nudge.leg_work(plan, ex)
+        self.assertEqual((days, slots), ({"lower", "s2"}, {"s2:squat", "s2:rdl"}))
+        acts = [{"id": "g", "day": str(ago(2)), "type": "gym", "session_key": "s2"},
+                {"id": "f", "day": str(ago(1)), "type": "football", "title": "5-a-side"}]
+        self.assertIn("legs48", [f["key"].split(":")[0] for f in nudge.findings(acts, [], T, days, slots)])
+
+
+class PullPlan(unittest.TestCase):
+    def test_pull(self):
+        import pull_plan
+        live = {"days": {"a": [{"id": "a:new", "exercise": "new"}]}}
+        def call(method, path):
+            return (200, [{"version": "v4.0.0", "plan": live}]) if "/plans" in path else (200, [{"id": "new", "name": "New"}])
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            (t / "plan.json").write_text(json.dumps(PLAN)); (t / "exercises.json").write_text("[]")
+            self.assertEqual(pull_plan.pull(t, call), "v4.0.0")
+            self.assertEqual(json.loads((t / "plan.json").read_text()), live)
+            self.assertEqual(json.loads((t / "exercises.json").read_text())[0]["id"], "new")
+            self.assertEqual(len(list((t / "original").glob("*/plan.json"))), 1)
+            self.assertIsNone(pull_plan.pull(t, call))
 
 
 if __name__ == "__main__":

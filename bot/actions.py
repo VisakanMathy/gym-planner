@@ -53,6 +53,9 @@ def check_shape(op):
     elif kind == "profile":
         if not op.get("path") or "value" not in op:
             raise Bad("profile needs path and value")
+    elif kind == "plan_request":
+        if not str(op.get("summary") or "").strip():
+            raise Bad("plan_request needs summary (the agreed plan, in full)")
     else:
         raise Bad(f"unknown op {kind!r}")
 
@@ -92,6 +95,8 @@ def apply_ops(ops, plan, exercises, profile):
     ids = {e["id"] for e in exercises}
     for op in ops:
         check_shape(op)
+        if op["op"] == "plan_request":
+            continue                            # saved for the desk build, not applied to the plan files
         if op["op"] == "set":
             find_slot(plan, op["slot"])[op["field"]] = op["value"]
         elif op["op"] == "swap":
@@ -115,6 +120,8 @@ def describe(op):
         return f"{op['slot']} {op['field']}: {v[:160]}{why}"
     if op["op"] == "swap":
         return f"{op['slot']}: swap to {op['exercise']}{why}"
+    if op["op"] == "plan_request":
+        return f"plan rebuild, built at the desk: {op['summary'].splitlines()[0][:160]}"
     return f"profile {op['path']} = {json.dumps(op['value'], ensure_ascii=False)[:160]}{why}"
 
 
@@ -132,6 +139,8 @@ def active_version():
 
 def commit(ops, note, *, dry=False, repo=REPO):
     """Apply ops to the files and publish. Returns the new version (or the would-be version when dry)."""
+    import pull_plan
+    pull_plan.pull(repo)                        # start from what is live: Vis may have published a draft from the app
     plan = json.loads((repo / "plan.json").read_text())
     exercises = json.loads((repo / "exercises.json").read_text())
     profile = json.loads((repo / "db" / "profile.json").read_text())
@@ -154,6 +163,17 @@ def commit(ops, note, *, dry=False, repo=REPO):
         raise RuntimeError(f"publish failed, files restored: {(r.stderr or r.stdout)[-300:]}")
     log_decisions([f"{version} by coach: {describe(op)}" for op in ops])
     return version
+
+
+def save_request(op, repo=REPO):
+    """An agreed plan rebuild: saved in full for the desk (Claude Code, adjust-plan skill) and logged."""
+    d = repo / "coach" / "plan-requests"
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / f"{dt.datetime.now():%Y-%m-%d-%H%M}.md"
+    f.write_text(f"# Plan rebuild agreed {dt.date.today()}\n\nWhy: {op.get('why', '')}\n\n{op['summary'].strip()}\n")
+    log_decisions([f"Vis agreed a plan rebuild, waiting for the desk build: coach/plan-requests/{f.name}"],
+                  repo / "coach" / "decisions.md")
+    return f
 
 
 def log_decisions(lines, path=DECISIONS):
