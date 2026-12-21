@@ -283,7 +283,7 @@ def work(coach, context, log=print):
     if s != 200 or not got:
         return False                                   # withdrawn in the meantime
     try:
-        out = do(job["kind"], job["input"], coach, context)
+        out = do(job["kind"], job["input"], lambda p: coach(p, kind=job["kind"]), context)
         # answers to the app wait there for it; refreshed alternates are already in the live plan
         patch(job, {"status": "closed" if job["input"].get("slots") else "done", "output": out})
         log("app job done:", job["kind"], len(out))

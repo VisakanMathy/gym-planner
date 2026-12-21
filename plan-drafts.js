@@ -1,9 +1,13 @@
-// Draft splits: build a plan in the app, save it, come back to it. A draft is a `plans` row that is never active:
-// version 'draft', created_by 'me' or 'agent' (the coach), and `plan` in the same format as the live plan plus
-// { name, goal, edited_at }. A draft is one split: a named set of sessions that together serve one goal.
-// A draft with kind 'session' is one additional session (Morning, Home, or a new one) instead: publishing it adds or updates
-// just that session. Sessions outside the split are never part of a split's draft and stay put when one is published.
-// Only publishDraft() changes the live plan. Loaded before app.js; uses its globals at run time.
+// My splits: build a split in the app, save it, switch to it when it's finished. Each one is a `plans` row that is never
+// active itself: version 'draft', created_by 'me' or 'agent' (the coach), and `plan` in the same format as the live plan plus
+// { name, goal, edited_at } and its state. A split is a named set of sessions that together serve one goal.
+//   Draft   still being worked on. Never offered under Switch.
+//   Ready   plan.ready: it passed the checks in missing(), so I can switch to it.
+//   Active  the live plan's split. Its row is my editable copy: `base` is the live version it last matched, so my edits and
+//           the coach's changes are combined (split-sync.js) and only go live when I press Update.
+// A row with kind 'session' is one additional session (Morning, Home, or a new one): the same states, but any number can be
+// on the home page. Sessions outside the split are never part of a split's row and stay put when I switch.
+// Only useDraft(), updateLive() and takeOff() change the live plan. Loaded before app.js; uses its globals at run time.
 /* global db, imgSrc, PLAN_META, EXERCISES, STAGE_LABEL, fmtDay, esc, slugify, exKey, toast, setTabs, backIcon, showPicker */
 let DRAFTS = [], pd = null;            // pd = the open draft row: { id, note, created_by, plan }
 let pdDay = null, pdOpen = null;       // the day on screen, and the exercise (slot id) opened for more detail
@@ -15,18 +19,120 @@ const clone = x => JSON.parse(JSON.stringify(x));
 function readPdLocal(id){ try { return JSON.parse(localStorage.getItem(PD_LOCAL+id) || 'null'); } catch(e){ return null; } }
 
 async function loadDrafts(){
-  const { data, error } = await db.from('plans').select('id,note,created_by,created_at,plan').eq('version','draft').eq('active',false).order('created_at',{ascending:false});
-  if(error) return error;
+  const [{ data, error }, stale] = await Promise.all([
+    db.from('plans').select('id,note,created_by,created_at,plan').eq('version','draft').eq('active',false).order('created_at',{ascending:false}), refreshPlan()]);
+  if(error || stale) return error || stale;
   DRAFTS = data;
   for(const d of DRAFTS){                              // edits that never reached the server (offline) win if newer
     const l = readPdLocal(d.id);
     if(l && (l.plan.edited_at||'') > (d.plan.edited_at||'')) Object.assign(d, { plan:l.plan, note:l.note, unsaved:true });
   }
-  DRAFTS.sort((a,b) => (b.plan.edited_at||b.created_at).localeCompare(a.plan.edited_at||a.created_at));
+  if(!cur) for(const d of DRAFTS.filter(isLive)) await syncLive(d);        // mid-session the plan on this page may be an older one
+  // what's live but has no row of its own yet: shown like the rest, saved once I edit it
+  const virtual = plan => DRAFTS.push({ id:null, virtual:true, created_by:'me', plan });
+  if(SPLIT && !DRAFTS.some(d => !isSession(d) && isLive(d))) virtual(liveSplit());
+  for(const k of liveExtras()) if(!DRAFTS.some(d => isSession(d) && dayOf(d) === k)) virtual(liveSession(k));
+  // left the editor without the check (closed the app, say): what isn't complete can't stay ready
+  for(const d of DRAFTS) if(d.plan.ready && !isLive(d) && gaps(d).length){ d.plan.ready = false; await putRow(d); }
+  DRAFTS.sort((a,b) => (b.plan.edited_at||b.created_at||'').localeCompare(a.plan.edited_at||a.created_at||''));
 }
-// the draft my live split came from, and whether I've changed it since
-const isLive = d => isSession(d) ? !!d.plan.published && !!PLAN_META.days[pdDays(d.plan)[0]] : !!SPLIT?.draft && SPLIT.draft === d.id;
-const editedSince = d => (d.plan.edited_at||'') > (d.plan.published?.at||'');
+// ---------------------------------------------------------------- the three states
+const dayOf = d => pdDays(d.plan)[0];
+const isLive = d => isSession(d) ? liveExtras().includes(dayOf(d)) : !!SPLIT && (!!d.virtual || SPLIT.draft === d.id || !!d.plan.live_copy);
+const stateOf = d => isLive(d) ? 'live' : d.plan.ready ? 'ready' : 'draft';
+const editedSince = d => (d.plan.edited_at||'') > (d.plan.published?.at||'');         // rows from before `base`
+const pending = d => !d.virtual && isLive(d) && (d.plan.base ? !sameBody(d.plan, d.plan.base) : editedSince(d));
+const gaps = d => missing(d.plan, k => pdLabel(d.plan, k), pdName);
+const dName = d => (d.plan.name||'').trim() || (isSession(d) ? 'New session' : 'Untitled');
+function liveSession(k){ return { kind:'session', name:pdLabel(PLAN_META,k), days:{ [k]:clone(PLAN_META.days[k]) }, day_order:[k], day_labels:{}, stage_labels:clone(PLAN_META.stage_labels || STAGE_LABEL) }; }
+const liveBody = d => bodyOf(isSession(d) ? liveSession(dayOf(d)) : liveSplit());
+async function putRow(d){ return (await db.from('plans').update({ plan:d.plan }).eq('id', d.id).eq('version','draft').eq('active',false)).error; }
+
+// Bring my copy of something live up to date with the coach's changes, keeping my edits. Where we both changed the same
+// thing it returns those and leaves the copy alone, until it's called with my picks.
+async function syncLive(d, picks){
+  if(d.virtual) return [];
+  const live = liveBody(d), base = d.plan.base || (editedSince(d) ? live : bodyOf(d.plan));
+  const { body, conflicts } = mergeBody(base, bodyOf(d.plan), live, picks);
+  if(conflicts.length && !picks) return conflicts;
+  const next = { ...d.plan, ...body, base:live };
+  if(!same(next, d.plan)){ d.plan = next; await putRow(d); }
+  return [];
+}
+// the same, asking me about each one. False: I closed it without choosing.
+async function settle(d){
+  const c = await syncLive(d); if(!c.length) return true;
+  const FIELD = { startW:'Current progression', detail:'Set/rep', prog:'Tip', stage:'Part of the session', exercise:'Exercise', cues:'Cues', rest:'Rest', log:'Logged' };
+  const show = (f, v) => f === 'exercise' ? pdName({ exercise:v }) : f === 'stage' ? STAGE_LABEL[v] || v : f === 'log' ? (v === false ? 'No' : 'Yes') : Array.isArray(v) ? v.join(' ') : v ?? 'Nothing';
+  const opt = (x, i, who, label, v) => `<label><input type="radio" name="c${i}" value="${who}" ${who === 'mine' ? 'checked' : ''}><span><small>${label}</small>${esc(show(x.field, v))}</span></label>`;
+  const r = await ask('You and the coach both changed these', `<p>Pick which to keep. Everything else has been combined.</p>` + c.map((x,i) =>
+    `<fieldset><legend>${esc(pdName(x.slot))}: ${esc((FIELD[x.field] || x.field).toLowerCase())}</legend>${opt(x, i, 'mine', 'Yours', x.mine)}${opt(x, i, 'live', 'Coach\'s', x.live)}</fieldset>`).join(''), [['', 'Cancel'], ['ok', 'Continue', 'go']]);
+  if(r !== 'ok') return false;
+  await syncLive(d, Object.fromEntries(c.map((x,i) => [x.key, document.querySelector(`#ask [name="c${i}"]:checked`).value])));
+  return true;
+}
+// A question over the page. Resolves to the button's value, '' for Esc.
+function ask(title, html, buttons){
+  const box = document.getElementById('ask');
+  box.innerHTML = `<form method="dialog"><h2 class="ex-name" id="ask-title">${esc(title)}</h2>${html}<div class="ask-acts">${buttons.map(([v,l,cls]) => `<button value="${v}" class="${cls||''}">${esc(l)}</button>`).join('')}</div></form>`;
+  box.returnValue = '';
+  return new Promise(done => { box.addEventListener('close', () => done(box.returnValue), { once:true }); box.showModal(); box.scrollTop = 0; });
+}
+const gapList = g => `<ul>${g.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+// a ready one that no longer passes: back to drafts, or keep working on it. True: it moved.
+async function askDemote(d){
+  const what = isSession(d) ? 'session' : 'split';
+  const r = await ask(`${dName(d)} isn't ready any more`, `<p>This ${what} will move back to drafts and can't be ${isSession(d) ? 'added to your home page' : 'made active'} until it's fixed. What's missing:</p>${gapList(gaps(d))}`,
+    [['', 'Keep editing', 'go'], ['move', 'Move to drafts']]);
+  if(r !== 'move') return false;
+  d.plan.ready = false; const e = await putRow(d); if(e) toast('Not saved yet: ' + e.message, true);
+  return true;
+}
+// Every way out of a draft goes through here, so the check runs once, when I leave.
+async function leaveDraft(go){
+  const d = pd;
+  if(d){
+    await flushDraft();
+    if(pd === d){
+      if(stateOf(d) === 'ready' && gaps(d).length && !(await askDemote(d))) return editDraft(d, pdDay);
+      pd = null;
+    }
+  }
+  return go();
+}
+async function markReady(d){
+  if(pd === d) await flushDraft();
+  if(d.unsaved || (pd === d && pdDirty)) return toast('This isn\'t saved yet. Try again when you\'re online', true);
+  const g = gaps(d);
+  if(g.length){ const r = await ask('Not ready yet', `<p>It stays in drafts. What's missing:</p>${gapList(g)}`, [['', 'Close'], ['edit', pd === d ? 'Keep editing' : 'Edit', 'go']]); if(r === 'edit' && !(pd === d && view === 'drafts')) editDraft(d); return; }
+  d.plan.ready = true; const e = await putRow(d);
+  if(e){ d.plan.ready = false; return toast(e.message, true); }
+  toast(isSession(d) ? `${dName(d)} is ready. Add it to your home page when you like` : `${dName(d)} is ready. You'll find it under Switch`); pd = null; listDrafts();
+}
+async function backToDraft(d){
+  if(pd === d) await flushDraft();
+  d.plan.ready = false; const e = await putRow(d); if(e){ d.plan.ready = true; return toast(e.message, true); }
+  toast(`${dName(d)} is back in drafts`); pd = null; listDrafts();
+}
+// the main button for the state it's in, and the quieter links under it
+function mainAct(d, ref, always){
+  const one = isSession(d), st = stateOf(d);
+  const [label, act] = st === 'draft' ? ['Mark as ready', 'markReady'] : st === 'ready' ? [one ? 'Add to home page' : 'Switch to this split', 'useDraft'] : [one ? 'Update this session' : 'Update my split', 'updateLive'];
+  return st === 'live' && !always && !pending(d) ? '' : `<button class="${ref === 'pd' ? 'go' : 'pub'}" onclick="${act}(${ref})">${label}</button>`;
+}
+function pdFoot(always){
+  const st = stateOf(pd), btn = mainAct(pd, 'pd', always), link = (l, act) => `<a class="extra-link" onclick="${act}">${l}</a>`;
+  return (btn ? `<div class="pd-foot">${btn}</div>` : '') + (st === 'ready' ? link('Move back to draft', 'backToDraft(pd)') : '')
+    + (st === 'live' ? (always || pending(pd) ? link('Discard my edits', 'discardEdits(pd)') : '') : link(`Delete this ${isSession(pd) ? 'session' : 'split'}`, 'deleteDraft()'));
+}
+async function discardEdits(d){
+  if(pd === d) await flushDraft();
+  if(!pending(d)) return toast('There are no edits to discard');
+  if(!confirm(`Discard your edits to ${dName(d)}?\n\nIt goes back to what's on your home page.`)) return;
+  const live = liveBody(d); d.plan = { ...d.plan, ...live, base:clone(live) };
+  const e = await putRow(d); if(e) return toast(e.message, true);
+  toast('Edits discarded'); if(pd === d) editDraft(d, pdDay); else listDrafts();
+}
 
 // Home page: switch to another split. Opens under the split's name.
 async function toggleSwitch(){
@@ -36,47 +142,46 @@ async function toggleSwitch(){
   box.innerHTML = '<p>Loading&hellip;</p>';
   const error = await loadDrafts(); if(!box.isConnected) return;
   if(error){ box.innerHTML = `<p>Couldn't load your splits. ${esc(error.message)}</p>`; return; }
-  const row = (d,i) => isSession(d) || (isLive(d) && !editedSince(d)) ? '' : `<button class="pick" onclick="publishDraft(DRAFTS[${i}])">${coachTag(d)}<span>${esc(d.plan.name||'Untitled')}</span>
-    <small>${esc(isLive(d) ? 'The split you\'re on, with your newer edits' : pdDays(d.plan).map(k => pdLabel(d.plan,k)).join(', '))}</small></button>`;
-  const rows = DRAFTS.map(row).join('');
-  box.innerHTML = `<div class="pick-list">${rows || '<p>No other splits yet.</p>'}</div>`;
+  const rows = DRAFTS.map((d,i) => isSession(d) || stateOf(d) !== 'ready' ? '' : `<button class="pick" onclick="useDraft(DRAFTS[${i}])">${coachTag(d)}<span>${esc(dName(d))}</span>
+    <small>${esc(pdDays(d.plan).map(k => pdLabel(d.plan,k)).join(', '))}</small></button>`).join('');
+  box.innerHTML = `<div class="pick-list">${rows || '<p>No other splits are ready yet. Finish one in My splits and mark it as ready.</p>'}</div><a class="extra-link" onclick="showDrafts()">My splits</a>`;
 }
-async function showDrafts(){
-  if(pd) await flushDraft();
-  view = 'drafts'; setTabs('drafts'); pd = null;
+const showDrafts = () => leaveDraft(listDrafts);
+async function listDrafts(){
+  view = 'drafts'; setTabs('drafts');
   const root = document.getElementById('root');
   root.innerHTML = '<div class="loading">Loading&hellip;</div>';
   const error = await loadDrafts();
   if(view !== 'drafts' || pd) return;                  // I've moved on while it loaded
-  if(error){ root.innerHTML = `<div class="empty">Couldn't load your drafts.<br>${esc(error.message)}</div>`; return; }
+  if(error){ root.innerHTML = `<div class="empty">Couldn't load your splits.<br>${esc(error.message)}</div>`; return; }
   const item = (d,i) => {
-    const days = pdDays(d.plan), n = days.reduce((t,k) => t + d.plan.days[k].length, 0);
-    const sub = [isSession(d) ? '' : `${days.length} session${days.length===1?'':'s'}`, `${n} exercise${n===1?'':'s'}`,
-                 isLive(d) ? (editedSince(d) ? 'live now, edited since' : 'live now') : '', d.unsaved ? 'not saved yet' : ''].filter(Boolean).join(' · ');
-    return `<div class="pd-item"><button class="pick" onclick="viewDraft(DRAFTS[${i}])">${coachTag(d)}<span>${esc(d.plan.name||(isSession(d) ? 'New session' : 'Untitled'))}</span><small>${esc(sub)}</small><small>Last modified ${esc(pdWhen(d))}</small></button>
+    const days = pdDays(d.plan), n = days.reduce((t,k) => t + d.plan.days[k].length, 0), name = dName(d), live = isLive(d);
+    const sub = [isSession(d) ? '' : `${days.length} session${days.length===1?'':'s'}`, `${n} exercise${n===1?'':'s'}`, d.unsaved ? 'not saved yet' : ''].filter(Boolean).join(' · ');
+    return `<div class="pd-item ${live ? 'live' : ''}"><button class="pick" onclick="viewDraft(DRAFTS[${i}])">${live ? '' : coachTag(d)}<span>${esc(name)}</span><small>${esc(sub)}</small>${pending(d) ? '<small class="pd-pend">Edits not applied yet</small>' : ''}${live ? '' : `<small>Last modified ${esc(pdWhen(d))}</small>`}</button>
       ${days.length ? `<div class="pd-subs">${days.map((k,j) => `<button aria-expanded="false" aria-controls="sum-${i}-${j}" data-i="${i}" data-day="${esc(k)}" onclick="pdExpand(this)"><span>${esc(pdLabel(d.plan,k))}</span><small>${d.plan.days[k].length} exercise${d.plan.days[k].length===1?'':'s'}</small><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></button>
         <div class="pd-sum" id="sum-${i}-${j}" hidden>${pdSummary(d.plan,k)}</div>`).join('')}</div>` : ''}
-      <div class="pd-acts">${icoBtn(EYE, 'View ' + (d.plan.name||'Untitled'), `viewDraft(DRAFTS[${i}], pdExpanded(${i}))`)}${icoBtn(PENCIL, 'Edit ' + (d.plan.name||'Untitled'), `editDraft(DRAFTS[${i}], pdExpanded(${i}))`)}<button class="pub" onclick="publishDraft(DRAFTS[${i}])">Publish</button>
-      ${icoBtn(BIN, 'Delete ' + (d.plan.name||'Untitled'), `deleteDraft(DRAFTS[${i}])`, 'bin')}</div></div>`;
+      <div class="pd-acts">${icoBtn(EYE, 'View ' + name, `viewDraft(DRAFTS[${i}], pdExpanded(${i}))`)}${icoBtn(PENCIL, 'Edit ' + name, `editDraft(DRAFTS[${i}], pdExpanded(${i}))`)}${mainAct(d, `DRAFTS[${i}]`)}
+      ${!live ? icoBtn(BIN, 'Delete ' + name, `deleteDraft(DRAFTS[${i}])`, 'bin') : isSession(d) ? `<button class="bin off" onclick="takeOff(DRAFTS[${i}])">Take off home page</button>` : ''}</div></div>`;
   };
-  const list = f => DRAFTS.map((d,i) => f(d) ? item(d,i) : '').join('');
-  const rows = list(d => !isSession(d)), sessions = list(d => isSession(d) && (!isLive(d) || editedSince(d)));
-  const liveRow = k => `<div class="pd-live"><span>${esc(pdLabel(PLAN_META,k))}<small>${PLAN_META.days[k].length} exercises</small></span>${icoBtn(PENCIL, 'Edit ' + pdLabel(PLAN_META,k), `editLiveSession('${k}')`)}${icoBtn(BIN, 'Remove ' + pdLabel(PLAN_META,k), `removeLiveSession('${k}')`)}</div>`;
+  const group = (one, st, title, none) => {
+    const rows = DRAFTS.map((d,i) => isSession(d) === one && stateOf(d) === st ? item(d,i) : '').join('');
+    return rows || none ? `<h3 class="pd-group">${title}</h3>${rows ? `<div class="pick-list">${rows}</div>` : `<p class="pd-none">${none}</p>`}` : '';
+  };
   checkJobs();                                         // answers that came in while I was away
   root.innerHTML = `
     <div class="slide">
-      <h2 class="ex-name">Draft splits</h2>
-      <p class="ex-detail">Splits you're working on. Your live one only changes when you publish.</p>
-      <div class="pick-list">${rows || '<div class="empty">No drafts yet.</div>'}</div>
+      <h2 class="ex-name">My splits</h2>
+      ${group(false, 'live', 'Active')}
+      ${group(false, 'ready', 'Ready', 'Nothing here yet. Mark a draft as ready and you can switch to it.')}
+      ${group(false, 'draft', 'Drafts', 'No drafts.')}
       <div class="or"><span>new draft</span></div>
       <div class="finish"><button class="go" onclick="newDraft(false)">Start empty</button></div>
-      <div class="finish"><button class="alt" onclick="newDraft(true)">Copy my current split</button></div>
+      <div class="finish"><button class="alt" onclick="newDraft(true)">Copy my active split</button></div>
     </div>
     ${SPLIT ? `<div class="slide home-more">
       <h2 class="ex-name">Additional sessions</h2>
-      <p class="ex-detail">These stay on your home page whichever split you're on.</p>
-      ${sessions ? `<div class="pick-list" style="margin-bottom:12px">${sessions}</div>` : ''}
-      ${liveExtras().map(liveRow).join('')}
+      <p class="ex-detail">These work alongside whichever split you're on.</p>
+      ${group(true, 'live', 'On your home page')}${group(true, 'ready', 'Ready')}${group(true, 'draft', 'Drafts')}
       <div class="finish"><button class="alt" onclick="newSession()">Draft new session</button></div>
     </div>` : ''}`;
 }
@@ -86,7 +191,7 @@ async function showDrafts(){
 function splitProg(s){ const [now, ...aim] = String(s.startW||'').split(/\s*→\s*/); return { now, aim:aim.join(' → ').replace(/^aim\s*/i, '') }; }
 
 // An exercise's type decides what can be entered: measure (reps, sec, min), per (each leg, arm, side, way) and load.
-// It lives on the catalogue row; one I've just typed in carries it on the slot (`type`) until the draft is published.
+// It lives on the catalogue row; one I've just typed in carries it on the slot (`type`) until the split goes live.
 const BANDS = [['yellow','Yellow, 4.5kg'],['green','Green, 9.1kg'],['blue','Blue, 13.6kg'],['black','Black, 18.2kg'],['red','Red, 22.7kg']];
 const range = (a, b, step=1) => Array.from({ length:Math.floor((b-a)/step)+1 }, (_,i) => a+i*step);
 const AMOUNTS = { reps:[...range(1,20),25,30], sec:[...range(10,60,5),75,90,120], min:range(1,20) };
@@ -158,8 +263,9 @@ const pdDays = plan => (plan.day_order || Object.keys(plan.days)).filter(k => pl
 
 // Day keys end up on saved sessions (session_key), so every new day gets its own: "last time" never mixes two plans.
 const pdDayKey = () => 'day-' + Date.now().toString(36) + Math.random().toString(36).slice(2,5);
-function liveSplit(){                                  // just the live plan's split, without what runs alongside it
-  const p = clone(PLAN_META), keep = p.split ? p.split.days : pdDays(p), pick = o => Object.fromEntries(keep.filter(k => o?.[k]).map(k => [k, o[k]]));
+const liveSplit = () => splitOf(PLAN_META);
+function splitOf(plan){                                  // just the live plan's split, without what runs alongside it
+  const p = clone(plan), keep = p.split ? p.split.days : pdDays(p), pick = o => Object.fromEntries(keep.filter(k => o?.[k]).map(k => [k, o[k]]));
   return { name:p.split?.name, goal:p.split?.goal, days:pick(p.days), day_order:pdDays(p).filter(k => keep.includes(k)), day_labels:pick(p.day_labels), stage_labels:p.stage_labels };
 }
 let pdCreating = false;
@@ -183,35 +289,23 @@ function newSession(){
   const k = pdDayKey();
   return createDraft({ kind:'session', name:'', days:{ [k]:[] }, day_order:[k], day_labels:{}, stage_labels:clone(PLAN_META.stage_labels || STAGE_LABEL) });
 }
-// edit one that's on the home page: its draft follows the live version, unless it holds edits I haven't published
-async function editLiveSession(k){
-  const d = DRAFTS.find(x => isSession(x) && pdDays(x.plan)[0] === k), at = new Date().toISOString();
-  if(d && editedSince(d)) return editDraft(d);
-  const plan = { kind:'session', name:pdLabel(PLAN_META,k), days:{ [k]:clone(PLAN_META.days[k]) }, day_order:[k], day_labels:{}, stage_labels:clone(PLAN_META.stage_labels || STAGE_LABEL), published:{ at }, edited_at:at };
-  if(!d) return createDraft(plan);
-  d.plan = plan; editDraft(d);
-}
-async function removeLiveSession(k){
-  if(pdPublishing) return;
-  if(cur) return toast('Finish or discard your open session first', true);
-  const name = pdLabel(PLAN_META,k);
-  if(!confirm(`Remove ${name} from your home page?\n\nEverything you've logged for it stays in your history.`)) return;
-  const plan = clone(PLAN_META); plan.day_order = pdDays(plan).filter(x => x !== k); delete plan.days[k]; if(plan.day_labels) delete plan.day_labels[k];
-  pdPublishing = true;
-  try { await goLive(plan, `Removed ${name}`, false); await loadAll(); toast(`${name} removed`); showDrafts(); }
-  catch(e){ toast('Not removed: ' + e.message, true); } finally { pdPublishing = false; }
-}
-function openDraft(i){ editDraft(DRAFTS[i]); }
-function editDraft(d, day){
+async function editDraft(d, day){
+  if(pd) await flushDraft();
+  if(d.virtual){                                       // live, and edited for the first time: it gets a row of its own
+    const plan = { ...d.plan, base:liveBody(d), ready:true, edited_at:new Date().toISOString() }; if(!isSession(d)) plan.live_copy = true;
+    const { data, error } = await db.from('plans').insert({ version:'draft', active:false, created_by:'me', plan }).select('id,note,created_by,created_at,plan').single();
+    if(error) return toast(error.message, true);
+    delete d.virtual; Object.assign(d, data);
+  } else if(isLive(d) && !cur && !(await settle(d))) return;
   pd = d; pdDay = day && d.plan.days[day] ? day : pdDays(pd.plan)[0] || null; pdOpen = null; renderDraft();
   if(pd.unsaved) pdSave(true);                         // resend it, keeping the time I actually edited it
 }
 async function deleteDraft(d = pd){
-  if(!confirm(`Delete the draft “${d.plan.name||'Untitled'}”? This can't be undone.`)) return;
+  if(!confirm(`Delete “${dName(d)}”? This can't be undone.`)) return;
   clearTimeout(pdTimer); if(pdPushing) await pdPushing;
   const { error } = await db.from('plans').delete().eq('id', d.id).eq('version','draft').eq('active',false);
   if(error) return toast(error.message, true);
-  localStorage.removeItem(PD_LOCAL+d.id); pdDirty = false; pd = null; showDrafts();
+  localStorage.removeItem(PD_LOCAL+d.id); pdDirty = false; pd = null; listDrafts();
 }
 
 // ---------------------------------------------------------------- saving: a moment after each change
@@ -230,11 +324,12 @@ async function pushPd(){
     const { error } = await db.from('plans').update({ plan:d.plan, note:d.note||null }).eq('id', d.id).eq('version','draft').eq('active',false);
     if(error){ if(pd === d){ pdDirty = true; pdStatus('Not saved yet, kept on this device'); } return; }
     d.unsaved = false;
-    if(d.plan.edited_at === stamp){ localStorage.removeItem(PD_LOCAL+d.id); if(pd === d) pdStatus('Saved · last modified ' + pdWhen(d)); }
+    if(d.plan.edited_at === stamp){ localStorage.removeItem(PD_LOCAL+d.id); if(pd === d) pdStatus(savedText(d)); }
   })();
   await pdPushing; pdPushing = null;
 }
 async function flushDraft(){ clearTimeout(pdTimer); await pushPd(); }
+const savedText = d => pending(d) ? 'Saved · edits not applied yet' : 'Saved · last modified ' + pdWhen(d);
 function pdStatus(t){ const el = document.getElementById('pd-status'); if(el) el.textContent = t; }
 window.addEventListener('online', () => { if(pd && pdDirty) pushPd(); });
 
@@ -245,7 +340,7 @@ const PENCIL = ICON('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 
       BIN = ICON('<polyline points="4 7 20 7"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>');
 const icoBtn = (icon, label, act, cls='') => `<button class="icon-btn ${cls}" aria-label="${esc(label)}" title="${esc(label.split(' ')[0])}" onclick="${act}">${icon}</button>`;
 // top line of a draft: back to the list, and Edit / View as icons
-const pdHead = m => `<div class="pd-head"><span class="backlink" onclick="showDrafts()">${backIcon} Draft splits</span><div class="pd-mode">${icoBtn(PENCIL, 'Edit', 'editDraft(pd, pdDay)', m==='edit'?'active':'')}${icoBtn(EYE, 'View', 'viewDraft(pd, pdDay)', m==='view'?'active':'')}</div></div>`;
+const pdHead = m => `<div class="pd-head"><span class="backlink" onclick="showDrafts()">${backIcon} My splits</span><div class="pd-mode">${icoBtn(PENCIL, 'Edit', 'editDraft(pd, pdDay)', m==='edit'?'active':'')}${icoBtn(EYE, 'View', 'viewDraft(pd, pdDay)', m==='view'?'active':'')}</div></div>`;
 function pdSlots(){ return pd.plan.days[pdDay] || []; }
 // small picture: the photo, else my drawing, else the video's still, else a blank tile
 function exThumb(id){
@@ -291,7 +386,7 @@ function renderDraft(){
   }).join('');
   document.getElementById('root').innerHTML = `
     ${pdHead('edit')}
-    <div class="pd-status" id="pd-status" role="status">${pdDirty ? 'Saving…' : 'Saved · last modified ' + esc(pdWhen(pd))}</div>
+    <div class="pd-status" id="pd-status" role="status">${pdDirty ? 'Saving…' : esc(savedText(pd))}</div>
     <div class="slide" style="animation:none">
       ${coachTag(pd)}
       <div class="form">${one ? `<label>Session name<input placeholder="e.g. Pre-run warm-up" value="${esc(p.name)}" oninput="pd.plan.name=this.value; pdSave()"></label>`
@@ -308,8 +403,7 @@ function renderDraft(){
       ${rows}
       ${one ? '' : `<a class="extra-link" onclick="pdRemoveDay()">Remove this session</a>`}` : '<div class="empty">Add a session to get going.</div>'}
     </div>
-    <div class="pd-foot"><button class="go" onclick="publishDraft(pd)">Publish</button></div>
-    <a class="extra-link" onclick="deleteDraft()">Delete this draft</a>`;
+    ${pdFoot(true)}`;
 }
 function pdSet(i, field, v){ const s = pdSlots()[i]; if(v.trim() || field==='detail') s[field] = v; else delete s[field]; pdSave(); }
 const pdOpts = (list, v, none) => (none != null ? `<option value="">${none}</option>` : '') + (v !== '' && v != null && !list.some(x => String(x) === String(v)) ? [...list, +v].sort((a,b) => a-b) : list)
@@ -407,17 +501,21 @@ async function checkJobs(){
   const { data, error } = await db.from('coach_jobs').select('id,kind,status,input,output,error,created_at').in('status',['pending','working','done','failed']).order('created_at');
   if(error) return pollJobs();
   const was = new Map(pdJobs.map(j => [j.id, j.status]));
+  if(pdJobs.some(j => j.kind === 'alternates' && !data.some(x => x.id === j.id))) await refreshPlan();      // the bot closed it itself: they're in the live plan
   pdJobs = data;
   for(const j of data.filter(x => x.status === 'failed' || (x.status === 'done' && x.kind !== 'routine'))) await finishJob(j);
   if(pd && view === 'drafts' && data.some(j => j.kind === 'routine' && j.input.draft === pd.id && (j.status === 'done' || isWaiting(j)) && (was.get(j.id) !== j.status || isWaiting(j)))) redrawDraft();
   const el = document.getElementById('pd-jobs'); if(el) el.textContent = pdJobText();
   pollJobs();
 }
-// the live plan changed underneath me: take the new one, without leaving the page
+// the live plan changed underneath me: take the new one, without leaving the page. Returns the error, if any.
 async function refreshPlan(){
-  if(cur) return;                                      // finishing the session reloads it anyway
+  if(cur) return null;                                 // finishing the session reloads it anyway
   const { data, error } = await db.from('plans').select('id,plan').eq('active', true).limit(1);
-  if(!error && data.length && !cur){ PLAN_ID = data[0].id; PLAN_META = data[0].plan; PLAN = hydrate(PLAN_META.days); SPLIT = PLAN_META.split || null; }
+  if(error || !data.length || cur) return error || null;
+  PLAN_ID = data[0].id; PLAN_META = data[0].plan; PLAN = hydrate(PLAN_META.days); SPLIT = PLAN_META.split || null;
+  if(PLAN_META.day_labels) SESSION_LABEL = PLAN_META.day_labels;
+  return null;
 }
 async function finishJob(j){
   if(j.kind === 'alternates'){
@@ -606,35 +704,80 @@ function renderView(){
     head: `${pdHead('view')}
       <div class="pv-head">${coachTag(pd)}<h2 class="ex-name">${esc(p.name||(isSession(pd) ? 'New session' : 'Untitled'))}</h2>${p.goal ? `<p class="ex-detail">${esc(p.goal)}</p>` : ''}
       ${isSession(pd) ? '' : `<div class="chips">${days.map((k,i) => `<button class="chip ${k===pdDay?'on':''}" onclick="pdViewDay(${i})">${esc(pdLabel(p,k))}</button>`).join('')}</div>`}</div>`,
-    foot: `<div class="pd-foot"><button class="go" onclick="publishDraft(pd)">Publish</button></div>`,
+    foot: pdFoot(false),
   });
 }
 
-// ---------------------------------------------------------------- publish: a copy of the draft becomes the live plan's split
-// The old live plan stays in `plans`, switched off. The draft stays too, so I can keep working on it.
-let pdPublishing = false;
-async function publishDraft(d){
-  if(pdPublishing) return;
+// ---------------------------------------------------------------- going live: switch, update, add to or take off the home page
+// Each makes a new version of the live plan; the old one stays in `plans`, switched off.
+let pdBusyLive = false;
+async function withLive(d, fn){
+  if(pdBusyLive) return;
   if(cur) return toast('Finish or discard your open session first', true);     // its cards come from the live plan
   if(pd) await flushDraft();
-  if(d.unsaved || (pd === d && pdDirty)) return toast('This draft isn\'t saved yet. Try again when you\'re online', true);
-  const p = d.plan, days = pdDays(p), label = pdLabel;
-  if(!days.length) return toast('Add a session first', true);
-  const empty = days.filter(k => !p.days[k].length);
-  if(isSession(d) && !(p.name||'').trim()) return toast('Give the session a name first', true);
-  if(empty.length) return toast(`Nothing on ${empty.map(k => label(p,k)).join(', ')} yet`, true);
-  const blank = days.flatMap(k => p.days[k]).filter(s => s.stage === 'main' && !String(s.detail||'').trim());
-  const was = SPLIT ? SPLIT.days : pdDays(PLAN_META), stay = pdDays(PLAN_META).filter(k => !was.includes(k) && !p.days[k]);
-  const names = (q,ks) => ks.map(k => label(q,k)).join(', ');
-  const noAmount = blank.length ? `No sets or reps yet: ${blank.map(pdName).join(', ')}.` : '';
-  if(!confirm((isSession(d) ? [PLAN_META.days[days[0]] ? `Update ${p.name} on your home page?` : `Add ${p.name} to your additional sessions?`, 'Your split stays as it is.', noAmount]
-              : [`Switch to “${p.name||'Untitled'}”?`, `Sessions: ${names(p,days)}.`,
-               isLive(d) ? 'This updates the split you\'re on with your edits.' : `It replaces ${SPLIT ? `“${SPLIT.name}” (${names(PLAN_META,was)})` : names(PLAN_META,was)}, which stays in your splits so you can switch back.`,
-               stay.length ? `Your additional sessions stay: ${names(PLAN_META,stay)}.` : '',
-               noAmount]).filter(Boolean).join('\n\n'))) return;
-  pdPublishing = true;
-  try { await pdPublish(d); } catch(e){ toast('Not published: ' + e.message, true); } finally { pdPublishing = false; }
+  if(d.unsaved || (pd === d && pdDirty)) return toast('This isn\'t saved yet. Try again when you\'re online', true);
+  pdBusyLive = true;
+  try { const e = await refreshPlan(); if(e) throw e; await fn(); }            // start from what's live now, the coach may have changed it
+  catch(e){ toast('Nothing was changed: ' + e.message, true); } finally { pdBusyLive = false; }
 }
+const names = (p, ks) => ks.map(k => pdLabel(p,k)).join(', ');
+// after going live my copy is exactly what's live, ready to be edited again
+async function matchLive(d, plan){
+  const body = bodyOf(isSession(d) ? { ...d.plan, name:d.plan.name.trim(), days:{ [dayOf(d)]:plan.days[dayOf(d)] } } : splitOf(plan));
+  const p = { ...d.plan, ...clone(body), base:clone(body), ready:true }; delete p.live_copy; delete p.published;
+  d.plan = p; await putRow(d);
+}
+async function askAlts(inputs){                         // the coach writes them straight into the live plan, so it carries on if I close the app
+  let bad = null;
+  for(const input of inputs){
+    const { data, error } = await db.from('coach_jobs').insert({ kind:'alternates', input }).select('id,kind,status,input,output,error,created_at').single();
+    if(error) bad = error; else pdJobs.push(data);
+  }
+  if(inputs.length > (bad ? 1 : 0)) pollJobs();
+  return !inputs.length ? '' : bad ? ' The coach couldn\'t be asked for alternates.' : ' The coach is updating the alternates.';
+}
+// Ready → Active, or a ready session onto the home page
+const useDraft = d => withLive(d, async () => {
+  if(gaps(d).length){ if(await askDemote(d)){ pd = null; listDrafts(); } else editDraft(d); return; }
+  const one = isSession(d), name = dName(d), act = DRAFTS.find(x => !isSession(x) && !x.virtual && isLive(x)), was = SPLIT ? SPLIT.days : pdDays(PLAN_META);
+  const stay = pdDays(PLAN_META).filter(k => !was.includes(k) && !d.plan.days[k]);
+  if(!confirm((one ? [`Add ${name} to your home page?`, 'Your split stays as it is.']
+    : [`Switch to “${name}”?`, `Sessions: ${names(d.plan, pdDays(d.plan))}.`, `“${SPLIT?.name || 'My plan'}” (${names(PLAN_META, was)}) goes back to Ready with the weights you've reached, so you can switch back.`,
+       act && pending(act) ? 'Your edits to it that aren\'t applied yet are kept as a separate draft.' : '',
+       stay.length ? `Your additional sessions stay: ${names(PLAN_META, stay)}.` : '']).filter(Boolean).join('\n\n'))) return;
+  const plan = one ? withSession(clone(d.plan)) : withExtras(clone(d.plan), d.id);
+  await goLive(plan, one ? `Added ${name} to the home page` : `Switched to “${name}”`, !one, one ? null : () => keepLiveSplit());
+  await matchLive(d, plan);
+  const alts = await askAlts([one ? { split:name, session:dayOf(d) } : { split:name }]);
+  pd = null; await loadAll(); toast(`${name} is ${one ? 'on your home page' : 'now your split'}.${alts}`);
+});
+// my edits to what's live now
+const updateLive = d => withLive(d, async () => {
+  const one = isSession(d), name = dName(d);
+  if(!(await settle(d))) return;
+  if(!pending(d)){ toast('There are no edits to apply'); return pd === d && view === 'drafts' ? renderDraft() : null; }
+  const g = gaps(d);
+  if(g.length){ const r = await ask('Can\'t update yet', `<p>What's on your home page carries on unchanged. What's missing from your edits:</p>${gapList(g)}`, [['', 'Close'], ['edit', 'Edit', 'go']]); if(r === 'edit' && !(pd === d && view === 'drafts')) editDraft(d); return; }
+  if(!confirm(`Update ${name} with your edits?`)) return;
+  const plan = one ? withSession(clone(d.plan)) : withExtras(clone(d.plan), d.id), need = altsNeeded(PLAN_META, plan);
+  await goLive(plan, `Updated “${name}”`, false);
+  await matchLive(d, plan);
+  const alts = await askAlts([need.keep.length && { slots:need.keep, keep:true }, need.fresh.length && { slots:need.fresh, keep:false }].filter(Boolean));
+  pd = null; await loadAll(); toast(`${name} is updated.${alts}`);
+});
+// an additional session off the home page: it waits under Ready
+const takeOff = d => withLive(d, async () => {
+  const k = dayOf(d), name = pdLabel(PLAN_META,k);
+  if(!confirm(`Take ${name} off your home page?\n\nIt stays in My splits, so you can put it back.`)) return;
+  if(!(await settle(d))) return;
+  const p = { ...clone(d.plan), ...(d.virtual ? liveBody(d) : {}), edited_at:new Date().toISOString() }; delete p.base; delete p.published;
+  p.ready = !missing(p, () => name, pdName).length;
+  if(d.virtual) must(await db.from('plans').insert({ version:'draft', active:false, created_by:'me', plan:p }));
+  else must(await db.from('plans').update({ plan:p }).eq('id', d.id).eq('version','draft'));
+  const plan = clone(PLAN_META); plan.day_order = pdDays(plan).filter(x => x !== k); delete plan.days[k]; if(plan.day_labels) delete plan.day_labels[k];
+  await goLive(plan, `Took ${name} off the home page`, false);
+  pd = null; await loadAll(); toast(`${name} is off your home page`); listDrafts();
+});
 function withExtras(p, draft){                               // the new split, plus the live sessions that aren't part of the old one
   const live = clone(PLAN_META), order = pdDays(live), days = pdDays(p), old = SPLIT ? SPLIT.days : order;
   const extra = order.filter(k => !old.includes(k) && !p.days[k]), at = order.findIndex(k => old.includes(k));
@@ -644,15 +787,22 @@ function withExtras(p, draft){                               // the new split, p
   return { name:p.name, split:{ name:p.name||'Untitled', goal:p.goal||'', days, draft }, days:{ ...p.days, ...kept },
            day_order:[...before, ...days, ...after], day_labels:labels, stage_labels:p.stage_labels || live.stage_labels };
 }
-// Before switching: put the split I'm leaving back in my splits as it is now, with the weights I've reached.
-// It goes back into the draft it came from, unless I've since edited that one; then it gets its own entry.
-async function keepLiveSplit(must){
-  const live = liveSplit(), at = new Date().toISOString();
-  live.name = live.name || 'My plan'; live.edited_at = at; live.published = { at };
-  const from = SPLIT?.draft ? must(await db.from('plans').select('id,created_by,plan').eq('id', SPLIT.draft).eq('version','draft'))[0] : null;
-  if(from && !editedSince(from)){ must(await db.from('plans').update({ plan:live }).eq('id', from.id).eq('version','draft')); return null; }
-  const kept = must(await db.from('plans').insert({ version:'draft', active:false, created_by:from?.created_by || 'me', plan:live }).select('id').single());
-  return () => db.from('plans').delete().eq('id', kept.id).eq('version','draft');
+// Before switching: the split I'm leaving goes back to Ready as it is now, with the weights I've reached. Edits I never
+// applied stay behind as a draft of their own. Returns how to undo it.
+async function keepLiveSplit(){
+  const act = DRAFTS.find(x => !isSession(x) && !x.virtual && isLive(x)), live = { ...liveSplit(), ready:true, edited_at:new Date().toISOString() };
+  live.name = live.name || 'My plan';
+  const undo = [], put = async (d, plan) => { const old = d.plan; must(await db.from('plans').update({ plan }).eq('id', d.id).eq('version','draft')); undo.push(() => db.from('plans').update({ plan:old }).eq('id', d.id).eq('version','draft')); };
+  const back = async () => { for(const u of undo) await u(); };
+  try {
+    if(act && !pending(act)) await put(act, live);
+    else {
+      const kept = must(await db.from('plans').insert({ version:'draft', active:false, created_by:'me', plan:live }).select('id').single());
+      undo.push(() => db.from('plans').delete().eq('id', kept.id).eq('version','draft'));
+      if(act){ await syncLive(act, {}); const p = clone(act.plan); delete p.base; delete p.live_copy; delete p.published; await put(act, { ...p, name:`${dName(act)} (my edits)`, ready:false }); }
+    }
+  } catch(e){ await back(); throw e; }
+  return back;
 }
 function withSession(p){                               // the live plan with this one additional session added or replaced
   const live = clone(PLAN_META), k = pdDays(p)[0];
@@ -665,6 +815,7 @@ const must = r => { if(r.error) throw new Error(r.error.message); return r.data;
 async function goLive(plan, note, major, keep){
   const all = must(await db.from('plans').select('id,version,active')), old = all.find(x => x.active);
   const vs = all.map(x => (/^v(\d+)\.(\d+)/.exec(x.version)||[]).slice(1).map(Number)).filter(v => v.length), top = Math.max(0, ...vs.map(v => v[0]));
+  if(old && old.id !== PLAN_ID) throw new Error('the coach has just updated your plan. Try again');
   const version = major ? `v${top+1}.0.0` : `v${top}.${Math.max(0, ...vs.filter(v => v[0] === top).map(v => v[1])) + 1}.0`;
   const typed = new Map();                             // exercises I typed in join the catalogue
   for(const s of Object.values(plan.days).flat()){
@@ -686,20 +837,6 @@ async function goLive(plan, note, major, keep){
   }
   return version;
 }
-async function pdPublish(d){
-  const one = isSession(d), name = d.plan.name, plan = one ? withSession(clone(d.plan)) : withExtras(clone(d.plan), d.id);
-  const version = await goLive(plan, `Published from the draft “${name}”`, !one, one || isLive(d) ? null : () => keepLiveSplit(must));
-  for(const s of Object.values(d.plan.days).flat()) if(s.progression) delete s.progression.was;      // publishing keeps the coach's changes
-  d.plan.published = { version, at:new Date().toISOString() };
-  await db.from('plans').update({ plan:d.plan }).eq('id', d.id).eq('version','draft');   // just the label in the list
-  // the coach writes the alternates (swaps) straight into the live plan, so it carries on if I close the app
-  const input = one ? { split:name, session:pdDays(d.plan)[0] } : { split:name };
-  const job = await db.from('coach_jobs').insert({ kind:'alternates', input }).select('id,kind,status,input,output,error,created_at').single();
-  pd = null; await loadAll();
-  toast(`${name} is ${one ? 'on your home page' : 'now your split'}. ${job.error ? 'The coach couldn\'t be asked for alternates.' : 'The coach is adding alternates.'}`, !!job.error);
-  if(!job.error){ pdJobs.push(job.data); pollJobs(); }
-}
-
 // ---------------------------------------------------------------- adding exercises, through the app's picker
 function pdPick(stage){
   const used = new Set(Object.values(PLAN_META.days).flat().filter(s => s.stage === stage).map(s => s.exercise));

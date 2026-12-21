@@ -4,7 +4,9 @@ Mobile web app that guides gym sessions one exercise at a time. Data (plan, sess
 
 - `requirements.txt`: exact Python package versions for the `db/` scripts (`.venv/bin/pip install -r requirements.txt`)
 - `index.html` + `app.js`: the app (static, served by GitHub Pages)
-- `plan-drafts.js`: Draft splits: build, view, edit, delete and publish them in the app (`plans` rows with version `draft`; publishing copies one to the next major version and makes it active). `db/pull_plan.py` brings the local `plan.json` in line, and the coach runs it before reading or editing the plan; `db/save_draft.py FILE "Name"` adds one from a plan file
+- `plan-drafts.js`: My splits: build and edit splits in the app (`plans` rows with version `draft`). A split is a Draft until it's marked Ready; switching to a Ready one makes it Active (the next major version of the live plan), and edits to the active one go live with Update (a minor version).
+- `split-sync.js`: what a split needs to be ready, and how edits to the active split are combined with the coach's changes. Tests: `node tools/test_split_sync.mjs`.
+- `db/pull_plan.py` brings the local `plan.json` in line, and the coach runs it before reading or editing the plan; `db/save_draft.py FILE "Name"` adds one from a plan file
 - `loads.js`: what an exercise's weight means for each kind of load (one dumbbell of a pair, the stack, added to bodyweight…); shared by the app and the coach (`bot/loads.py`)
 - `db/schema.sql`: database tables and row-level security
 - `db/import_plan.py`: load `exercises.json` into the exercise catalogue and `plan.json` as a new plan version (`--inactive` to store without switching)
@@ -17,4 +19,5 @@ Mobile web app that guides gym sessions one exercise at a time. Data (plan, sess
 - `bot/bot.py`: Telegram coach (@Vis_coach_bot). `run` (daemon, launchd `com.gymplanner.coach` via `tools/install_coach.sh`), `ask "…"` (dry), `nudge --dry-run`.
 - `bot/actions.py`: plan/profile ops; tip and weight fields auto-apply, the rest wait for a tap. `bot/nudge.py`: too-much/too-little rule checks. Tests: `.venv/bin/python -m unittest bot/test_bot.py`.
 - `bot/jobs.py`: what the app asks the coach for, through `coach_jobs` rows: current progressions (weight now → aim, from logged sets) and suggested warm-ups and cool-downs for a draft session, and alternates for the live plan (made on publish, refreshed when a main exercise's set/rep or current progression changes).
+- `bot/usage.py`: tokens used by each coach call and weekly review, by feature and by day (`.venv/bin/python bot/usage.py --days 7`).
 - `db/snapshot.py`: the data bundle the coach reads.

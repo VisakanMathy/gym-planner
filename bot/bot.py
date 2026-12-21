@@ -14,7 +14,7 @@ import datetime as dt, json, os, pathlib, re, subprocess, sys, threading, time, 
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO / "db"), str(REPO / "bot")]
-import sb, actions, nudge, context, jobs, loads
+import sb, actions, nudge, context, jobs, loads, usage
 
 STATE = REPO / "coach" / "state"
 CLAUDE = pathlib.Path.home() / ".local" / "bin" / "claude"
@@ -46,8 +46,8 @@ Ops (slot ids from plan.json, exercise ids from exercises.json):
   {"op":"profile","path":"<dotted path, e.g. sports.football.usual_day>","value":<value>,"why":"<short>"}
   {"op":"plan_draft","name":"<split name>","goal":"<what doing every session gets Vis>","sessions":[{"name":"<optional>",
    "warmup":[...],"main":[{"exercise":"<exercise id>","detail":"3 x 6-10","weight":{"now":{"one_dumbbell_kg":16},"aim":{"one_dumbbell_kg":18}},"tip":"<RIR, superset partner>"}],"cooldown":[...]}]}
-Use plan_draft when Vis asks for a new split or a rebuild (new sessions, many swaps). It is saved straight to "Draft splits"
-in the app, tagged as yours; the live plan does not change until Vis publishes it there. Leave out Vis's additional sessions (Morning, Home): they stay whatever the split. Send the whole split, warm-ups
+Use plan_draft when Vis asks for a new split or a rebuild (new sessions, many swaps). It is saved straight to Drafts in "My splits"
+in the app, tagged as yours; the live plan does not change until Vis marks it as ready and switches to it there. Leave out Vis's additional sessions (Morning, Home): they stay whatever the split. Send the whole split, warm-ups
 and cool-downs included. Say it's a draft to look at, and keep the message to the main idea: the detail is in the app.
 Applied straight away (Vis agreed): `set` on prog, cues or startW, for weight/rep bumps that follow double
 progression and for card tips. Say in the reply what you changed. Everything else is shown to Vis with a button,
@@ -124,8 +124,9 @@ def history():
 
 
 # ---------------------------------------------------------------- the coach
-def coach(prompt, timeout=900, on_text=None):
-    """Run the coach agent once. Streams: on_text(text_so_far) is called as the reply is written."""
+def coach(prompt, timeout=900, on_text=None, kind="chat"):
+    """Run the coach agent once. Streams: on_text(text_so_far) is called as the reply is written.
+    What it used is recorded under `kind` (bot/usage.py)."""
     env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
     cmd = [str(CLAUDE), "-p", "--agent", "coach", "--output-format", "stream-json", "--verbose",
            "--include-partial-messages", "--no-session-persistence",
@@ -153,6 +154,7 @@ def coach(prompt, timeout=900, on_text=None):
                     if on_text:
                         on_text(buf)
             elif e.get("type") == "result":
+                usage.record(kind, e)
                 if e.get("is_error") or not e.get("result"):
                     raise RuntimeError("claude error: " + str(e.get("result") or e.get("subtype"))[:300])
                 result = e["result"].strip()
@@ -223,7 +225,7 @@ def apply_auto(ops, dry=False):
         try:
             if not dry:
                 actions.save_draft(o)
-            notes.append(f"✨ {'Would save' if dry else 'Saved'} \"{o['name']}\" to Draft splits in the app. Publish it there if you like it.")
+            notes.append(f"✨ {'Would save' if dry else 'Saved'} \"{o['name']}\" to Drafts under My splits in the app. Mark it as ready there if you like it, then switch to it.")
         except Exception as e:
             notes.append(f"⚠️ Couldn't save the draft to the app: {e}")
     if auto:
@@ -333,7 +335,7 @@ def check_nudges(dry=False):
         text = coach(f"Today is {today:%A %d %B %Y}. These rule checks just fired on Vis's training:\n{facts}\n\n"
                      "Write one Telegram nudge, plain text, 2-4 short lines, no greeting: what happened in plain words "
                      "and the one thing to do about it this week. If one says Vis did too little, be encouraging and "
-                     "push. Don't invent data beyond these facts and the snapshot. No <actions> block.", timeout=600)
+                     "push. Don't invent data beyond these facts and the snapshot. No <actions> block.", timeout=600, kind="nudge")
         text = parse(text)[0]
     except Exception as e:
         log("nudge wording failed, sending the raw facts:", e)
@@ -468,13 +470,13 @@ def review_sessions(dry=False, only=None, limit=2):
         prompt = (f"{context.build()}\n\n=== HOW TO REPLY ===\n{ACTIONS_HELP}\n{REVIEW_TASK}\n"
                   f"{detail}\n\nRULE FINDINGS FOR THIS SESSION:\n{facts}")
         if dry:
-            reply, ops = parse(coach(prompt))
+            reply, ops = parse(coach(prompt, kind="session review"))
             auto, gated, notes = apply_auto(ops, dry=True)
             print(detail, "\n---\n", reply, *notes, *("WOULD ASK: " + actions.describe(o) for o in gated), sep="\n")
             continue
         live = Live(f"🏋️ Looking at your {'gym session' if a['type'] == 'gym' else a['type']}…")
         try:
-            reply, ops = parse(coach(prompt, on_text=live.text))
+            reply, ops = parse(coach(prompt, on_text=live.text, kind="session review"))
         except Exception as e:
             log("review failed:", e)
             live.finish(f"⚠️ Couldn't review that session: {e}"[:400])

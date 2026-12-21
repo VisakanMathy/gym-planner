@@ -121,7 +121,7 @@ def apply_ops(ops, plan, exercises, profile):
     for op in ops:
         check_shape(op)
         if op["op"] == "plan_draft":
-            continue                            # goes to the app's Draft splits, never the live plan
+            continue                            # goes to the app's My splits as a draft, never the live plan
         if op["op"] == "set":
             s = find_slot(plan, op["slot"])
             s[op["field"]] = progression(op["value"], ids.get(s["exercise"]) or {}) if op["field"] == "startW" else op["value"]

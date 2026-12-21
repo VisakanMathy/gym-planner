@@ -203,7 +203,7 @@ function showStart(){
     </div>` : ''}
     <div class="home-bar"><button class="go" id="start-btn" onclick="startSession('plan', startKey)">Start ${esc(SESSION_LABEL[startKey]||startKey)}</button>
       <button onclick="startSession('custom')">Build as I go</button>
-      <a class="extra-link" onclick="showDrafts()">Draft a split or session</a></div>`;
+      <a class="extra-link" onclick="showDrafts()">My splits and sessions</a></div>`;
 }
 async function startSession(mode, key){
   endPreview();
@@ -625,7 +625,7 @@ function setTabs(active){
   const bar = document.getElementById('tabs');
   if(cur && active !== 'preview' && active && active !== 'start'){
     const at = cur.started_at ? new Date(cur.started_at).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }) : '';
-    bar.innerHTML = `<span class="sess-name" onclick="goHome()">${esc(sessTitle())}</span><span class="sess-at">${at ? 'started ' + at : ''}</span>
+    bar.innerHTML = `<span class="sess-name" onclick="leaveDraft(goHome)">${esc(sessTitle())}</span><span class="sess-at">${at ? 'started ' + at : ''}</span>
       <button class="sess-discard" onclick="discardSession()">Discard</button>`;
     bar.style.display = '';
   } else { bar.innerHTML = ''; bar.style.display = 'none'; }

@@ -1,4 +1,4 @@
-"""Put a plan file into the app's Draft splits list. Never touches the live plan.
+"""Put a plan file into the app's My splits, as a draft. Never touches the live plan.
 
     .venv/bin/python db/save_draft.py FILE "Name" ["goal"] [--dry-run]
 """

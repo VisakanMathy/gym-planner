@@ -234,5 +234,19 @@ class PullPlan(unittest.TestCase):
             self.assertIsNone(pull_plan.pull(t, call))
 
 
+class Usage(unittest.TestCase):
+    def test_entry_adds_up_every_model(self):
+        import usage
+        m = {"inputTokens": 1, "cacheCreationInputTokens": 10, "cacheReadInputTokens": 100, "outputTokens": 5}
+        e = usage.entry("chat", {"modelUsage": {"a": m, "b": m}, "usage": {"input_tokens": 1}, "total_cost_usd": 0.2})
+        self.assertEqual((e["in"], e["stored"], e["reread"], e["out"], e["usd"], e["ok"]), (2, 20, 200, 10, 0.2, True))
+        e = usage.entry("chat", {"usage": {"input_tokens": 3, "output_tokens": 4}, "is_error": True})
+        self.assertEqual((e["in"], e["out"], e["ok"]), (3, 4, False))
+
+    def test_recording_never_raises(self):
+        import usage
+        usage.record("chat", None)
+
+
 if __name__ == "__main__":
     unittest.main()
