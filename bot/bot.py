@@ -14,7 +14,7 @@ import datetime as dt, json, os, pathlib, re, subprocess, sys, threading, time, 
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO / "db"), str(REPO / "bot")]
-import sb, actions, nudge, context, jobs, loads, usage
+import sb, actions, nudge, context, issues, jobs, loads, usage, user_profile
 
 STATE = REPO / "coach" / "state"
 CLAUDE = pathlib.Path.home() / ".local" / "bin" / "claude"
@@ -53,7 +53,8 @@ in the app, tagged as yours; the live plan does not change until Vis marks it as
 and cool-downs included. Say it's a draft to look at, and keep the message to the main idea: the detail is in the app.
 Applied straight away (Vis agreed): `set` on prog, cues or startW, for weight/rep bumps that follow double
 progression and for card tips. Say in the reply what you changed. Everything else is shown to Vis with a button,
-so phrase it as a suggestion. Keep fields you aren't changing out of the ops. No block if nothing changes.
+so phrase it as a suggestion. To reorder goals, set one goal's `position` (1 is the top); the others make room.
+Keep fields you aren't changing out of the ops. No block if nothing changes.
 Be exact about state: never say "done" or "updated" for anything that isn't in an auto-applied op. A draft is a
 draft; a button change happens only after Vis taps it.
 """
@@ -321,16 +322,18 @@ def legs():
 def check_nudges(dry=False):
     today = dt.date.today()
     acts, sets = nudge.fetch(today)
+    profile = user_profile.load()
     seen = set(read("nudged.json", []))
-    fresh = [f for f in nudge.findings(acts, sets, today, *legs()) if f["key"] not in seen]
+    fresh = [f for f in nudge.findings(acts, sets, today, *legs(), profile) if f["key"] not in seen]
     if not fresh:
         return log("nudges: nothing new")
     facts = "\n".join(f"- [{f['kind']}] {f['text']}" for f in fresh)
     try:
         text = coach(f"Today is {today:%A %d %B %Y}. These rule checks just fired on Vis's training:\n{facts}\n\n"
+                     f"Vis's profile:\n{json.dumps(user_profile.for_coach(profile, today), ensure_ascii=False)}\n\n"
                      "Write one Telegram nudge, plain text, 2-4 short lines, no greeting: what happened in plain words "
                      "and the one thing to do about it this week. If one says Vis did too little, be encouraging and "
-                     "push. Don't invent data beyond these facts and the snapshot. No <actions> block.", timeout=600, kind="nudge")
+                     "push. If several fired, lead with the one that matters most for the top goal, unless one is about pain. Don't invent data beyond these facts and the snapshot. No <actions> block.", timeout=600, kind="nudge")
         text = parse(text)[0]
     except Exception as e:
         log("nudge wording failed, sending the raw facts:", e)
@@ -352,6 +355,7 @@ Write the review a good coach gives straight after training. Plain text, under 9
 - Act on the set notes: answer questions, fix form worries, and treat any pain as rulebook 1.6.
 - Runs and football: planned versus actual intensity (an easy run must be easy), and what it means for the next 48h.
 - Timing: what's coming in the next two days (football, key runs) and anything to adjust because of this session.
+- Judge it against the goals in the profile, in their order, and against any injury that still flares up.
 - Skipped exercises: mention them in one line. If Vis gave a reason in the chat, accept it; if one keeps being
   skipped, suggest a swap or dropping it rather than nagging.
 - Address every rule finding listed below.
@@ -448,19 +452,19 @@ def review_sessions(dry=False, only=None, limit=2):
     if st is None and not only:
         write("reviewed.json", [a["id"] for a in acts])
         return log(f"reviews: starting point recorded ({len(acts)} recent activities)")
-    done = set(st or [])
+    done, profile = set(st or []), user_profile.load()
     todo = [a for a in acts if (a["id"] == only if only else a["id"] not in done)]
     for a in todo[:limit]:
         done.add(a["id"])
         if not dry:
             write("reviewed.json", sorted(done)[-500:])
-        if a["type"] not in ("gym", "run", "football"):
+        if not nudge.reviewed(profile, a["type"]):
             continue
         detail = session_detail(a)
         if a["type"] == "gym" and "\n-" not in detail:
             continue                                   # nothing logged with numbers (e.g. a watch-only strength session)
         all_acts, sets = nudge.fetch(today)
-        hits = [f for f in nudge.findings(all_acts, sets, today, *legs()) if a["id"] in f["key"]]
+        hits = [f for f in nudge.findings(all_acts, sets, today, *legs(), profile) if a["id"] in f["key"]]
         facts = "\n".join(f"- [{f['kind']}] {f['text']}" for f in hits) or "(none)"
         prompt = (f"{context.build()}\n\n=== HOW TO REPLY ===\n{ACTIONS_HELP}\n{REVIEW_TASK}\n"
                   f"{detail}\n\nRULE FINDINGS FOR THIS SESSION:\n{facts}")
@@ -496,7 +500,7 @@ def app_jobs():
     jobs.reset()
     while True:
         try:
-            if jobs.work(coach, context.build, log):
+            if jobs.work(coach, context.build, log) or issues.work(coach, context.build, log):
                 continue
         except Exception as e:
             log("app jobs:", e)

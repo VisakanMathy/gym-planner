@@ -323,6 +323,15 @@ drop trigger if exists profile_activities_touch on profile_activities;
 create trigger profile_activities_touch before update on profile_activities for each row execute function touch_updated_at();
 drop trigger if exists profile_goals_touch on profile_goals;
 create trigger profile_goals_touch before update on profile_goals for each row execute function touch_updated_at();
+-- The coach's part describes the rest of the row, so changing the row empties it; an empty one is the coach's cue to fill it in
+-- (bot/issues.py). The coach writes `coach` alone, which leaves it be.
+create or replace function injury_changed() returns trigger language plpgsql as $$
+begin
+  if (to_jsonb(new) - 'coach' - 'updated_at') is distinct from (to_jsonb(old) - 'coach' - 'updated_at') then new.coach := '{}'::jsonb; end if;
+  return new;
+end $$;
+drop trigger if exists profile_injuries_changed on profile_injuries;
+create trigger profile_injuries_changed before update on profile_injuries for each row execute function injury_changed();
 drop trigger if exists profile_injuries_touch on profile_injuries;
 create trigger profile_injuries_touch before update on profile_injuries for each row execute function touch_updated_at();
 drop trigger if exists daily_metrics_touch on daily_metrics;

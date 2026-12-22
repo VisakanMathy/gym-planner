@@ -65,7 +65,7 @@ def bundle(today, uid=None):
 
     return {
         "today": str(today), "this_week": f"{week_start} (Mon) to {today}",
-        "profile_and_targets": user_profile.view(user_profile.load(uid)),
+        "profile_and_targets": user_profile.for_coach(user_profile.load(uid), today),
         "activities_last_4_weeks": activities,
         "lift_history_6_weeks": {k: dict(v) for k, v in lifts.items()},
         "daily_metrics_last_3_weeks": [{k: v for k, v in m.items() if v is not None} for m in metrics],

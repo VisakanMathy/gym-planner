@@ -1,7 +1,7 @@
 """Rule checks after each activity: did Vis do a bit too much or too little? No model here; the bot only asks the
 coach to word a nudge when a rule fires. Rules come from coach/knowledge (rulebook + running/football guidelines).
 
-findings(activities, sets, today) is pure so it can be tested on fixtures; fetch() reads Supabase.
+findings(activities, sets, today, ..., profile) is pure so it can be tested on fixtures; fetch() reads Supabase.
 Each finding has a stable `key`, so the bot sends it once.
 """
 import datetime as dt, re
@@ -58,7 +58,34 @@ def leg_work(plan, exercises):
     return days, slots
 
 
-def findings(activities, sets, today, leg_days=frozenset({"lower"}), leg_slots=frozenset()):
+COMMON = {"sore", "pain", "left", "right", "inner", "outer", "upper", "lower", "side", "strain", "sprain", "tweak", "niggle", "with", "from"}
+QUIET_AFTER = {"most_days": 4, "few_a_week": 6, "weekly": 10}         # days without it before a nudge, by how often it's done
+OFTEN = {"most_days": "most days", "few_a_week": "2 to 3 times a week", "weekly": "weekly"}
+
+
+def quiet(acts, today, profile, add):
+    """The top goal's activity has gone quiet. Only the top one: chasing every activity would be nagging. A gym goal has the
+    no-gym rule above, and an activity that's occasional, out of season or never logged isn't chased."""
+    if not profile or not profile["goals"]:
+        return
+    import user_profile
+    key = profile["goals"][0]["activity"]
+    a = next((a for a in profile["activities"] if a["key"] == key), None)
+    last = max((d(x["day"]) for x in acts if x["type"] == key), default=None)
+    if not a or not last or a["often"] not in QUIET_AFTER or not user_profile.plans_for(profile, key, today):
+        return
+    if (days := (today - last).days) >= QUIET_AFTER[a["often"]]:
+        add(f"no{key}:{last}", "too little", f"No {a['name'].lower()} logged since {last} ({days} days). It's the top goal "
+            f"(\"{profile['goals'][0]['goal']}\") and meant to happen {OFTEN[a['often']]}.")
+
+
+def reviewed(profile, kind):
+    """Is a finished activity worth a review? The gym, and activities the week is planned around that have a goal."""
+    return kind == "gym" or (any(g["activity"] == kind for g in profile["goals"])
+                             and any(a["key"] == kind and a["status"] == "active" for a in profile["activities"]))
+
+
+def findings(activities, sets, today, leg_days=frozenset({"lower"}), leg_slots=frozenset(), profile=None):
     acts = sorted((a for a in activities if a.get("status", "done") == "done"), key=lambda a: str(a["day"]))
     runs = [a for a in acts if a["type"] == "run"]
     new = [a for a in acts if (today - d(a["day"])).days < NEW_DAYS]
@@ -120,16 +147,17 @@ def findings(activities, sets, today, leg_days=frozenset({"lower"}), leg_slots=f
         texts = [notes_text(a)] + [s.get("note") or "" for s in by_act.get(a["id"], [])]
         hit = next((t for t in texts if PAIN.search(t)), None)
         if hit:
-            add(f"pain:{a['id']}", "check", f"Note on {day}: \"{hit[:120]}\". Rulebook 1.6: never train through sharp pain.")
+            known = [x for x in (profile or {}).get("injuries", []) if x["kind"] == "injury" and any(
+                w in hit.lower() for w in re.findall(r"[a-z]{4,}", (x["name"] or "").lower()) if w not in COMMON)]
+            add(f"pain:{a['id']}", "check", f"Note on {day}: \"{hit[:120]}\". Rulebook 1.6: never train through sharp pain."
+                + "".join(f" Known injury: {x['name']} ({'was resolved, so it may be back' if x['flares'] == 'not_any_more' else x['severity'] or 'severity not given'})."
+                          for x in known))
 
     last_gym = max((d(a["day"]) for a in acts if a["type"] == "gym"), default=None)
     if last_gym and (today - last_gym).days >= 8:
         add(f"nogym:{last_gym}", "too little", f"No gym session since {last_gym} ({(today - last_gym).days} days). "
             "Rulebook 3: strength at least 2 days a week; 1 short session still counts.")
-    last_run = max((d(a["day"]) for a in runs), default=None)
-    if last_run and (today - last_run).days >= 6:
-        add(f"norun:{last_run}", "too little", f"No run since {last_run} ({(today - last_run).days} days), "
-            "while running is meant to build back towards 3 a week.")
+    quiet(acts, today, profile, add)
     return out
 
 

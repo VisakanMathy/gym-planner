@@ -22,5 +22,7 @@ Mobile web app that guides gym sessions one exercise at a time. Data (plan, sess
 - `bot/bot.py`: Telegram coach (@Vis_coach_bot). `run` (daemon, launchd `com.gymplanner.coach` via `tools/install_coach.sh`), `ask "…"` (dry), `nudge --dry-run`.
 - `bot/actions.py`: plan/profile ops; tip and weight fields auto-apply, the rest wait for a tap. `bot/nudge.py`: too-much/too-little rule checks. Tests: `.venv/bin/python -m unittest bot/test_bot.py`.
 - `bot/jobs.py`: what the app asks the coach for, through `coach_jobs` rows: current progressions (weight now → aim, from logged sets) and suggested warm-ups and cool-downs for a draft session, and alternates for the live plan (made on publish, refreshed when a main exercise's set/rep or current progression changes).
+- `bot/issues.py`: fills in the coach's part of each injury and improvement (joints, muscles, what it means for the plan). Any change to a row empties that part in the database, which is the bot's cue to redo it.
+- What the coach reads of the profile, and how it must use it (goal order, seasons, injuries): `for_coach` in `db/user_profile.py`.
 - `bot/usage.py`: tokens used by each coach call and weekly review, by feature and by day (`.venv/bin/python bot/usage.py --days 7`).
 - `db/snapshot.py`: the data bundle the coach reads.

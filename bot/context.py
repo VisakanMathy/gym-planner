@@ -37,12 +37,12 @@ def plan_lines(plan=None):
     return "\n".join(out)
 
 
-def knowledge():
+def knowledge(today=None):
     parts = [("RULEBOOK", trim((KNOW / "Gym_Agent_Rulebook.md").read_text()))]
     for f in sorted(KNOW.glob("*_Guidelines.md")):
         parts.append((f.stem.replace("_", " ").upper(), trim(f.read_text())))
     import user_profile
-    parts.append(("PROFILE", json.dumps(user_profile.view(user_profile.load()), ensure_ascii=False, separators=(",", ":"))))
+    parts.append(("PROFILE", json.dumps(user_profile.for_coach(user_profile.load(), today), ensure_ascii=False, separators=(",", ":"))))
     dec = REPO / "coach" / "decisions.md"
     if dec.exists():
         parts.append(("AGREED DECISIONS", dec.read_text().strip()))
@@ -66,7 +66,7 @@ def data(today=None):
 def build(today=None):
     import pull_plan
     pull_plan.pull()                            # Vis can publish a plan from the app
-    return (knowledge() + "\n\n=== TRAINING DATA (from Garmin and the app, refreshed hourly) ===\n" + data(today)
+    return (knowledge(today) + "\n\n=== TRAINING DATA (from Garmin and the app, refreshed hourly) ===\n" + data(today)
             + "\n\nEverything above is current. Answer from it; only read files or run "
               "`.venv/bin/python db/snapshot.py` if you need something that isn't here.")
 

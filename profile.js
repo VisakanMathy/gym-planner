@@ -46,7 +46,24 @@ async function showProfile(){
   const err = await loadProfile(); if(view !== 'profile') return;
   if(err){ document.getElementById('root').innerHTML = `<div class="empty">Couldn't load your profile.<br>${esc(err.message)}</div>`; return; }
   if(pfNew() && !pf.forms.about){ pf.open = { about:true }; pfEditAbout(); return; }
-  renderProfile();
+  renderProfile(); pfWait();
+}
+// The coach fills in its part of an injury or improvement after it's added or changed (bot/issues.py): look for it now and then
+// while I'm here, and never redraw under a form or a drag.
+let pfWaitId = null;
+function pfWait(n = 0){
+  clearTimeout(pfWaitId);
+  if(n < 60 && pf.issues.some(x => !Object.keys(x.coach||{}).length)) pfWaitId = setTimeout(() => pfLook(n+1), 5000);
+}
+async function pfLook(n){
+  if(view !== 'profile') return;                          // opening the profile again starts the wait again
+  const { data } = await db.from('profile_injuries').select('id,updated_at,coach');
+  const got = (data||[]).filter(r => Object.keys(r.coach||{}).length && pf.issues.some(x => x.id === r.id && !Object.keys(x.coach||{}).length));
+  if(got.length && !pf.busy && !pfDrag && !Object.keys(pf.forms).length && view === 'profile'){
+    for(const r of got) Object.assign(pf.issues.find(x => x.id === r.id), { coach:r.coach, updated_at:r.updated_at });
+    renderProfile();
+  }
+  pfWait(n);
 }
 const pfNew = () => !pf.about.weight_kg && !pf.acts.length && !pf.goals.length && !pf.issues.length;
 
@@ -89,7 +106,7 @@ async function pfTrySave(card, save){
     delete pf.forms[card]; pf.adding = false;
     const e2 = await loadProfile(); if(e2) toast(e2.message, true); else toast('Saved');
   } catch(e){ toast('Not saved: ' + e.message, true); }
-  finally { pf.busy = false; if(view === 'profile') renderProfile(); }
+  finally { pf.busy = false; if(view === 'profile'){ renderProfile(); pfWait(); } }
 }
 function pfMissing(card){
   const f = pf.forms[card]; if(!f) return '';
@@ -409,7 +426,7 @@ function pfIssues(){
   const group = (title, rows) => rows.length ? `<h3>${title}</h3><ul class="pf-rows">${rows.map(x => {
     if(f?.id === x.id) return `<li>${pfIssueForm()}</li>`;
     const c = x.coach || {}, coach = pfFacts([['Joints', c.joints], ['Muscles', c.muscles], ['In your plan', c.plan]]);
-    return `<li class="pf-item"><div><b>${esc(pfIssueName(x))}</b><small>${esc(pfIssueLine(x))}</small>${coach ? `<div class="pf-coach"><p>${pfStar} Added by the coach</p>${coach}</div>` : ''}</div>${pfPencil('Edit ' + pfIssueName(x), `pfEditIssue('${x.id}')`)}</li>`; }).join('')}</ul>` : '';
+    return `<li class="pf-item"><div><b>${esc(pfIssueName(x))}</b><small>${esc(pfIssueLine(x))}</small>${`<div class="pf-coach"><p>${pfStar} ${coach ? 'Added by the coach' : 'The coach is working this out'}</p>${coach}</div>`}</div>${pfPencil('Edit ' + pfIssueName(x), `pfEditIssue('${x.id}')`)}</li>`; }).join('')}</ul>` : '';
   return group('Improvements', pf.issues.filter(x => x.kind !== 'injury')) + group('Injuries', [...pf.issues.filter(x => x.kind === 'injury')].sort((a, b) => pfHealed(a) - pfHealed(b))) + add;
 }
 const pfRemoveIssue = id => { const x = pf.issues.find(y => y.id === id); return pfRemove('profile_injuries', id, `Remove ${pfIssueName(x)}?`, 'The coach will stop planning around it.' + (x.kind === 'injury' ? ' If it has settled, you can edit it to "Not any more" instead.' : '')); };

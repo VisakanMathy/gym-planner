@@ -123,7 +123,7 @@ class Nudges(unittest.TestCase):
 
     def test_too_little(self):
         acts = [{"id": "g", "day": str(ago(9)), "type": "gym", "session_key": "upperH"}, run("a", ago(7), 8)]
-        self.assertEqual(self.kinds(acts), ["nogym", "norun"])
+        self.assertEqual(self.kinds(acts), ["nogym"])           # no run is chased through the profile: CoachReadsTheProfile
 
     def test_leg_day_by_exercise_not_name(self):
         ex = [{"id": "squat", "groups": ["legs"]}, {"id": "rdl", "groups": ["hamstrings"]}, {"id": "press", "groups": ["chest"]}]
@@ -250,6 +250,74 @@ class UserProfile(unittest.TestCase):
         import user_profile
         self.assertEqual(user_profile.view(self.OLD)["injuries"], [{"kind": "injury", "name": "Knee"}])
         self.assertNotIn("_updated_at", user_profile.view(self.OLD))
+
+
+def person(goals=("run", "gym"), **run):
+    acts = [{"key": "run", "name": "Running", "status": "active", "often": "few_a_week", "months": [], "days": [], **run},
+            {"key": "football", "name": "Football", "status": "active", "often": "weekly", "months": [], "days": ["Mon"]},
+            {"key": "swim", "name": "Swimming", "status": "active", "often": "weekly", "months": [], "days": []}]
+    return {"activities": acts, "injuries": [], "goals": [{"id": k, "position": n, "activity": k, "goal": f"my {k} goal", "lifts": []}
+                                                          for n, k in enumerate(goals, 1)]}
+
+
+class CoachReadsTheProfile(unittest.TestCase):
+    def test_seasons(self):
+        from user_profile import season
+        ski = ["Dec", "Jan", "Feb"]
+        self.assertEqual([season(m, d) for m, d in (([], T), (ski, T), (ski, dt.date(2026, 11, 1)), (ski, dt.date(2026, 6, 15)), (["Jan"], dt.date(2026, 12, 21)))],
+                         [None, "in season", "starting soon, on 1 Dec", "out of season until Dec", "starting soon, on 1 Jan"])
+
+    def test_goal_order_reaches_the_coach(self):
+        from user_profile import for_coach
+        got = for_coach(person(("gym", "run")), T)
+        self.assertEqual([(g["priority"], g["activity"]) for g in got["goals"]], [(1, "gym"), (2, "run")])
+        self.assertIn("replaces any other", got["how_to_use_this_profile"][0])
+
+    def test_moving_a_goal_makes_room(self):
+        import user_profile
+        def move(pid, pos):
+            new = [dict(g, position=pos) if g["id"] == pid else dict(g) for g in person(("run", "football", "gym"))["goals"]]
+            user_profile.place_goals(person(("run", "football", "gym"))["goals"], new)
+            return [g["id"] for g in sorted(new, key=lambda g: g["position"])], sorted(g["position"] for g in new)
+        self.assertEqual(move("gym", 1), (["gym", "run", "football"], [1, 2, 3]))
+        self.assertEqual(move("run", 3), (["football", "gym", "run"], [1, 2, 3]))
+        self.assertEqual(move("run", 99), (["football", "gym", "run"], [1, 2, 3]))
+        with self.assertRaises(user_profile.Bad):
+            move("run", "first")
+
+    def keys(self, profile, acts):
+        return [f["key"].split(":")[0] for f in nudge.findings(acts, [], T, profile=profile)]
+
+    def test_only_the_top_goal_is_chased_and_only_in_season(self):
+        gym = {"id": "g", "day": str(ago(1)), "type": "gym", "session_key": "upperH", "data": {}}
+        acts = [run("r", ago(7), 5), {"id": "f", "day": str(ago(12)), "type": "football", "data": {}}, gym]
+        self.assertEqual(self.keys(person(), acts), ["norun"])
+        self.assertEqual(self.keys(person(("football", "run")), acts), ["nofootball"])
+        self.assertEqual(self.keys(person(("gym", "run")), acts), [])
+        self.assertEqual(self.keys(person(months=["Jun"]), acts), [])
+        self.assertEqual(self.keys(person(status="occasional"), acts), [])
+        self.assertEqual(self.keys(person(), [gym]), [])                       # never logged: nothing to go quiet
+
+    def test_known_injury_in_a_note(self):
+        p = person()
+        p["injuries"] = [{"kind": "injury", "name": "Left ankle", "flares": "not_any_more", "severity": None}]
+        text = lambda note: nudge.findings([dict(run("r", ago(1), 5), data={"notes": {"a": note}})], [], T, profile=p)[0]["text"]
+        self.assertIn("Known injury: Left ankle (was resolved, so it may be back)", text("ankle pain at the end"))
+        self.assertNotIn("Known injury", text("sore calf, sharp pain"))
+
+    def test_which_sessions_get_a_review(self):
+        self.assertEqual([k for k in ("gym", "run", "football", "swim", "kayaking") if nudge.reviewed(person(("run", "football")), k)], ["gym", "run", "football"])
+
+    def test_injury_notes(self):
+        import issues
+        row = lambda i, **k: {"id": i, "kind": "injury", "name": "Elbow", "side": "left", "since": None, "severity": "mild", "flares": "weekly",
+                              "triggers": ["gripping"], "exercises": [], "gap": None, **k}
+        rows = [row("a"), row("b", severity="severe"), row("c", flares="not_any_more"), row("d")]
+        self.assertEqual(issues.describe(rows[0], {}), 'injury "Elbow", side: left, severity: mild, flares up: weekly, set off by: gripping')
+        self.assertEqual(issues.describe(row("w", kind="weaker_side", exercises=["row"]), {"row": "Cable row"}), "weaker left side, noticed on: Cable row")
+        answer = "Here: " + json.dumps([{"n": n, "joints": "Elbow", "muscles": "Forearm", "plan": "Curl through it." if n < 4 else ""} for n in (1, 2, 3, 4, 9)])
+        got = issues.parse(answer, rows)
+        self.assertEqual({k: v["plan"] for k, v in got.items()}, {"a": "Curl through it.", "b": issues.SEVERE, "c": issues.SETTLED})
 
 
 class OneUser(unittest.TestCase):
