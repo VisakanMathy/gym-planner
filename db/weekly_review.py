@@ -6,14 +6,19 @@ Run by launchd on Sunday evening (tools/install_weekly_review.sh).
     .venv/bin/python db/weekly_review.py --data       # print only the data bundle Claude would get
 
 Review only: it reads, never writes to the database, and proposes nothing that changes the plan.
-The week is Monday to today. The previous 3 weeks and 6 weeks of lift history are included for trends.
+The week is Monday to today; on a Monday (a Sunday run that slipped past midnight) it is the week just ended.
+    --day 2026-12-20                              # review the week ending on that day instead
+The scheduled run waits until the Mac is properly awake, because a sleeping Mac kills the Claude call.
+The previous 3 weeks and 6 weeks of lift history are included for trends.
 Claude runs through the local `claude` CLI (your Claude Code login), with no tools.
 """
-import collections, datetime as dt, json, pathlib, subprocess, sys
+import datetime as dt, json, pathlib, subprocess, sys, time
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import sb
 from snapshot import bundle
 from garmin_sync import telegram
+sys.path.append(str(pathlib.Path(__file__).resolve().parents[1] / "bot"))
+import usage
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 CLAUDE = pathlib.Path.home() / ".local" / "bin" / "claude"
@@ -49,14 +54,50 @@ DATA:
 """
 
 
+def wait_until_awake(limit_h=24):
+    """Return once a 60s nap takes about 60s of wall time, i.e. the Mac did not sleep through it."""
+    end = time.time() + limit_h * 3600
+    while time.time() < end:
+        t = time.time()
+        time.sleep(60)
+        if time.time() - t < 75:
+            return
+    raise RuntimeError(f"the Mac was not awake long enough in {limit_h}h")
+
+
+def review_with_retry(data, scheduled, tries=3):
+    for n in range(1, tries + 1):
+        try:
+            return review(data)
+        except (subprocess.TimeoutExpired, RuntimeError) as e:
+            print(f"attempt {n} of {tries} failed: {str(e)[-300:]}", flush=True)
+            if n == tries:
+                raise
+            if scheduled:
+                wait_until_awake()
+
+
+def review_day(now):
+    if "--day" in sys.argv:
+        return dt.date.fromisoformat(sys.argv[sys.argv.index("--day") + 1])
+    return now - dt.timedelta(days=1) if now.weekday() == 0 else now
+
+
 def review(data):
-    r = subprocess.run([str(CLAUDE), "-p", "--model", "opus", "--tools", "", "--no-session-persistence",
-                        "--output-format", "text"],
+    # caffeinate -i stops the Mac idling to sleep mid-call (closing the lid still sleeps it)
+    r = subprocess.run(["/usr/bin/caffeinate", "-i", str(CLAUDE), "-p", "--model", "opus", "--tools", "", "--no-session-persistence",
+                        "--output-format", "json"],
                        input=PROMPT + json.dumps(data, default=str, ensure_ascii=False),
-                       capture_output=True, text=True, timeout=600, cwd=REPO)
-    if r.returncode != 0 or not r.stdout.strip():
+                       capture_output=True, text=True, timeout=300, cwd=REPO)
+    try:
+        out = json.loads(r.stdout)
+    except ValueError:
+        out = {}
+    if out:
+        usage.record("weekly review", out)
+    if r.returncode != 0 or out.get("is_error") or not (out.get("result") or "").strip():
         raise RuntimeError(f"claude exited {r.returncode}: {(r.stderr or r.stdout)[-500:]}")
-    return r.stdout.strip()
+    return out["result"].strip()
 
 
 def chunks(text):
@@ -73,9 +114,12 @@ def chunks(text):
 
 
 def main():
-    today = dt.date.today()
+    today = review_day(dt.date.today())
+    scheduled = not sys.stdout.isatty() and not {"--dry-run", "--data", "--day"} & set(sys.argv)
     stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
     try:
+        if scheduled:
+            wait_until_awake()
         # Freshen Garmin first so Sunday's activities are in.
         subprocess.run([sys.executable, str(REPO / "db" / "garmin_sync.py")], cwd=REPO, timeout=300,
                        capture_output="--dry-run" in sys.argv or "--data" in sys.argv)
@@ -83,7 +127,7 @@ def main():
         if "--data" in sys.argv:
             print(json.dumps(data, indent=1, default=str, ensure_ascii=False))
             return
-        text = f"🏋️ Weekly review, week of {today - dt.timedelta(days=today.weekday()):%d %b}\n\n" + review(data)
+        text = f"🏋️ Weekly review, week of {today - dt.timedelta(days=today.weekday()):%d %b}\n\n" + review_with_retry(data, scheduled)
         print(f"{stamp} review:\n{text}\n")
         if "--dry-run" in sys.argv:
             return
