@@ -127,7 +127,7 @@ function emptyDraft(){ return { checked:{}, sets:{}, notes:{}, swaps:{}, items:[
 // While it's set, the cards read from it instead of the open session, and nothing is saved. Leaving the screen ends it.
 let preview = null;
 function startPreview(p){ endPreview(); preview = Object.assign({ state:emptyDraft(), back:idx }, p); idx = 0; dir = 1; videoView = false; renderSlide(); }
-function endPreview(){ if(preview){ idx = preview.back; preview = null; stopTick(); timer.running = false; } }
+function endPreview(){ if(preview){ idx = preview.back; preview = null; stopTick(); Object.assign(timer, { running:false, key:'', remaining:0, total:0 }); } }   // the session's own timer comes back from localStorage
 function draft(){ return preview ? preview.state : cur; }
 // the exercises in the open session: the plan day's cards (if any) followed by anything added on the go
 function list(){ if(preview) return preview.items; if(!cur) return []; return (cur.mode==='plan' ? (PLAN[cur.session_key]||[]) : []).concat(cur.items||[]); }
@@ -578,7 +578,7 @@ const TIMER_KEY = 'gym-timer';
 function timeLeft(){ return timer.running ? Math.max(0, Math.ceil((timer.endsAt - Date.now()) / 1000)) : timer.remaining; }
 function storeTimer(){
   if(preview) return;
-  try { const { id, ...t } = timer; localStorage.setItem(TIMER_KEY, JSON.stringify(t)); } catch(e){}
+  try { const { id, ...t } = timer; localStorage.setItem(TIMER_KEY, JSON.stringify({ ...t, savedAt:Date.now() })); } catch(e){}
 }
 function tick(){
   if(!timer.running) return;
@@ -587,7 +587,7 @@ function tick(){
   else updateTimerUI();
 }
 function startTick(){ stopTick(); timer.id = setInterval(tick, 250); }
-function resetTimer(secs, mode, label){ stopTick(); timer.running=false; timer.total=secs; timer.remaining=secs; timer.mode=mode; timer.label=label; storeTimer(); updateTimerUI(); }
+function resetTimer(secs, mode, label){ stopTick(); timer.running=false; timer.key=timerKey(activeEx()); timer.total=secs; timer.remaining=secs; timer.mode=mode; timer.label=label; storeTimer(); updateTimerUI(); }
 function toggleTimer(){
   if(timer.running){ timer.remaining=timeLeft(); stopTick(); timer.running=false; storeTimer(); updateTimerUI(); return; }
   if(timer.remaining<=0) timer.remaining=timer.total;
@@ -600,7 +600,7 @@ function adjustTimer(d){
   timer.remaining = timeLeft();
   const total = Math.max(5, timer.total + d), fresh = !timer.running && (timer.remaining===timer.total || timer.remaining<=0);
   timer.remaining = fresh ? total : Math.max(1, Math.min(total, timer.remaining + d));
-  timer.total = total; timerLen[timerKey(activeEx())] = total;
+  timer.total = total; timerLen[timer.key] = total;          // the length belongs to the card that started it
   if(timer.running) timer.endsAt = Date.now() + timer.remaining*1000;
   storeTimer(); updateTimerUI();
 }
@@ -611,6 +611,8 @@ function resetCardTimer(){ const ti=timerInfo(activeEx()); resetTimer(ti.seconds
 function updateTimerUI(done){
   const disp=document.getElementById('timer-display'), btn=document.getElementById('timer-btn'), ring=document.getElementById('timer-ring');
   if(!disp) return;
+  const head=document.getElementById('timer-head');
+  if(head) head.innerHTML = `${timer.mode==='hold' ? 'Hold timer' : 'Rest timer'} &middot; <span class="timer-label">${esc(timer.label)}</span>`;
   if(!done && timer.running) timer.remaining = timeLeft();
   disp.textContent = done ? 'Done!' : fmtTime(timer.remaining);
   disp.className = 'timer-display' + (done?' done':'') + (timer.running?' running':'');
@@ -739,7 +741,7 @@ function renderSlide(){
   if(ti.mode!=='none'){
     if(ti.mode==='rest'){ restPresets = `<div class="rest-presets"><button onclick="setRest(30)">30s</button><button onclick="setRest(60)">60s</button><button onclick="setRest(90)">90s</button><button onclick="setRest(120)">2m</button><button onclick="setRest(150)">2:30</button></div>`; }
     timerBlock = `<div class="timer-wrap">
-      <div class="timer-head">${ti.mode==='hold'? 'Hold timer':'Rest timer'} &middot; <span class="timer-label">${ti.label}</span></div>
+      <div class="timer-head" id="timer-head">${ti.mode==='hold'? 'Hold timer':'Rest timer'} &middot; <span class="timer-label">${ti.label}</span></div>
       <div class="timer-body">
         <div class="timer-ring-wrap">
           <svg viewBox="0 0 120 120" class="timer-svg"><circle cx="60" cy="60" r="52" class="ring-bg"/><circle cx="60" cy="60" r="52" class="ring-fg" id="timer-ring" style="stroke-dasharray:${circ};stroke-dashoffset:0"/></svg>
@@ -778,12 +780,13 @@ function renderSlide(){
     <p class="credit">Exercise photos from the public-domain free-exercise-db. Equipment may differ slightly from your plan — the movement is what matters.</p>`;
   showCardTimer(ex);
 }
-// Redrawing the same card (adding a set, filling in a weight) keeps its timer going; a different card starts fresh.
-// After the phone reloads the page, the timer comes back from localStorage if it was for this card.
+// A timer that's running or paused part-way carries on across cards (and redraws); a finished one shows "Done!" on its
+// own card, and any other card starts fresh. After the phone reloads the page, the timer comes back from localStorage.
 function showCardTimer(ex){
   const key = timerKey(ex);
-  if(!preview && !timer.key){ try { const t = JSON.parse(localStorage.getItem(TIMER_KEY) || 'null'); if(t && t.key) Object.assign(timer, t); } catch(e){} }
-  if(!preview && timer.key === key && (timer.running || timer.remaining !== timer.total)){
+  if(!preview && !timer.key){ try { const t = JSON.parse(localStorage.getItem(TIMER_KEY) || 'null'); if(t && t.key && Date.now() - Math.max(t.savedAt||0, t.endsAt||0) < 3*3600e3) Object.assign(timer, t); } catch(e){} }
+  const going = timer.running || (timer.remaining > 0 && timer.remaining < timer.total);
+  if(!preview && (going || (timer.key === key && timer.remaining <= 0))){
     if(timer.running){ startTick(); tick(); } else updateTimerUI(timer.remaining <= 0);
     return;
   }
