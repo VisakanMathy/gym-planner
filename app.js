@@ -537,8 +537,8 @@ async function finishSession(){
 function videoUrl(term){ return 'https://www.youtube.com/results?search_query='+encodeURIComponent(/form/i.test(term) ? term : term+' form'); }
 function openVideo(e){ return true; }
 
-// ---- Timer feature (unchanged from the original app) ----
-let timer = { running:false, remaining:0, total:0, id:null, mode:'hold', label:'' };
+// ---- Timer: rest and hold countdowns on the workout cards ----
+let timer = { running:false, remaining:0, total:0, endsAt:0, key:'', id:null, mode:'hold', label:'' };
 const timerLen = {};   // card -> timer length I set with -/+ or a preset, kept while the app is open
 function timerKey(ex){ return (ex.id||'')+'|'+(ex.exercise||ex.name||''); }
 function parseHold(detail){
@@ -571,30 +571,47 @@ function baseTimerInfo(ex){
 }
 function fmtTime(s){ const m=Math.floor(s/60), ss=s%60; return m>0 ? (m+':'+String(ss).padStart(2,'0')) : (ss+'s'); }
 function stopTick(){ if(timer.id){ clearInterval(timer.id); timer.id=null; } }
-function resetTimer(secs, mode, label){ stopTick(); timer.running=false; timer.total=secs; timer.remaining=secs; timer.mode=mode; timer.label=label; updateTimerUI(); }
+// While running, the time left comes from the clock (endsAt), not from counting ticks: a phone pauses timers when the
+// app is in the background, so counting would fall behind. The timer is kept in localStorage too, so it survives the
+// phone reloading the page.
+const TIMER_KEY = 'gym-timer';
+function timeLeft(){ return timer.running ? Math.max(0, Math.ceil((timer.endsAt - Date.now()) / 1000)) : timer.remaining; }
+function storeTimer(){
+  if(preview) return;
+  try { const { id, ...t } = timer; localStorage.setItem(TIMER_KEY, JSON.stringify(t)); } catch(e){}
+}
+function tick(){
+  if(!timer.running) return;
+  timer.remaining = timeLeft();
+  if(timer.remaining<=0){ timer.remaining=0; stopTick(); timer.running=false; storeTimer(); updateTimerUI(true); if(navigator.vibrate) navigator.vibrate([200,100,200]); }
+  else updateTimerUI();
+}
+function startTick(){ stopTick(); timer.id = setInterval(tick, 250); }
+function resetTimer(secs, mode, label){ stopTick(); timer.running=false; timer.total=secs; timer.remaining=secs; timer.mode=mode; timer.label=label; storeTimer(); updateTimerUI(); }
 function toggleTimer(){
-  if(timer.running){ stopTick(); timer.running=false; updateTimerUI(); return; }
+  if(timer.running){ timer.remaining=timeLeft(); stopTick(); timer.running=false; storeTimer(); updateTimerUI(); return; }
   if(timer.remaining<=0) timer.remaining=timer.total;
-  timer.running=true;
-  timer.id=setInterval(()=>{
-    timer.remaining--;
-    if(timer.remaining<=0){ timer.remaining=0; stopTick(); timer.running=false; updateTimerUI(true); if(navigator.vibrate) navigator.vibrate([200,100,200]); }
-    else { updateTimerUI(); }
-  },1000);
-  updateTimerUI();
+  timer.running=true; timer.endsAt = Date.now() + timer.remaining*1000;
+  startTick(); storeTimer(); updateTimerUI();
 }
 function setRest(secs){ timerLen[timerKey(activeEx())]=secs; resetTimer(secs,'rest','Rest between sets'); }
 // -/+ buttons: change the timer's length (and the time left, if it's running or paused part-way)
 function adjustTimer(d){
+  timer.remaining = timeLeft();
   const total = Math.max(5, timer.total + d), fresh = !timer.running && (timer.remaining===timer.total || timer.remaining<=0);
   timer.remaining = fresh ? total : Math.max(1, Math.min(total, timer.remaining + d));
   timer.total = total; timerLen[timerKey(activeEx())] = total;
-  updateTimerUI();
+  if(timer.running) timer.endsAt = Date.now() + timer.remaining*1000;
+  storeTimer(); updateTimerUI();
 }
+// Back in the app (another tab, another app, phone unlocked): catch up with the clock straight away.
+document.addEventListener('visibilitychange', () => { if(!document.hidden) tick(); });
+window.addEventListener('pageshow', tick);
 function resetCardTimer(){ const ti=timerInfo(activeEx()); resetTimer(ti.seconds, ti.mode, ti.label); }
 function updateTimerUI(done){
   const disp=document.getElementById('timer-display'), btn=document.getElementById('timer-btn'), ring=document.getElementById('timer-ring');
   if(!disp) return;
+  if(!done && timer.running) timer.remaining = timeLeft();
   disp.textContent = done ? 'Done!' : fmtTime(timer.remaining);
   disp.className = 'timer-display' + (done?' done':'') + (timer.running?' running':'');
   if(btn) btn.textContent = timer.running ? 'Pause' : (timer.remaining<timer.total && timer.remaining>0 ? 'Resume' : 'Start');
@@ -759,7 +776,19 @@ function renderSlide(){
     </div>
     ${preview ? preview.foot : ''}
     <p class="credit">Exercise photos from the public-domain free-exercise-db. Equipment may differ slightly from your plan — the movement is what matters.</p>`;
-  const _ti = timerInfo(ex); stopTick(); timer.running=false; timer.total=_ti.seconds; timer.remaining=_ti.seconds; timer.mode=_ti.mode; timer.label=_ti.label; updateTimerUI();
+  showCardTimer(ex);
+}
+// Redrawing the same card (adding a set, filling in a weight) keeps its timer going; a different card starts fresh.
+// After the phone reloads the page, the timer comes back from localStorage if it was for this card.
+function showCardTimer(ex){
+  const key = timerKey(ex);
+  if(!preview && !timer.key){ try { const t = JSON.parse(localStorage.getItem(TIMER_KEY) || 'null'); if(t && t.key) Object.assign(timer, t); } catch(e){} }
+  if(!preview && timer.key === key && (timer.running || timer.remaining !== timer.total)){
+    if(timer.running){ startTick(); tick(); } else updateTimerUI(timer.remaining <= 0);
+    return;
+  }
+  const ti = timerInfo(ex); stopTick(); timer.running=false; timer.key=key; timer.total=ti.seconds; timer.remaining=ti.seconds; timer.mode=ti.mode; timer.label=ti.label;
+  storeTimer(); updateTimerUI();
 }
 
 // ---------------------------------------------------------------- history
