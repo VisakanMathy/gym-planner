@@ -55,6 +55,15 @@ class Actions(unittest.TestCase):
         with self.assertRaises(actions.Bad):
             actions.apply_ops([{"op": "swap", "slot": "lower:goblet-squat", "exercise": "made-up"}], PLAN, EXS, PROFILE)
 
+    def test_cues_become_a_list(self):
+        set_cues = lambda v: actions.apply_ops([{"op": "set", "slot": "lower:goblet-squat", "field": "cues", "value": v}], PLAN, EXS, PROFILE)[0]
+        slot = lambda plan: next(x for x in plan["days"]["lower"] if x["id"] == "lower:goblet-squat")
+        self.assertEqual(slot(set_cues("Sit back. Chest up!  Knees out."))["cues"], ["Sit back.", "Chest up!", "Knees out."])
+        self.assertEqual(slot(set_cues(["Sit back"]))["cues"], ["Sit back"])
+        for bad in ("", [], [3], {"a": 1}):
+            with self.assertRaises(actions.Bad):
+                set_cues(bad)
+
     def test_plan_draft(self):
         op = {"op": "plan_draft", "name": "Full body", "goal": "g", "sessions": [
             {"warmup": [{"exercise": "goblet-squat"}], "main": [{"exercise": "front-squat", "detail": "3 x 5", "weight": {"now": {"dumbbell_kg": 20}}, "tip": "t"},

@@ -609,6 +609,8 @@ function howToSet(key, change){
   Object.assign(HOWTO[key], change); if(key === 'card') videoView = HOWTO[key].video;       // the next card opens the same way
   document.querySelector(`[data-howto="${key}"]`).innerHTML = howToInner(key);
 }
+// Tips are a list; a plan written by hand or by the coach can hold one block of text instead, so split that into sentences.
+function cueList(c){ return Array.isArray(c) ? c : typeof c === 'string' ? c.split(/(?<=[.!?])\s+/).map(x => x.trim()).filter(Boolean) : []; }
 function howToInner(key){
   const { ex, video, pos } = HOWTO[key], caps = ex.caps || [], pics = ex.svgs || ex.imgs || [], hasPic = pics.length > 0;
   const showVideo = video || (!hasPic && ex.yt);       // no photo or drawing: show the video straight away
@@ -621,7 +623,7 @@ function howToInner(key){
   if(media) media = `<div class="media-wrap">${hasPic ? `<button class="view-switch" onclick="howToSet('${key}',{video:${!video}})">${video ? 'Picture' : '&#9654; Video'}</button>` : ''}<div class="photo-stage">${media}</div></div>`;
   const toggle = !showVideo && pics.length > 1 && caps.length > 1
     ? `<div class="pos-toggle">${[0,1].map(i => `<button class="${i===pos?'active':''}" aria-pressed="${i===pos}" onclick="howToSet('${key}',{pos:${i}})">${esc(caps[i])}</button>`).join('')}</div>` : '';
-  const cues = (ex.cues||[]).map(c => `<li${/video|no photo/i.test(c) ? ' class="watch"' : ''}>${esc(c)}</li>`).join('');
+  const cues = cueList(ex.cues).map(c => `<li${/video|no photo/i.test(c) ? ' class="watch"' : ''}>${esc(c)}</li>`).join('');
   return media + toggle + (cues ? `<ul class="cues">${cues}</ul>` : '');
 }
 

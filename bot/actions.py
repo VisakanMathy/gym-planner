@@ -45,6 +45,15 @@ def split(ops):
     return auto, gated, errors
 
 
+def cue_list(v):
+    """Tips go on the card as a list. Text is split into sentences; anything else is refused."""
+    if isinstance(v, str):
+        v = [x.strip() for x in re.split(r"(?<=[.!?])\s+", v) if x.strip()]
+    if not isinstance(v, list) or not v or not all(isinstance(x, str) and x.strip() for x in v):
+        raise Bad("cues must be a list of short tips")
+    return v
+
+
 def check_shape(op):
     if not isinstance(op, dict):
         raise Bad(f"not an object: {op!r}")
@@ -127,7 +136,8 @@ def apply_ops(ops, plan, exercises, profile):
             continue                            # goes to the app's My splits as a draft, never the live plan
         if op["op"] == "set":
             s = find_slot(plan, op["slot"])
-            s[op["field"]] = progression(op["value"], ids.get(s["exercise"]) or {}) if op["field"] == "startW" else op["value"]
+            s[op["field"]] = (progression(op["value"], ids.get(s["exercise"]) or {}) if op["field"] == "startW"
+                              else cue_list(op["value"]) if op["field"] == "cues" else op["value"])
         elif op["op"] == "swap":
             if op["exercise"] not in ids:
                 raise Bad(f"no exercise {op['exercise']!r} in the catalogue")
