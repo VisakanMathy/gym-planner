@@ -20,8 +20,8 @@ CLAUDE = pathlib.Path.home() / ".local" / "bin" / "claude"
 LIMIT = 4000                      # Telegram caps a message at 4096 characters
 
 
-PROMPT = """You are my coach doing my weekly progress review. Below is my profile, goals, targets, rules and \
-the last few weeks of training data as JSON.
+PROMPT = """You are my coach doing my weekly progress review. Below is my profile (activities, goals in priority order, \
+injuries and improvements, rules) and the last few weeks of training data as JSON.
 
 Write it for a Telegram message I read on my phone in under a minute. Plain text, no markdown \
 (no asterisks, #, or tables). HARD LIMIT: 700 characters. Fewer is better. Short lines.
@@ -29,16 +29,20 @@ Write it for a Telegram message I read on my phone in under a minute. Plain text
 The main thing I want is what to try next week. Use exactly this shape:
 
 ➡️ Next week
-🏃 <the runs: how many, and for each the type, distance and target pace or HR cap>
+<one line for each activity the week is planned around, in the order of my goals, starting with an emoji for it: \
+how many sessions and how hard. Runs: the type, distance and target pace or HR cap for each. An activity with no \
+goal and nothing to change: leave it out.>
 🏋️ <the weights to try: only lifts that change, e.g. "Row 18kg, calf raise 14kg, OHP test 14kg". \
 Say "rest the same" for everything else in a few words.>
 🎯 <one focus or fix for the week, e.g. a form cue for a lift that hurt, or "keep easy runs easy">
 
 📊 <ONE line on why: the week's headline, e.g. "Gym moving fast, running light (1 run, 7 km).">
 
-Rules: only what matters for the goal (running first, strength in support). Weight increases follow my \
-double-progression rule; never add weight to a lift my notes say is causing pain. Respect my week rules \
-(Lower at least 48h before intervals, the long run or football). No per-lift lists, no stats, no caveats \
+Rules: follow the profile's how_to_use_this_profile. My goals decide what matters: the higher one wins a clash, \
+and the lower one gives way, gym or sport. Plan only activities that are active and in season; get me ready for one \
+starting soon. Weight increases follow my double-progression rule; never add weight to a lift my notes say is \
+causing pain, and plan around any injury in the profile that still flares up. Respect my week rules and the \
+spacing rules (no heavy legs within 48h before intervals, the long run or a match). No per-lift lists, no stats, no caveats \
 about missing data. This is advice only.
 
 DATA:
