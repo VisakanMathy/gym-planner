@@ -262,8 +262,7 @@ function showStart(){
       <div class="pick-list">${extra.map(row).join('')}</div>
     </div>` : ''}
     <div class="home-bar"><button class="go" id="start-btn" onclick="startSession('plan', startKey)">Start ${esc(SESSION_LABEL[startKey]||startKey)}</button>
-      <button onclick="startSession('custom')">Build as I go</button>
-      <a class="extra-link" onclick="showDrafts()">My splits and sessions</a></div>`;
+      <button onclick="startSession('custom')">Build as I go</button></div>`;
   chatDot();
 }
 // ---------------------------------------------------------------- the Coach tab: chat with the coach

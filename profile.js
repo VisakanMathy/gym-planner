@@ -254,22 +254,33 @@ function pfActFields(){
   return `${pfChips('acts', 'status', PF.status, 'Is it part of your life now?')}${pfChips('acts', 'often', PF.often, f.status === 'wanted' ? 'How often would you like to?' : 'How often?')}${pfHint(pfTreat(f))}
     ${WEEKLY.includes(f.often) ? pfChips('acts', 'days', PF.days, 'Usual days, if any', { many:true }) : ''}
     ${BY_MONTH.includes(f.often) ? pfChips('acts', 'months', PF.months, f.often === 'seasonal' ? 'Which months?' : 'Which months, if any?', { many:true }) : ''}
-    ${pfChips('acts', 'level', PF.level, 'Your level', { clear:true })}`;
+    ${pfChips('acts', 'level', PF.level, 'Your level', { clear:true })}${pfDetails(f)}`;
 }
+// Extra facts the coach reads, a label and its words each: "Each way: About 30 min, 9 km, relaxed commute"
+function pfDetails(f){
+  const row = ([k, v], i) => `<div><input id="pf-detail-${i}" aria-label="Detail ${i+1}, what it is" placeholder="e.g. Each way" maxlength="40" value="${esc(k)}" oninput="pf.forms.acts.details[${i}][0]=this.value">`
+    + `<button type="button" aria-label="Remove detail ${i+1}" onclick="pf.forms.acts.details.splice(${i},1);renderProfile()">&times;</button>`
+    + `<textarea rows="2" aria-label="Detail ${i+1}" placeholder="e.g. About 30 min, 9 km, relaxed commute" maxlength="200" oninput="pf.forms.acts.details[${i}][1]=this.value">${esc(v)}</textarea></div>`;
+  return `<div class="pf-field"><h4>Details, if any</h4>${pfHint('Anything else the coach should know: distances, best times, sessions you do.')}
+    ${f.details.length ? `<div class="pf-details">${f.details.map(row).join('')}</div>` : ''}<button type="button" class="pf-add" onclick="pfAddDetail()">+ Add a detail</button></div>`;
+}
+function pfAddDetail(){ pf.forms.acts.details.push(['', '']); renderProfile(); document.getElementById('pf-detail-' + (pf.forms.acts.details.length - 1))?.focus(); }
+// rows with words in them; a detail with no label is a "Note"
+const pfDetailsOut = d => Object.fromEntries(d.map(([k, v]) => [k.trim() || 'Note', v.trim()]).filter(([, v]) => v));
 function pfEditAct(id){
   const a = pf.acts.find(x => x.id === id);
-  pf.forms.acts = { id, status:pfStatus(a), often:a.often||'', days:[...a.days], months:[...a.months], level:a.level }; pf.adding = false; renderProfile(); pfShow('acts');
+  pf.forms.acts = { id, status:pfStatus(a), often:a.often||'', days:[...a.days], months:[...a.months], level:a.level, details:Object.entries(a.details||{}).map(([k, v]) => [k, String(v)]) }; pf.adding = false; renderProfile(); pfShow('acts');
 }
-function pfNewAct(){ pf.forms.acts = { id:null, name:'', status:'active', often:'weekly', days:[], months:[], level:null }; pf.adding = true; renderProfile(); window.scrollTo(0,0); document.getElementById('pf-acts-name').focus(); }
+function pfNewAct(){ pf.forms.acts = { id:null, name:'', status:'active', often:'weekly', days:[], months:[], level:null, details:[] }; pf.adding = true; renderProfile(); window.scrollTo(0,0); document.getElementById('pf-acts-name').focus(); }
 function pfAddActivity(){
   return `<div class="pf"><button type="button" class="backlink pf-back" onclick="pfCancel('acts')">${backIcon} My profile</button><section class="pf-card"><div class="pf-body pf-alone"><div><h1 class="ex-name">Add an activity</h1>${pfHint('A few questions, so the coach can plan around it.')}</div>
     ${pfInput('acts', 'name', 'Which activity?', 'maxlength="60" placeholder="e.g. Climbing"')}${pfActFields()}${pfSaveRow('acts', 'pfSaveAct')}</div></section></div>`;
 }
 async function pfSaveAct(f){
-  const row = { status:f.status, often:f.often||null, days:WEEKLY.includes(f.often) ? f.days : [], months:BY_MONTH.includes(f.often) ? f.months : [], level:f.level };
+  const row = { status:f.status, often:f.often||null, days:WEEKLY.includes(f.often) ? f.days : [], months:BY_MONTH.includes(f.often) ? f.months : [], level:f.level, details:pfDetailsOut(f.details||[]) };
   if(f.id) return (await db.from('profile_activities').update(row).eq('id', f.id)).error;
   const name = f.name.trim(), key = slugify(name) ? activityKey(name) : 'activity-' + Date.now().toString(36);      // a name with no a-z or 0-9 in it
-  const { error } = await db.from('profile_activities').insert({ ...row, key, name, details:{}, garmin_types:[] });
+  const { error } = await db.from('profile_activities').insert({ ...row, key, name, garmin_types:[] });
   if(!error) pf.open.acts = true;
   return error;
 }

@@ -526,6 +526,13 @@
   .pf-bar i { background:var(--moss); }
   .pf-form { display:flex; flex-direction:column; gap:12px; padding:14px; border:1px solid var(--moss); border-radius:10px; scroll-margin-top:12px; }
   .pf-form > h3 { margin:0; font-size:17px; color:var(--ink); }
+  .pf-details { display:flex; flex-direction:column; gap:8px; margin-bottom:4px; }
+  .pf-details > div { display:grid; grid-template-columns:minmax(0,1fr) 32px; gap:6px 8px; align-items:center; padding:10px; border:1px solid var(--line); border-radius:10px; background:var(--paper); }
+  .pf-details input, .pf-details textarea { min-width:0; padding:0 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); font-family:inherit; font-size:16px; }
+  .pf-details input { height:40px; font-weight:600; }
+  .pf-details textarea { grid-column:1 / -1; padding:9px 10px; line-height:1.4; resize:vertical; }
+  .pf-details button { width:32px; height:44px; flex-shrink:0; padding:0; border:none; background:none; color:var(--ink-soft); font-size:20px; cursor:pointer; }
+  .pf-add { align-self:flex-start; min-height:44px; padding:0; border:none; background:none; font-family:inherit; font-size:14px; font-weight:600; color:var(--moss); cursor:pointer; }
   .pf-lifts > div { display:flex; gap:10px; align-items:center; padding:8px 0; border-top:1px solid var(--line); }
   .pf-lifts input { width:72px; flex-shrink:0; padding:0 8px; }
   .pf-lifts em, .pf-band em { font-style:normal; font-size:14px; color:var(--ink-soft); }
