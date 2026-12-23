@@ -65,7 +65,7 @@ OFTEN = {"most_days": "most days", "few_a_week": "2 to 3 times a week", "weekly"
 
 def quiet(acts, today, profile, add):
     """The top goal's activity has gone quiet. Only the top one: chasing every activity would be nagging. A gym goal has the
-    no-gym rule above, and an activity that's occasional, out of season or never logged isn't chased."""
+    no-gym rule above, and an activity done less than weekly, out of season or never logged isn't chased."""
     if not profile or not profile["goals"]:
         return
     import user_profile

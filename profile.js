@@ -7,10 +7,9 @@
 const PF = {   // what's stored -> what I read
   exp: [['new','New to it'],['under_a_year','Under a year'],['1_to_3_years','1 to 3 years'],['over_3_years','Over 3 years']],
   wUnit: [['kg','kg'],['lb','lb'],['stone','st, lb']], hUnit: [['ft_in','ft, in'],['cm','cm']],
-  status: [['active','Active'],['occasional','Occasional'],['thinking','Thinking about it']],
-  often: [['most_days','Most days'],['few_a_week','2 to 3 a week'],['weekly','Weekly'],['monthly','About monthly'],['yearly','A trip a year'],['','Not sure']],
+  status: [['active','Actively in life'],['wanted','Want to add to life'],['inactive','Not actively in life']],
+  often: [['most_days','Most days'],['few_a_week','2 to 3 a week'],['weekly','Weekly'],['monthly','About monthly'],['yearly','A trip a year'],['seasonal','Seasonal'],['','Not sure']],
   days: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d => [d,d]),
-  season: [['all','All year'],['seasonal','Seasonal']],
   months: ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].map(m => [m,m]),
   level: [['new','New to it'],['casual','Casual'],['regular','Regular'],['competitive','Competitive']],
   when: [['none','No date'],['3','3 months'],['6','6 months'],['date','Pick a date']],
@@ -118,7 +117,7 @@ function pfMissing(card){
       if(same) return `${same.name} is already in your list`;
       if(k === 'gym') return 'The gym is already covered. Add a gym goal instead';
     }
-    return f.season === 'seasonal' && !f.months.length ? 'Pick the months' : '';
+    return f.often === 'seasonal' && !f.months.length ? 'Pick the months' : '';
   }
   if(card === 'goals'){
     if(f.when === 'date' && !f.due) return 'Pick a date';
@@ -216,8 +215,19 @@ async function pfPutPart(part, value){
 const pfSaveAbout = f => pfPutPart('about', { ...pf.about, name:f.name.trim(), weight_kg:pfWeight(f), height_cm:pfHeight(f), city:f.city.trim(), gym_experience:f.exp, weight_unit:f.wUnit, height_unit:f.hUnit });
 
 // ---------------------------------------------------------------- activities
-const PF_TREAT = { active:'Your week is planned around it.', occasional:'Your plan adjusts when you do it.', thinking:'It has no effect on your plan.' };
-const pfActSum = () => PF.status.map(([s,l]) => [pf.acts.filter(a => a.status === s).length, l.toLowerCase()]).filter(x => x[0]).map(x => x.join(' ')).join(', ');
+// In my life now, wanted in it, or not; then how often: the often decides how much the coach plans around it. Done every
+// week or more, it has usual days; less often, or seasonal, it has months instead. Older rows: 'occasional' was in my
+// life, 'thinking' was wanting to add it.
+const WEEKLY = ['most_days','few_a_week','weekly'], BY_MONTH = ['monthly','yearly','seasonal'];
+const pfStatus = a => ({ occasional:'active', thinking:'wanted' })[a.status] || a.status;
+function pfTreat(f){
+  if(f.status === 'wanted') return 'The coach helps you build up to it and suggests an easy way to start. No sessions of it in your plan yet.';
+  if(f.status !== 'active') return 'It has no effect on your plan.';
+  if(WEEKLY.includes(f.often)) return 'Your week is planned around it, on its usual days.';
+  if(f.often === 'seasonal') return 'The coach gets you ready in the weeks before, and leaves it out of your plan the rest of the year.';
+  return 'Your plan adjusts around it when it happens.';
+}
+const pfActSum = () => PF.status.map(([s,l]) => [pf.acts.filter(a => pfStatus(a) === s).length, l.toLowerCase()]).filter(x => x[0]).map(x => x.join(' ')).join(', ');
 function pfSeason(ms){                                    // "Dec to Mar" when they run together, across New Year too
   const all = PF.months.map(m => m[0]), start = ms.find(m => !ms.includes(all[(all.indexOf(m)+11)%12])) || ms[0], run = [];
   for(let i = all.indexOf(start); run.length < ms.length && ms.includes(all[i%12]); i++) run.push(all[i%12]);
@@ -229,11 +239,11 @@ function pfActLine(a){
 }
 function pfActs(){
   if(!pf.acts.length) return pfHint("Add what you do, or what you're thinking of trying. The coach plans your gym sessions around it.") + pfBtn('Add your first activity', 'pfNewAct()', 'go');
-  return PF.status.map(([s, title]) => { const rows = pf.acts.filter(a => a.status === s); return rows.length ? `<h3>${title}</h3><div class="pf-list">${rows.map(pfAct).join('')}</div>` : ''; }).join('')
+  return PF.status.map(([s, title]) => { const rows = pf.acts.filter(a => pfStatus(a) === s); return rows.length ? `<h3>${title}</h3><div class="pf-list">${rows.map(pfAct).join('')}</div>` : ''; }).join('')
     + pfBtn('Add an activity', 'pfNewAct()', 'go');
 }
 function pfAct(a){
-  const use = a.coach?.use || [], risks = a.coach?.risks || [], cls = `pf-act${a.status === 'active' ? ' on' : ''}`;
+  const use = a.coach?.use || [], risks = a.coach?.risks || [], cls = `pf-act${pfStatus(a) === 'active' ? ' on' : ''}`;
   if(pf.forms.acts?.id === a.id) return `<div class="${cls} pf-editing" id="pf-form-acts"><b>${esc(a.name)}</b>${pfActFields()}${pfSaveRow('acts', 'pfSaveAct')}<button type="button" class="pf-remove" onclick="pfRemoveAct('${a.id}')">Remove this activity</button></div>`;
   return `<div class="${cls} pf-item"><div><b>${esc(a.name)}</b><small>${esc([pfActLine(a), a.level && pfName('level', a.level).toLowerCase()].filter(Boolean).join(', '))}</small>
     ${Object.entries(a.details||{}).map(([k,v]) => `<small>${esc(k)}: ${esc(v)}</small>`).join('')}${use.length ? `<h4>How the coach uses it</h4><ul>${use.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
@@ -241,22 +251,22 @@ function pfAct(a){
 }
 function pfActFields(){
   const f = pf.forms.acts;
-  return `${pfChips('acts', 'status', PF.status, 'How should the coach treat it?')}${pfHint(PF_TREAT[f.status])}${pfChips('acts', 'often', PF.often, 'How often?')}
-    ${pfChips('acts', 'days', PF.days, 'Usual days, if any', { many:true })}${pfChips('acts', 'season', PF.season, 'What time of year?')}
-    ${f.season === 'seasonal' ? pfChips('acts', 'months', PF.months, 'Which months?', { many:true }) + pfHint('The coach gets you ready in the weeks before, and leaves it out of your plan the rest of the year.') : ''}
+  return `${pfChips('acts', 'status', PF.status, 'Is it part of your life now?')}${pfChips('acts', 'often', PF.often, f.status === 'wanted' ? 'How often would you like to?' : 'How often?')}${pfHint(pfTreat(f))}
+    ${WEEKLY.includes(f.often) ? pfChips('acts', 'days', PF.days, 'Usual days, if any', { many:true }) : ''}
+    ${BY_MONTH.includes(f.often) ? pfChips('acts', 'months', PF.months, f.often === 'seasonal' ? 'Which months?' : 'Which months, if any?', { many:true }) : ''}
     ${pfChips('acts', 'level', PF.level, 'Your level', { clear:true })}`;
 }
 function pfEditAct(id){
   const a = pf.acts.find(x => x.id === id);
-  pf.forms.acts = { id, status:a.status, often:a.often||'', days:[...a.days], season:a.months.length ? 'seasonal' : 'all', months:[...a.months], level:a.level }; pf.adding = false; renderProfile(); pfShow('acts');
+  pf.forms.acts = { id, status:pfStatus(a), often:a.often||'', days:[...a.days], months:[...a.months], level:a.level }; pf.adding = false; renderProfile(); pfShow('acts');
 }
-function pfNewAct(){ pf.forms.acts = { id:null, name:'', status:'active', often:'weekly', days:[], season:'all', months:[], level:null }; pf.adding = true; renderProfile(); window.scrollTo(0,0); document.getElementById('pf-acts-name').focus(); }
+function pfNewAct(){ pf.forms.acts = { id:null, name:'', status:'active', often:'weekly', days:[], months:[], level:null }; pf.adding = true; renderProfile(); window.scrollTo(0,0); document.getElementById('pf-acts-name').focus(); }
 function pfAddActivity(){
   return `<div class="pf"><button type="button" class="backlink pf-back" onclick="pfCancel('acts')">${backIcon} My profile</button><section class="pf-card"><div class="pf-body pf-alone"><div><h1 class="ex-name">Add an activity</h1>${pfHint('A few questions, so the coach can plan around it.')}</div>
     ${pfInput('acts', 'name', 'Which activity?', 'maxlength="60" placeholder="e.g. Climbing"')}${pfActFields()}${pfSaveRow('acts', 'pfSaveAct')}</div></section></div>`;
 }
 async function pfSaveAct(f){
-  const row = { status:f.status, often:f.often||null, days:f.days, months:f.season === 'seasonal' ? f.months : [], level:f.level };
+  const row = { status:f.status, often:f.often||null, days:WEEKLY.includes(f.often) ? f.days : [], months:BY_MONTH.includes(f.often) ? f.months : [], level:f.level };
   if(f.id) return (await db.from('profile_activities').update(row).eq('id', f.id)).error;
   const name = f.name.trim(), key = slugify(name) ? activityKey(name) : 'activity-' + Date.now().toString(36);      // a name with no a-z or 0-9 in it
   const { error } = await db.from('profile_activities').insert({ ...row, key, name, details:{}, garmin_types:[] });

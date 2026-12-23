@@ -314,7 +314,9 @@ class CoachReadsTheProfile(unittest.TestCase):
         self.assertEqual(self.keys(person(("football", "run")), acts), ["nofootball"])
         self.assertEqual(self.keys(person(("gym", "run")), acts), [])
         self.assertEqual(self.keys(person(months=["Jun"]), acts), [])
-        self.assertEqual(self.keys(person(status="occasional"), acts), [])
+        self.assertEqual(self.keys(person(status="inactive"), acts), [])                # not in my life now
+        self.assertEqual(self.keys(person(status="wanted"), acts), [])                  # wanted, not planned yet
+        self.assertEqual(self.keys(person(often="monthly"), acts), [])                   # less than weekly
         self.assertEqual(self.keys(person(), [gym]), [])                       # never logged: nothing to go quiet
 
     def test_known_injury_in_a_note(self):

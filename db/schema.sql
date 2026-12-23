@@ -210,8 +210,8 @@ create table if not exists profile_activities (
   user_id       uuid not null default auth.uid() references auth.users on delete cascade,
   key           text not null check (key ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and length(key) <= 40),   -- what activities.type holds; never changes
   name          text not null check (length(trim(name)) between 1 and 60),
-  status        text not null default 'active' check (status in ('active', 'occasional', 'thinking')),
-  often         text check (often in ('most_days', 'few_a_week', 'weekly', 'monthly', 'yearly')),   -- null = not sure
+  status        text not null default 'active' check (status in ('active', 'wanted', 'inactive')),   -- in my life now, wanted in it, or not
+  often         text check (often in ('most_days', 'few_a_week', 'weekly', 'monthly', 'yearly', 'seasonal')),   -- null = not sure
   days          text[] not null default '{}' check (days <@ array['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']),
   months        text[] not null default '{}'                                                        -- empty = all year
                 check (months <@ array['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']),
@@ -224,6 +224,14 @@ create table if not exists profile_activities (
   unique (user_id, key),
   unique (user_id, id)
 );
+-- 2026-12: in my life now, wanted in it, or not (no more 'occasional': how often says that), and seasonal is a how-often
+alter table profile_activities drop constraint if exists profile_activities_status_check;
+update profile_activities set status = 'active' where status = 'occasional';
+update profile_activities set status = 'wanted' where status = 'thinking';
+alter table profile_activities add constraint profile_activities_status_check check (status in ('active', 'wanted', 'inactive'));
+alter table profile_activities drop constraint if exists profile_activities_often_check;
+alter table profile_activities add constraint profile_activities_often_check
+  check (often in ('most_days', 'few_a_week', 'weekly', 'monthly', 'yearly', 'seasonal'));
 
 -- What I'm training for, in priority order: when two clash, the lower position wins. No activity = a gym goal.
 create table if not exists profile_goals (

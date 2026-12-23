@@ -77,7 +77,7 @@ async function loadAll(){
   ]);
   const err = e1||e2||e3||e4||e5||e6;
   if(err){ document.getElementById('root').innerHTML = `<div class="empty">Couldn't load your data.<br>${esc(err.message)}</div>`; return; }
-  MY_ACTS = ['active','occasional','thinking'].flatMap(s => acts.filter(a => a.status === s));
+  MY_ACTS = ['active','occasional','wanted','thinking','inactive'].flatMap(s => acts.filter(a => a.status === s));      // in my life first (occasional, thinking: older rows)
   EXERCISES = {}; for(const e of exs) EXERCISES[e.id] = e;
   if(!plans.length){ PLAN_META = { days:{} }; PLAN = {}; return showProfile(); }      // a new user: the profile comes before a plan
   PLAN_ID = plans[0].id; PLAN_META = plans[0].plan; PLAN = hydrate(PLAN_META.days);
