@@ -4,8 +4,8 @@
     {"op": "swap", "slot": "lower:nordic-curl", "exercise": "lying-leg-curl", "why": "..."}
     {"op": "profile", "path": "activities.football.days", "value": ["Sat"], "why": "..."}
 
-Auto (applied straight away, agreed 2026-12-10): `set` on the tip fields (prog, cues, startW), i.e. weight/rep
-bumps under double progression and card tips. Everything else waits for Vis's tap.
+Auto (applied straight away, agreed 2026-12-10): `set` on the card fields (prog, tips, cues, startW), i.e. weight/rep
+bumps under double progression and card advice. Everything else waits for Vis's tap.
 Plan ops write plan.json (backup first) and publish the next plan version through db/import_plan.py, which also uploads
 the catalogue. Profile ops change the profile in the database (db/user_profile.py) and publish nothing.
 """
@@ -15,7 +15,8 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO / "db"), str(REPO / "bot")]
 import loads
 
-AUTO_FIELDS = {"prog", "cues", "startW"}
+AUTO_FIELDS = {"prog", "tips", "cues", "startW"}
+LIST_FIELDS = {"cues", "tips"}                 # bullets on the card
 GATED_FIELDS = {"detail", "rest", "log", "stage"}
 DECISIONS = REPO / "coach" / "decisions.md"
 
@@ -46,11 +47,11 @@ def split(ops):
 
 
 def cue_list(v):
-    """Tips go on the card as a list. Text is split into sentences; anything else is refused."""
+    """Cues and tips go on the card as a list. Text is split into sentences; anything else is refused."""
     if isinstance(v, str):
         v = [x.strip() for x in re.split(r"(?<=[.!?])\s+", v) if x.strip()]
     if not isinstance(v, list) or not v or not all(isinstance(x, str) and x.strip() for x in v):
-        raise Bad("cues must be a list of short tips")
+        raise Bad("cues and tips must be a list of short bullets")
     return v
 
 
@@ -137,16 +138,18 @@ def apply_ops(ops, plan, exercises, profile):
         if op["op"] == "set":
             s = find_slot(plan, op["slot"])
             s[op["field"]] = (progression(op["value"], ids.get(s["exercise"]) or {}) if op["field"] == "startW"
-                              else cue_list(op["value"]) if op["field"] == "cues" else op["value"])
+                              else cue_list(op["value"]) if op["field"] in LIST_FIELDS else op["value"])
         elif op["op"] == "swap":
             if op["exercise"] not in ids:
                 raise Bad(f"no exercise {op['exercise']!r} in the catalogue")
             s = find_slot(plan, op["slot"])
             s["exercise"] = op["exercise"]
-            for k in ("prog", "startW", "cues"):
+            for k in ("prog", "tips", "startW", "cues"):
                 s.pop(k, None)                  # tips were about the old exercise
             if "prog" in op:
                 s["prog"] = op["prog"]
+            if op.get("tips"):
+                s["tips"] = cue_list(op["tips"])
         else:
             set_path(profile, op["path"], op["value"])
     return plan, profile
@@ -294,6 +297,8 @@ def draft_plan(op, exercises, live):
                     s["name"] = x["exercise"]   # new to the catalogue; publishing the draft adds it
                 if x.get("tip"):
                     s["prog"] = str(x["tip"])
+                if x.get("tips"):
+                    s["tips"] = cue_list(x["tips"])
                 if isinstance(x.get("weight"), dict) and any(x["weight"].values()):
                     s["startW"] = progression(x["weight"], types.get(ex) or {})
                 for f in ("alts", "rest"):

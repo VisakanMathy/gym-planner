@@ -149,8 +149,9 @@ role, with equipment Vis has.
 - "now" and "aim": the alternate's own current progression, as named fields for ITS load type (see HOW WEIGHTS WORK), which may
   differ from the main exercise's. Use its own logged sets if there are any. Otherwise work it out from the main exercise and
   go a little light. "aim" is {{}} when the next step isn't more weight; both are {{}} when it has no weight.
-- "tip": main exercises only, one or two short sentences: how to progress it, reps to leave in the tank, and the superset
-  partner if the main tip names one. If the weight is an estimate, say so. Leave empty for warm-ups and stretches.
+- "tip": main exercises only, the alternate's progression note, shown on its card under its own "now" and "aim": one or two
+  short sentences on reps to leave in the tank and when to move up. Don't repeat "now" or logged sets; any weight named
+  must agree with "aim". If the weight is an estimate, say so. Leave empty for warm-ups and stretches.
 Reply with only a JSON list, one object per slot, no other text:
 [{{"slot":"<slot>","alts":[{{"exercise":"<id>","n":3,"lo":6,"hi":10,"now":{{"one_dumbbell_kg":14}},"aim":{{"one_dumbbell_kg":16}},"tip":"..."}}]}}]
 """

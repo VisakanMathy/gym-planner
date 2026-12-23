@@ -104,7 +104,7 @@ async function loadAll(){
   for(const k in lastSets) lastSets[k].sets.sort((a,b)=>a.set_no-b.set_no);
   loaded = true; goHome();
 }
-// Plan slots point at the catalogue: { id, stage, detail, log, prog, startW, exercise, ...day-specific overrides,
+// Plan slots point at the catalogue: { id, stage, detail, log, prog, tips, startW, exercise, ...day-specific overrides,
 // alts:[{ exercise, ...overrides }] }. Rebuild the full card the rest of the app uses: catalogue fields first,
 // then whatever the slot says for that day. Older plans with the exercise written out inline pass straight through.
 const EX_FIELDS = ['name','target','imgs','caps','cues','vid','yt','svgs'];
@@ -235,7 +235,7 @@ function library(){
     for(const base of (PLAN[day]||[])){
       const add = (ex, slot) => { const k = exKey(ex); if(!out.has(k)) out.set(k, { ex, slot, from:'plan' }); };
       add(base, base.id);
-      (base.alts||[]).forEach(a => add({ stage:base.stage, detail:base.detail, log:base.log, prog:(a.prog||base.prog), ...a }, base.id));
+      (base.alts||[]).forEach(a => add({ stage:base.stage, detail:base.detail, log:base.log, tips:base.tips, ...a }, base.id));      // its own progression note, never the main one's weights
     }
   }
   for(const id of Object.keys(EXERCISES)) if(!out.has(id)) out.set(id, { ex:{ ...exBase(id), exercise:id, detail:'', log:true }, slot:null, from:'catalogue' });
@@ -430,7 +430,7 @@ function activeEx(){
   const v = draft().swaps[base.id];
   if(!v || !base.alts || !base.alts[v-1]) return base;
   const a = base.alts[v-1];
-  return { id:base.id, stage:base.stage, detail:(a.detail||base.detail), log:(a.log ?? base.log), rest:(a.rest||base.rest), prog:(a.prog||base.prog),
+  return { id:base.id, stage:base.stage, detail:(a.detail||base.detail), log:(a.log ?? base.log), rest:(a.rest||base.rest), prog:a.prog, tips:(a.tips||base.tips),
            exercise:exKey(a), name:a.name, target:a.target, startW:a.startW, imgs:a.imgs, svgs:a.svgs, caps:a.caps, cues:a.cues, vid:a.vid, yt:a.yt, alts:base.alts };
 }
 function cycleSwap(){
@@ -464,7 +464,7 @@ function setsFor(ex){
 }
 // Sets with numbers count as done when I save (unless I've unticked the exercise), without ticking the box:
 // the tick stays mine, so tapping it always means "done, next card".
-function setVal(i, field, v){ const ex=activeEx(); setsFor(ex)[i][field]=v; saveState(); }
+function setVal(i, field, v){ const ex=activeEx(); setsFor(ex)[i][field] = field === 'w' ? fromBox(v, unitOf(ex)) : v; saveState(); }
 function hasNumbers(id){ return (draft().sets[id]||[]).some(s => String(s.w||'').trim() || String(s.r||'').trim()); }
 function exDone(id){ return draft().checked[id] === true || (draft().checked[id] !== false && hasNumbers(id)); }
 function refreshDone(id){
@@ -477,9 +477,22 @@ function applyWeight(w){ const ex=activeEx(); setsFor(ex).forEach(s=>{ if(!s.w) 
 
 const num = v => { const m = String(v||'').replace(',', '.').match(/-?\d+(\.\d+)?/); return m ? parseFloat(m[0]) : null; };
 function fmtKg(x){ return x==null ? '' : (Math.round(x*10)/10)+'kg'; }
+// kg or lb on a workout card, chosen per exercise and remembered on this device. Weights are always stored in kg:
+// in lb the boxes, last time, the progression and any "28kg" in the card's text are shown converted, and what I type
+// is turned back into kg (to the gram, so 80lb comes back as 80).
+const LB = 2.20462262;
+const UNIT_KEY = 'units', units = () => { try { return JSON.parse(localStorage.getItem(UNIT_KEY) || '{}'); } catch(e){ return {}; } };
+const unitOf = ex => units()[exKey(ex)] === 'lb' ? 'lb' : 'kg';
+function setUnit(u){ const m = units(); if(u === 'lb') m[exKey(activeEx())] = 'lb'; else delete m[exKey(activeEx())]; localStorage.setItem(UNIT_KEY, JSON.stringify(m)); renderSlide(); }
+const r1 = x => String(Math.round(x*10)/10);
+const toUnit = (kg, u) => u === 'lb' ? kg * LB : kg;
+const fmtW = (kg, u) => kg==null ? '' : r1(toUnit(kg, u)) + u;
+const boxW = (w, u) => num(w) == null ? w : u === 'lb' ? r1(num(w) * LB) : /\.\d{3}/.test(w) ? String(Math.round(num(w)*100)/100) : w;   // a stored kg value, as the box shows it
+const fromBox = (v, u) => u === 'lb' && num(v) != null ? String(Math.round(num(v) / LB * 1000) / 1000) : v;
+const lbText = t => t == null ? t : Array.isArray(t) ? t.map(lbText) : String(t).replace(/(\d+(?:\.\d+)?)(\s?)kg\b/g, (_, n, sp) => r1(parseFloat(n) * LB) + sp + 'lb');
 
 const loadOf = ex => LOADS[EXERCISES[exKey(ex)]?.load];      // what this exercise's weight number means (loads.js)
-function suggestion(ex){
+function suggestion(ex, u='kg'){
   const last = lastSets[exKey(ex)];
   if(!last || !last.sets.length) return null;
   const sp = setPlan(ex.detail), hold = parseHold(ex.detail) !== null;
@@ -492,7 +505,7 @@ function suggestion(ex){
   if(!hold && w!=null && sp.hi && (!load || load.step) && last.sets.length >= sp.n && last.sets.every(s => (s.reps||0) >= sp.hi)){
     next = w + (load ? load.step : 2);     // double progression: every set at the top of the range -> move up (2kg is the smallest dumbbell step)
   }
-  return { text:`Last time (${dayTxt}): ${w!=null?fmtKg(w)+each+' × ':''}${what}`, w, next, each };
+  return { text:`Last time (${dayTxt}): ${w!=null?fmtW(w,u)+each+' × ':''}${what}`, w, next, each };
 }
 
 async function finishSession(){
@@ -628,7 +641,9 @@ function howToSet(key, change){
   Object.assign(HOWTO[key], change); if(key === 'card') videoView = HOWTO[key].video;       // the next card opens the same way
   document.querySelector(`[data-howto="${key}"]`).innerHTML = howToInner(key);
 }
-// Tips are a list; a plan written by hand or by the coach can hold one block of text instead, so split that into sentences.
+// Cues and tips are lists; a plan written by hand or by the coach can hold one block of text instead, so split that into sentences.
+// The card has one list of bullets: the exercise's cues (how to do it), then the slot's `tips` (mine: why it's in my plan,
+// injuries, which side first, what to do on a football day). The weights and how to move up (`prog`) sit with the sets.
 function cueList(c){ return Array.isArray(c) ? c : typeof c === 'string' ? c.split(/(?<=[.!?])\s+/).map(x => x.trim()).filter(Boolean) : []; }
 function howToInner(key){
   const { ex, video, pos } = HOWTO[key], caps = ex.caps || [], pics = ex.svgs || ex.imgs || [], hasPic = pics.length > 0;
@@ -642,7 +657,9 @@ function howToInner(key){
   if(media) media = `<div class="media-wrap">${hasPic ? `<button class="view-switch" onclick="howToSet('${key}',{video:${!video}})">${video ? 'Picture' : '&#9654; Video'}</button>` : ''}<div class="photo-stage">${media}</div></div>`;
   const toggle = !showVideo && pics.length > 1 && caps.length > 1
     ? `<div class="pos-toggle">${[0,1].map(i => `<button class="${i===pos?'active':''}" aria-pressed="${i===pos}" onclick="howToSet('${key}',{pos:${i}})">${esc(caps[i])}</button>`).join('')}</div>` : '';
-  const cues = cueList(ex.cues).map(c => `<li${/video|no photo/i.test(c) ? ' class="watch"' : ''}>${esc(c)}</li>`).join('');
+  const mine = cueList(ex.tips).map(c => `<li class="mine">${esc(c)}</li>`).join('');
+  const cues = cueList(ex.cues).map(c => `<li${/video|no photo/i.test(c) ? ' class="watch"' : ''}>${esc(c)}</li>`).join('')
+             + (mine ? '<li class="mine-head">For you</li>' + mine : '');
   return media + toggle + (cues ? `<ul class="cues">${cues}</ul>` : '');
 }
 
@@ -672,6 +689,8 @@ function renderSlide(){
   if(idx >= list.length) idx = list.length - 1;
   view = preview ? 'preview' : 'workout'; setTabs(view);
   const baseEx=list[idx], ex=activeEx(), d=draft();
+  const canLb = ex.log && loadOf(ex) !== LOADS.band, u = canLb ? unitOf(ex) : 'kg', T = u === 'lb' ? lbText : (t => t);   // the card's weight unit
+  const switcher = canLb ? `<div class="unit-switch" role="group" aria-label="Weights in">${['kg','lb'].map(k => `<button class="${k===u?'active':''}" aria-pressed="${k===u}" onclick="setUnit('${k}')">${k}</button>`).join('')}</div>` : '';
  
   const isDone=!!d.checked[baseEx.id];
   const enter = dir>=0?'24px':'-24px';
@@ -689,34 +708,39 @@ function renderSlide(){
   if(ex.log){
     const sets = setsFor(ex), sp = setPlan(ex.detail), hold = parseHold(ex.detail) !== null;
     const n = esc(d.notes[baseEx.id]||'');
-    const sug = suggestion(ex);
+    const sug = suggestion(ex, u);
     const anyW = sets.some(s=>s.w);
-    let hint='';
-    if(preview){ hint = (ex.startW ? `<div class="wt-hint">Current progression: ${esc(ex.startW)}</div>` : '') + (sug ? `<div class="wt-hint suggest">${esc(sug.text)}</div>` : ''); }
-    else if(sug){
-      hint = `<div class="wt-hint suggest">${esc(sug.text)}</div>`;
-      if(!anyW && sug.next!=null) hint += `<div class="wt-hint" onclick="applyWeight('${sug.next}')">Every set hit ${sp.hi} last time — try ${fmtKg(sug.next)}${sug.each} &middot; tap to use</div>`;
-      else if(!anyW && sug.w!=null) hint += `<div class="wt-hint" onclick="applyWeight('${sug.w}')">Use ${fmtKg(sug.w)}${sug.each} again &middot; tap to fill</div>`;
-    } else if(ex.startW && !anyW){
-      hint=`<div class="wt-hint suggest">Current progression: ${esc(ex.startW)}<span class="wt-note"> — adjust to how it feels</span></div>`;
+    // the weight to tap in: the coach's current one when it has one, so it always matches the note; otherwise my own last
+    // sets, moving up once every set hit the top of the range (double progression)
+    const coachW = num(String(ex.startW||'').split('→')[0]), hands = loadOf(ex) === LOADS.hands ? ' each hand' : '';
+    let fill = '';
+    if(!preview && !anyW){
+      if(coachW != null) fill = `<div class="wt-hint" onclick="applyWeight('${coachW}')">Use ${fmtW(coachW,u)}${hands} &middot; tap to fill</div>`;
+      else if(sug?.next != null) fill = `<div class="wt-hint" onclick="applyWeight('${sug.next}')">Every set hit ${sp.hi} last time — try ${fmtW(sug.next,u)}${sug.each} &middot; tap to use</div>`;
+      else if(sug?.w != null) fill = `<div class="wt-hint" onclick="applyWeight('${sug.w}')">Use ${fmtW(sug.w,u)}${sug.each} again &middot; tap to fill</div>`;
     }
+    const last = sug ? `<div class="wt-hint suggest">${esc(sug.text)}</div>` : '';
+    const hint = ex.startW || ex.prog
+      ? `<div class="wt-plan"><span class="prog-label">Progression</span>${ex.startW ? `<b>${esc(T(ex.startW))}${hands && !/each hand/.test(ex.startW) ? hands : ''}</b>` : ''}${ex.prog ? `<p>${esc(T(ex.prog))}</p>` : ''}${last}${fill}</div>`
+      : last + fill;
     const repPh = hold ? 'secs' : (sp.lo ? (sp.lo===sp.hi ? String(sp.lo) : sp.lo+'-'+sp.hi) : 'reps');
     const off = preview ? 'disabled' : '';
     const rows = sets.map((s,i)=>`<div class="set-row"><span class="set-no">${i+1}</span>
-        <input ${off} inputmode="decimal" placeholder="kg" value="${esc(s.w)}" oninput="setVal(${i},'w',this.value)">
+        <input ${off} inputmode="decimal" placeholder="${u}" value="${esc(boxW(s.w, u))}" oninput="setVal(${i},'w',this.value)">
         <span class="x">×</span>
         <input ${off} inputmode="numeric" placeholder="${repPh}" value="${esc(s.r)}" oninput="setVal(${i},'r',this.value)">${hold?'':`
         <input ${off} class="rir" inputmode="numeric" placeholder="RIR" title="Reps left in the tank" value="${esc(s.rir||'')}" oninput="setVal(${i},'rir',this.value)">`}</div>`).join('');
     logBlock=`<div class="log-block">
-      <div class="sets${hold?'':' with-rir'}"><div class="set-head"><span>Set</span><span>${esc(loadOf(ex)?.unit === 'band' ? 'Weight' : loadOf(ex)?.unit || 'Weight')}</span><span></span><span>${hold?'Seconds':'Reps'}</span>${hold?'':'<span title="Reps left in the tank">In tank</span>'}</div>
+      ${hint}
+      <div class="sets${hold?'':' with-rir'}"><div class="set-head"><span>Set</span><span>${esc(loadOf(ex)?.unit === 'band' ? 'Weight' : T(loadOf(ex)?.unit || 'Weight').replace(/^kg\b/, u))}</span><span></span><span>${hold?'Seconds':'Reps'}</span>${hold?'':'<span title="Reps left in the tank">In tank</span>'}</div>
       ${rows}</div>
       ${ex.log && loadOf(ex) === LOADS.hands && !preview ? '<p class="wt-each">Two dumbbells: write the weight of one.</p>' : ''}
       ${preview ? '' : `<div class="set-tools"><button onclick="addSet()">+ set</button>${sets.length>1?'<button onclick="removeSet()">− set</button>':''}</div>`}
-      ${hint}
       ${preview ? '' : `<div class="log-row"><input type="text" placeholder="How it felt" value="${n}" oninput="setN(this.value)"></div>`}
       ${doneToggle}</div>`;
   } else {
-    logBlock = preview ? '' : `<div class="log-block">${doneToggle}</div>`;
+    const note = ex.prog ? `<div class="wt-plan"><span class="prog-label">Progression</span><p>${esc(T(ex.prog))}</p></div>` : '';
+    logBlock = preview ? note : `<div class="log-block">${note}${doneToggle}</div>`;
   }
 
   const atStart=idx===0, atEnd=idx===list.length-1;
@@ -762,13 +786,13 @@ function renderSlide(){
     <div class="counter">${STAGE_LABEL[ex.stage]||''} &middot; ${idx+1} of ${list.length}</div>
     ${dots}
     <div class="slide" style="--enter:${enter}">
+      ${switcher}
       <span class="stage-badge stage-${ex.stage}">${STAGE_LABEL[ex.stage]||''}</span>
       <h2 class="ex-name">${esc(ex.name)}</h2>
-      ${ex.detail ? `<p class="ex-detail">${esc(ex.detail)}</p>` : ''}
+      ${ex.detail ? `<p class="ex-detail">${esc(T(ex.detail))}</p>` : ''}
       ${ex.target ? `<div class="target-pill">${esc(ex.target)}</div>` : ''}
       ${swapControl}
-      ${howTo(ex, 'card', videoView)}
-      ${ex.prog ? `<div class="prog-note"><span class="prog-label">Tip</span>${esc(ex.prog)}</div>` : ''}
+      ${howTo(u === 'lb' ? { ...ex, cues:T(cueList(ex.cues)), tips:T(cueList(ex.tips)) } : ex, 'card', videoView)}
       <a class="videolink" href="${ex.yt ? 'https://www.youtube.com/watch?v='+ex.yt : videoUrl(ex.vid||ex.name)}" target="_blank" rel="noopener">${playIcon} ${ex.yt ? 'Open on YouTube' : 'Watch a real demo'}</a>
       ${logBlock}
       ${timerBlock}

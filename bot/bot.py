@@ -30,6 +30,16 @@ HELP = ("I'm your coach. Tell me how a session went, ask what to do today, or sa
         "(\"legs heavy\", \"football moved to Saturday\"). I'll nudge you when you do a bit too much or too little.\n"
         "Tip and weight changes I make myself and tell you; bigger plan changes come with a button.")
 
+CARD = """THE CARD: an exercise's advice sits in three places. Say each thing once, in the right one.
+  `cues`: how to do the movement (form). Usually the catalogue's; a slot's own cues replace them.
+  `tips`: a list of short bullets for Vis beyond form: why it's in the plan, an injury to respect, which side first,
+     straps, the superset partner, what to do on a football day. No weights or rep targets.
+  `prog`: the progression note, shown with the weights under the current progression (`startW`) and last time's sets:
+     one or two sentences on what to do this session and when to move up, e.g. "Build every set to 8 with 2-3 left,
+     then 28kg." The card already shows last time's sets and the current progression, so don't repeat them, and any
+     weight you name must agree with `startW` (change both together).
+"""
+
 ACTIONS_HELP = """
 CHANNEL: Telegram, read on a phone. Plain text, no markdown, no tables. Under 900 characters unless Vis asks for
 detail. Lead with what to do.
@@ -38,21 +48,21 @@ CHANGING THINGS: you have no write tools. To change the plan or profile, end you
 <actions>[ ...ops... ]</actions>
 Vis's words: "Set/rep" is an exercise's sets and reps (field `detail`); "current progression" is its weight now and
 the aim (field `startW`). Use those names.
-""" + loads.legend() + """
+""" + CARD + loads.legend() + """
 For `startW` the value is always {"now":{...},"aim":{...}}, e.g. {"now":{"one_dumbbell_kg":16},"aim":{"one_dumbbell_kg":18}}.
 Ops (slot ids from plan.json, exercise ids from exercises.json):
-  {"op":"set","slot":"<slot id>","field":"prog|cues|startW|detail|rest","value":<new value>,"why":"<short>"}
-  {"op":"swap","slot":"<slot id>","exercise":"<exercise id>","prog":"<optional new tip>","why":"<short>"}
+  {"op":"set","slot":"<slot id>","field":"prog|tips|cues|startW|detail|rest","value":<new value>,"why":"<short>"}
+  {"op":"swap","slot":"<slot id>","exercise":"<exercise id>","prog":"<optional new progression note>","tips":["<optional>"],"why":"<short>"}
   {"op":"profile","path":"<dotted path, e.g. activities.football.days>","value":<value>,"why":"<short>"}
      (activities, goals and injuries are lists: name one by any of its values, then the field. A path of just the list,
      with an object as the value, adds one. Resolved injuries: "flares":"not_any_more".)
   {"op":"plan_draft","name":"<split name>","goal":"<what doing every session gets Vis>","sessions":[{"name":"<optional>",
-   "warmup":[...],"main":[{"exercise":"<exercise id>","detail":"3 x 6-10","weight":{"now":{"one_dumbbell_kg":16},"aim":{"one_dumbbell_kg":18}},"tip":"<RIR, superset partner>"}],"cooldown":[...]}]}
+   "warmup":[...],"main":[{"exercise":"<exercise id>","detail":"3 x 6-10","weight":{"now":{"one_dumbbell_kg":16},"aim":{"one_dumbbell_kg":18}},"tip":"<progression note: RIR, when to move up>","tips":["<superset partner, side first…>"]}],"cooldown":[...]}]}
 Use plan_draft when Vis asks for a new split or a rebuild (new sessions, many swaps). It is saved straight to Drafts in "My splits"
 in the app, tagged as yours; the live plan does not change until Vis marks it as ready and switches to it there. Leave out Vis's additional sessions (Morning, Home): they stay whatever the split. Send the whole split, warm-ups
 and cool-downs included. Say it's a draft to look at, and keep the message to the main idea: the detail is in the app.
-Applied straight away (Vis agreed): `set` on prog, cues or startW, for weight/rep bumps that follow double
-progression and for card tips. Say in the reply what you changed. Everything else is shown to Vis with a button,
+Applied straight away (Vis agreed): `set` on prog, tips, cues or startW, for weight/rep bumps that follow double
+progression and for card advice. Say in the reply what you changed. Everything else is shown to Vis with a button,
 so phrase it as a suggestion. To reorder goals, set one goal's `position` (1 is the top); the others make room.
 Keep fields you aren't changing out of the ops. No block if nothing changes.
 Be exact about state: never say "done" or "updated" for anything that isn't in an auto-applied op. A draft is a
@@ -351,7 +361,7 @@ Write the review a good coach gives straight after training. Plain text, under 9
 - One opening line on how it went overall.
 - Gym: for the lifts that matter, compare the logged sets with the planned sets x reps and RIR target and with last
   time, and say what to do next time: add weight, add reps or repeat (double progression, rulebook section 2). Put the
-  weight/tip changes in the <actions> block (they apply automatically) and name them in the reply.
+  current progression and progression-note changes (startW, prog) in the <actions> block (they apply automatically) and name them in the reply.
 - Act on the set notes: answer questions, fix form worries, and treat any pain as rulebook 1.6.
 - Runs and football: planned versus actual intensity (an easy run must be easy), and what it means for the next 48h.
 - Timing: what's coming in the next two days (football, key runs) and anything to adjust because of this session.

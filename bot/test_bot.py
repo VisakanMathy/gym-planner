@@ -64,6 +64,16 @@ class Actions(unittest.TestCase):
             with self.assertRaises(actions.Bad):
                 set_cues(bad)
 
+    def test_tips_are_auto_and_a_list_and_go_with_a_swap(self):
+        auto, _, _ = actions.split([{"op": "set", "slot": "s", "field": "tips", "value": ["Right leg first"]}])
+        self.assertEqual(len(auto), 1)
+        plan, _ = actions.apply_ops([{"op": "set", "slot": "lower:goblet-squat", "field": "tips", "value": "Right leg first. Use straps."}], PLAN, EXS, PROFILE)
+        self.assertEqual(plan["days"]["lower"][0]["tips"], ["Right leg first.", "Use straps."])
+        plan, _ = actions.apply_ops([{"op": "swap", "slot": "lower:goblet-squat", "exercise": "front-squat"}], plan, EXS, PROFILE)
+        self.assertNotIn("tips", plan["days"]["lower"][0])                 # they were about the old exercise
+        plan, _ = actions.apply_ops([{"op": "swap", "slot": "lower:goblet-squat", "exercise": "goblet-squat", "tips": ["Heels down"]}], plan, EXS, PROFILE)
+        self.assertEqual(plan["days"]["lower"][0]["tips"], ["Heels down"])
+
     def test_plan_draft(self):
         op = {"op": "plan_draft", "name": "Full body", "goal": "g", "sessions": [
             {"warmup": [{"exercise": "goblet-squat"}], "main": [{"exercise": "front-squat", "detail": "3 x 5", "weight": {"now": {"dumbbell_kg": 20}}, "tip": "t"},

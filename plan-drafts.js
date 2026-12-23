@@ -62,8 +62,8 @@ async function syncLive(d, picks){
 // the same, asking me about each one. False: I closed it without choosing.
 async function settle(d){
   const c = await syncLive(d); if(!c.length) return true;
-  const FIELD = { startW:'Current progression', detail:'Set/rep', prog:'Tip', stage:'Part of the session', exercise:'Exercise', cues:'Cues', rest:'Rest', log:'Logged' };
-  const show = (f, v) => f === 'exercise' ? pdName({ exercise:v }) : f === 'stage' ? STAGE_LABEL[v] || v : f === 'log' ? (v === false ? 'No' : 'Yes') : Array.isArray(v) ? v.join(' ') : v ?? 'Nothing';
+  const FIELD = { startW:'Current progression', detail:'Set/rep', prog:'Progression note', tips:'Your tips', stage:'Part of the session', exercise:'Exercise', cues:'Cues', rest:'Rest', log:'Logged' };
+  const show = (f, v) => f === 'exercise' ? pdName({ exercise:v }) : f === 'stage' ? STAGE_LABEL[v] || v : f === 'log' ? (v === false ? 'No' : 'Yes') : Array.isArray(v) ? v.join(' · ') : v ?? 'Nothing';
   const opt = (x, i, who, label, v) => `<label><input type="radio" name="c${i}" value="${who}" ${who === 'mine' ? 'checked' : ''}><span><small>${label}</small>${esc(show(x.field, v))}</span></label>`;
   const r = await ask('You and the coach both changed these', `<p>Pick which to keep. Everything else has been combined.</p>` + c.map((x,i) =>
     `<fieldset><legend>${esc(pdName(x.slot))}: ${esc((FIELD[x.field] || x.field).toLowerCase())}</legend>${opt(x, i, 'mine', 'Yours', x.mine)}${opt(x, i, 'live', 'Coach\'s', x.live)}</fieldset>`).join(''), [['', 'Cancel'], ['ok', 'Continue', 'go']]);
@@ -375,7 +375,8 @@ function renderDraft(){
         <button class="icon-btn" aria-label="Remove ${esc(pdName(s))}" onclick="pdRemove(${i})">${icon('<line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/>')}</button></div>
       ${pdFields(s, i, busy.has(s.id))}
       ${open ? `<div class="form pd-more"><label>Part of the session<select onchange="pdStage(${i},this.value)">${STAGES.map(k => `<option value="${k}" ${k===s.stage?'selected':''}>${esc(pdStageName(k))}</option>`).join('')}</select></label>
-        <label>Tip<textarea rows="3" placeholder="e.g. superset with the row" oninput="pdSet(${i},'prog',this.value)">${esc(s.prog)}</textarea></label></div>` : ''}
+        <label>Progression note<textarea rows="2" placeholder="e.g. build every set to 8 with 2 left, then the next dumbbell" oninput="pdSet(${i},'prog',this.value)">${esc(s.prog)}</textarea></label>
+        <label>Your tips <em>one per line, shown under the form cues</em><textarea rows="3" placeholder="e.g. right leg first&#10;superset with the row" oninput="pdSetTips(${i},this.value)">${esc(cueList(s.tips).join('\n'))}</textarea></label></div>` : ''}
     </div>`;
   };
   // every day has a warm-up, main and cool-down section, even when empty; mobility only shows when it's used
@@ -406,6 +407,7 @@ function renderDraft(){
     ${pdFoot(true)}`;
 }
 function pdSet(i, field, v){ const s = pdSlots()[i]; if(v.trim() || field==='detail') s[field] = v; else delete s[field]; pdSave(); }
+function pdSetTips(i, v){ const s = pdSlots()[i], t = v.split('\n').map(x => x.trim()).filter(Boolean); if(t.length) s.tips = t; else delete s.tips; pdSave(); }
 const pdOpts = (list, v, none) => (none != null ? `<option value="">${none}</option>` : '') + (v !== '' && v != null && !list.some(x => String(x) === String(v)) ? [...list, +v].sort((a,b) => a-b) : list)
   .map(x => `<option value="${x}" ${String(x) === String(v) ? 'selected' : ''}>${x}</option>`).join('');
 const pdPick1 = (pairs, v) => pairs.map(([k,l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
