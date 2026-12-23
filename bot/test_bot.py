@@ -389,3 +389,90 @@ class Usage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AppChat(unittest.TestCase):
+    """A tap in the app's chat: the changes come from the coach's own answer, once, never from what the app sent."""
+    def setUp(self):
+        sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "db"))
+        import importlib.util                          # bot/bot.py, not the bot/ folder
+        spec = importlib.util.spec_from_file_location("coach_bot", pathlib.Path(__file__).parent / "bot.py")
+        bot = sys.modules.get("coach_bot")
+        if not bot:
+            bot = sys.modules["coach_bot"] = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(bot)
+        self.bot, self.saved, self.patched, self.committed = bot, [], [], []
+        self.orig = {"id": "c1", "output": {"reply": "r", "ops": [{"op": "set", "slot": "s", "field": "detail", "value": "5 x 5"}], "suggest": ["s detail: 5 x 5"]}}
+        self.real = (bot.sb.call, bot.sb.mine, bot.jobs.patch, bot.remember, bot.actions.commit)
+        bot.sb.mine = lambda table, query="": f"/rest/v1/{table}?{query}"
+        bot.sb.call = lambda method, path, *a, **k: (200, [self.orig])
+        bot.jobs.patch = lambda job, body, only=None: self.patched.append((job["id"], body)) or (200, [job])
+        bot.remember = lambda role, text, channel="telegram": self.saved.append((role, text, channel))
+        bot.actions.commit = lambda ops, note, **k: self.committed.append(ops) or "v9.9"
+
+    def tearDown(self):
+        self.bot.sb.call, self.bot.sb.mine, self.bot.jobs.patch, self.bot.remember, self.bot.actions.commit = self.real
+
+    def test_yes_applies_the_coachs_ops_and_marks_it_decided(self):
+        out = self.bot.chat_approve({"id": "a1", "input": {"chat": "c1", "ok": True, "ops": [{"op": "profile"}]}})
+        self.assertEqual(self.committed, [self.orig["output"]["ops"]])
+        self.assertIn("v9.9", out["reply"])
+        self.assertEqual(self.patched[0][1]["output"]["decided"], "yes")
+        self.assertEqual([s[2] for s in self.saved], ["app", "app"])
+
+    def test_no_changes_nothing(self):
+        self.assertEqual(self.bot.chat_approve({"id": "a1", "input": {"chat": "c1", "ok": False}})["reply"], "Left as it is.")
+        self.assertEqual(self.committed, [])
+
+    def test_decided_once(self):
+        self.orig["output"]["decided"] = "no"
+        self.assertIn("already", self.bot.chat_approve({"id": "a1", "input": {"chat": "c1", "ok": True}})["reply"])
+        self.assertEqual(self.committed, [])
+
+    def _review(self, pending):
+        act = {"id": "a9", "data": {"review": {"status": "done", "text": "t", "pid": "p1", "suggest": ["x"],
+                                                "ops": [{"op": "set", "slot": "s", "field": "detail", "value": "5 x 5"}]}}}
+        self.bot.sb.call = lambda method, path, *a, **k: (200, [act])
+        reviews, files = [], {"pending.json": pending}
+        real = (self.bot.set_review, self.bot.read, self.bot.write, self.bot.tg)
+        self.bot.set_review = lambda aid, **f: reviews.append(f)
+        self.bot.read = lambda name, default: files.get(name, default)
+        self.bot.write = lambda name, data: files.__setitem__(name, data)
+        self.bot.tg = lambda *a, **k: None
+        self.addCleanup(lambda: setattr(self.bot, "set_review", real[0]) or setattr(self.bot, "read", real[1])
+                        or setattr(self.bot, "write", real[2]) or setattr(self.bot, "tg", real[3]))
+        return act, reviews, files
+
+    def test_review_yes_in_the_app_closes_the_telegram_offer(self):
+        act, reviews, files = self._review({"p1": {"ops": [], "message_id": 5, "activity": "a9"}, "_last": "p1"})
+        out = self.bot.chat_approve({"id": "j", "input": {"activity": "a9", "ok": True}})
+        self.assertEqual(self.committed, [act["data"]["review"]["ops"]])
+        self.assertEqual(reviews, [{"decided": "yes"}])
+        self.assertEqual(files["pending.json"], {})
+        self.assertIn("v9.9", out["reply"])
+
+    def test_review_answered_on_telegram_first(self):
+        _, reviews, _ = self._review({})
+        self.assertIn("already", self.bot.chat_approve({"id": "j", "input": {"activity": "a9", "ok": True}})["reply"])
+        self.assertEqual((self.committed, reviews), ([], []))
+
+
+class Summary(unittest.TestCase):
+    """The short line a done session shows on the home page."""
+    def setUp(self):
+        import importlib.util
+        bot = sys.modules.get("coach_bot")
+        if not bot:
+            sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "db"))
+            spec = importlib.util.spec_from_file_location("coach_bot", pathlib.Path(__file__).parent / "bot.py")
+            bot = sys.modules["coach_bot"] = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(bot)
+        self.split = bot.split_summary
+
+    def test_the_coachs_summary_comes_out_of_the_review(self):
+        self.assertEqual(self.split("<summary>Strong session.</summary>\nChest press: repeat 16kg."), ("Strong session.", "Chest press: repeat 16kg."))
+
+    def test_without_one_the_opening_sentences(self):
+        s, rest = self.split("Solid effort on little sleep. Three lifts went to failure. Next time stop short.\n\nRow: repeat.")
+        self.assertEqual(s, "Solid effort on little sleep. Three lifts went to failure. Next time stop short.")
+        self.assertTrue(rest.endswith("Row: repeat."))

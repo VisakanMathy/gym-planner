@@ -85,7 +85,7 @@ async function loadAll(){
   doneThisWeek = {}; for(const a of week) if(a.session_key && a.day > (doneThisWeek[a.session_key]||'')) doneThisWeek[a.session_key] = a.day;
   if(PLAN_META.stage_labels) STAGE_LABEL = PLAN_META.stage_labels;
   if(PLAN_META.day_labels) SESSION_LABEL = PLAN_META.day_labels;
-  document.getElementById('tools').style.display = '';
+  document.getElementById('tools').style.display = ''; chatDot();
   // per-day drafts from the old version of the app: gone, there's only ever one session now
   for(const day of Object.keys(PLAN)) clearLocal(day);
   const remote = open[0] ? Object.assign(emptyDraft(), { mode: PLAN[open[0].session_key] ? 'plan' : 'custom' }, open[0].data||{},
@@ -172,10 +172,66 @@ function pickStart(d){
   document.querySelectorAll('.sess-item').forEach(el => { const on = el.dataset.day === d; el.classList.toggle('on', on); el.querySelector('.sess').setAttribute('aria-pressed', on); });
 }
 function openSess(d){                                  // one summary open at a time; again to close
+  clearTimeout(reviewPoll);
   document.querySelectorAll('.sess-item').forEach(el => {
     const b = el.querySelector('.sess-more'), open = el.dataset.day === d && b.getAttribute('aria-expanded') !== 'true';
     b.setAttribute('aria-expanded', open); el.querySelector('.pd-sum').hidden = !open;
+    if(open && doneThisWeek[d]) loadReview(d);
   });
+}
+// ---------------------------------------------------------------- a done session's review, on the home page
+// The coach reviews a session a few minutes after it's saved (bot.py, review_sessions) and keeps the state on the
+// session: data.review = { status: working → done | failed | skipped, partial while it writes, text, suggest, decided }.
+// Reviews from before that are found by their text in messages ("[review of 2026-12-22 gym lower] …").
+let reviewPoll = null, reviewAsked = new Set();
+const REVIEW_RE = /^\[review of (\d{4}-\d\d-\d\d) ([a-z0-9-]+)(?: ([A-Za-z0-9_-]+))?\] /;
+async function loadReview(d){
+  clearTimeout(reviewPoll);
+  const day = doneThisWeek[d], box = () => document.querySelector(`.sess-item[data-day="${d}"] .pd-sum`);
+  if(!box()) return;
+  if(!box().dataset.loaded) box().innerHTML = '<div class="loading">Loading&hellip;</div>';
+  const [{ data:acts }, { data:msgs }] = await Promise.all([
+    db.from('activities').select('id,day,started_at,duration_min,data,sets(exercise,set_no,weight_kg,reps,seconds,done,note)')
+      .eq('type','gym').eq('status','done').eq('session_key', d).eq('day', day).order('started_at', { ascending:false }).limit(1),
+    db.from('messages').select('text,created_at').like('text', `[review of ${day} gym%`).order('created_at', { ascending:false }).limit(5)]);
+  const el = box(); if(!el || el.hidden || view !== 'start') return;
+  const a = acts?.[0], rv = a?.data?.review || {};
+  const old = (msgs||[]).map(m => m.text.match(REVIEW_RE) && { key:m.text.match(REVIEW_RE)[3], text:m.text.replace(REVIEW_RE, '') }).filter(Boolean);
+  const legacy = (old.find(m => m.key === d) || old.find(m => !m.key))?.text;
+  const name = SESSION_LABEL[d] || d, ended = a?.started_at ? new Date(a.started_at).getTime() + (a.duration_min||0)*60000 : 0;
+  let body, poll = 0;
+  if(rv.status === 'done' || (!rv.status && legacy)){
+    // the coach's short summary; a review from before summaries: its opening sentence or two
+    body = `<p>${esc(rv.summary || shortReview(rv.text || legacy))}</p>`
+      + (rv.suggest?.length && !rv.decided ? `<p class="rv-note">It suggested a change to your plan. <a class="rv-inline" onclick="showCoach()">Answer it in chat &rsaquo;</a></p>` : '');
+  } else if(rv.status === 'working'){
+    body = `<p class="rv-working">${rv.partial ? esc(rv.partial) : 'Your coach is reviewing this session&hellip;'}</p>`; poll = 2500;
+  } else if(rv.status === 'failed') body = '<p class="rv-note">The coach couldn\'t review this session. Ask about it in chat instead.</p>';
+  else if(rv.status === 'skipped') body = '<p class="rv-note">Nothing with numbers to review in this session.</p>';
+  else if(a && Date.now() - ended < 45*60000){ body = `<p class="rv-working">Waiting for your coach to review this session. ${esc(WAITING.replace('Waiting for the coach. ', ''))}</p>`; poll = 5000; }
+  else body = '<p class="rv-note">No review for this session.</p>';
+  const lines = a ? setLines(a.sets) : [], logged = lines.filter(x => x.logged), ticked = lines.length - logged.length;
+  const did = a && lines.length ? `<details class="rv-did"><summary>What you did <span>${[a.duration_min && a.duration_min + ' min', lines.length + ' exercise' + (lines.length === 1 ? '' : 's')].filter(Boolean).map(esc).join(' &middot; ')}</span></summary>
+      <div class="rv-grid">${logged.map(x => `<span>${esc(x.name)}</span><span>${esc(x.text)}</span>`).join('')}${ticked ? `<span class="rv-mute">Warm-up and stretches</span><span class="rv-mute">${ticked} ticked</span>` : ''}</div>
+      <a class="rv-link" onclick="showHistory('${a.id}')">See in History &rsaquo;</a></details>` : '';
+  const open = el.querySelector('.rv-did')?.open;
+  el.innerHTML = `<div class="rv-box"><span class="rv-label">${'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg>'} Coach's review</span>${body}
+    ${rv.status === 'done' || (!rv.status && legacy) ? `<a class="rv-link" onclick="showCoach('${day} ${d}')">Read the full review &rsaquo;</a>` : ''}</div>${did}`;
+  if(open) el.querySelector('.rv-did').open = true;
+  el.dataset.loaded = '1';
+  if(poll) reviewPoll = setTimeout(() => loadReview(d), poll);
+}
+function shortReview(t){
+  const first = String(t||'').trim().split(/\n\s*\n/)[0];
+  let out = '';
+  for(const s of first.split(/(?<=[.!?])\s+/)){ if(out && out.length + s.length > 200) break; out = (out + ' ' + s).trim(); }
+  return out;
+}
+// A change a session review suggested: answered in the Coach tab (Telegram has the same buttons; the first answer counts)
+async function reviewDecide(activity, ok){
+  const { error } = await db.from('coach_jobs').insert({ kind:'approve', input:{ activity, ok } });
+  if(error) return toast(error.message, true);
+  reviewAsked.add(activity); loadChat();
 }
 function showStart(){
   view='start'; setTabs('start');
@@ -186,9 +242,9 @@ function showStart(){
   // the name picks the session for Start; the count and chevron open its summary
   const row = d => `<div class="sess-item ${d===startKey ? 'on' : ''}" data-day="${d}"><div class="sess-top"><button class="sess" aria-pressed="${d===startKey}" onclick="pickStart('${d}')">${esc(SESSION_LABEL[d]||d)}
       ${doneThisWeek[d] ? `<b>&#10003; done ${esc(fmtDay(doneThisWeek[d]))}</b>` : ''}</button>
-      <button class="sess-more" aria-expanded="false" aria-label="${PLAN[d].length} exercises in ${esc(SESSION_LABEL[d]||d)}" onclick="openSess('${d}')">${PLAN[d].length} exercises
+      <button class="sess-more" aria-expanded="false" aria-label="${doneThisWeek[d] ? `Coach's review of ${esc(SESSION_LABEL[d]||d)}` : `${PLAN[d].length} exercises in ${esc(SESSION_LABEL[d]||d)}`}" onclick="openSess('${d}')">${doneThisWeek[d] ? 'Review' : PLAN[d].length + ' exercises'}
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></button></div>
-    <div class="pd-sum" hidden>${pdSummary(PLAN_META, d)}</div></div>`;
+    <div class="pd-sum" hidden>${doneThisWeek[d] ? '' : pdSummary(PLAN_META, d)}</div></div>`;
   document.getElementById('root').innerHTML = `
     <div class="slide">
       ${SPLIT ? `<p class="home-eyebrow">You're on &middot; week of ${esc(fmtDay(mondayISO()))}</p>
@@ -208,7 +264,115 @@ function showStart(){
     <div class="home-bar"><button class="go" id="start-btn" onclick="startSession('plan', startKey)">Start ${esc(SESSION_LABEL[startKey]||startKey)}</button>
       <button onclick="startSession('custom')">Build as I go</button>
       <a class="extra-link" onclick="showDrafts()">My splits and sessions</a></div>`;
+  chatDot();
 }
+// ---------------------------------------------------------------- the Coach tab: chat with the coach
+// One conversation with Telegram (the messages table). A message here leaves a coach_jobs row (kind 'chat') that the
+// coach on my Mac answers (bot.py, app_chat): the reply fills in as it's written, then lands in messages. A change it
+// wants my OK for comes back as output.suggest, with buttons; a tap leaves a kind 'approve' row.
+let chatMsgs = [], chatJobs = [], chatPoll = null;
+const chatBusy = j => j.status === 'pending' || j.status === 'working';
+// "Ask about this exercise", a split or an injury: the next message carries it, as "[about: Title | detail] question",
+// so the coach (and the history) knows what it was about.
+let chatAbout = null, chatOlder = [], chatAll = false;
+function askAbout(title, detail){ chatAbout = { title, detail }; showCoach(); document.getElementById('chat-in')?.focus(); }
+function askAboutEx(){
+  const ex = activeEx(), u = unitOf(ex);
+  const done = setsFor(ex).filter(s => num(s.w) != null || num(s.r) != null).map(s => (num(s.w) != null ? fmtW(num(s.w), u) + ' × ' : '') + (s.r || '–'));
+  askAbout(ex.name, [ex.detail && 'plan ' + ex.detail, ex.startW && 'current progression ' + ex.startW, done.length ? 'today so far ' + done.join(', ') : 'nothing logged yet today'].filter(Boolean).join(' · '));
+}
+let chatFocus = null, chatReviews = [];
+function showCoach(focus){
+  view = 'coach'; setTabs('coach'); chatOlder = []; chatAll = false; chatFocus = typeof focus === 'string' ? focus : null;
+  const about = chatAbout ? `<div class="chat-about"><div><b>About: ${esc(chatAbout.title)}</b>${chatAbout.detail ? `<span>${esc(chatAbout.detail)}</span>` : ''}</div><button type="button" aria-label="Don't attach this" onclick="chatAbout=null; this.parentNode.remove()">&times;</button></div>` : '';
+  document.getElementById('root').innerHTML = `<div class="slide coach-page"><div class="coach-head"><h2 class="ex-name">Your coach</h2>${cur ? '<a class="extra-link" onclick="goHome()">&lsaquo; Back to your workout</a>' : ''}</div>
+    <div class="chat-log" id="chat-log" aria-live="polite"><div class="loading">Loading&hellip;</div></div>
+    ${about}<form class="chat-send" onsubmit="sendChat(event)"><textarea id="chat-in" rows="2" aria-label="Message to your coach" placeholder="${chatAbout ? 'Ask about this' : 'e.g. legs are heavy, what should I do today?'}" onkeydown="if(event.key==='Enter' && !event.shiftKey && !('ontouchstart' in window)){ event.preventDefault(); sendChat(event); }"></textarea><button>Send</button></form></div>`;
+  loadChat();
+}
+// "Read the full review": scroll to it (going back further if it's older than what's loaded) and mark it
+async function focusReview(){
+  const [day, key] = chatFocus.split(' '), find = () => [...document.querySelectorAll('.chat-msg[data-review]')].reverse()
+    .find(el => el.dataset.review.trim() === `${day} ${key}` ) || [...document.querySelectorAll('.chat-msg[data-review]')].reverse().find(el => el.dataset.review.trim() === day);
+  for(let i = 0; !find() && !chatAll && i < 4; i++) await chatEarlier();
+  const el = find(); chatFocus = null; if(!el) return;
+  el.classList.add('focus'); el.scrollIntoView({ block:'start' });
+}
+async function chatEarlier(){
+  const first = chatMsgs[0]; if(!first) return;
+  const { data, error } = await db.from('messages').select('id,role,text,channel,created_at').lt('created_at', first.created_at).order('created_at', { ascending:false }).limit(30);
+  if(error) return toast(error.message, true);
+  const older = (data||[]).slice().reverse(); if(older.length < 30) chatAll = true;
+  chatOlder = [...older, ...chatOlder];
+  const el = document.getElementById('chat-log'), below = el.scrollHeight - el.scrollTop;
+  chatMsgs = [...older, ...chatMsgs];
+  drawChat(); el.scrollTop = el.scrollHeight - below;          // stay where I was reading
+}
+// a dot on the Coach tab when the coach has said something since I last looked (here or on Telegram)
+const SEEN_KEY = 'chatSeen';
+async function chatDot(){
+  const { data } = await db.from('messages').select('role,created_at').order('created_at', { ascending:false }).limit(1);
+  const dot = document.querySelector('#btn-coach i'); if(!dot) return;
+  dot.hidden = !(data?.[0]?.role === 'agent' && data[0].created_at > (localStorage.getItem(SEEN_KEY) || ''));
+}
+async function loadChat(){
+  const since = new Date(Date.now() - 14*864e5).toISOString().slice(0,10);
+  const [{ data:m, error }, { data:j }, { data:acts }] = await Promise.all([
+    db.from('messages').select('id,role,text,channel,created_at').order('created_at', { ascending:false }).limit(30),
+    db.from('coach_jobs').select('id,kind,status,input,output,created_at').in('kind', ['chat','approve']).neq('status', 'closed').order('created_at', { ascending:false }).limit(10),
+    db.from('activities').select('id,day,session_key,data').eq('type','gym').eq('status','done').gte('day', since).order('day', { ascending:false }).limit(20)]);
+  if(view !== 'coach') return;
+  if(error){ const el = document.getElementById('chat-log'); if(el) el.innerHTML = `<div class="empty">${esc(error.message)}</div>`; return; }
+  const latest = (m||[]).reverse(); if(!m || m.length < 30) chatAll = true;
+  chatMsgs = [...chatOlder.filter(x => !latest.some(y => y.id === x.id)), ...latest]; chatJobs = j||[];
+  chatReviews = (acts||[]).filter(a => a.data?.review?.suggest?.length && !a.data.review.decided).reverse();
+  if(chatMsgs.length) localStorage.setItem(SEEN_KEY, chatMsgs[chatMsgs.length-1].created_at);
+  chatDot();
+  // answered and nothing left to decide: done with
+  const over = chatJobs.filter(x => !chatBusy(x) && !(x.kind === 'chat' && x.status === 'done' && x.output?.suggest && !x.output?.decided)).map(x => x.id);
+  if(over.length) db.from('coach_jobs').update({ status:'closed' }).in('id', over).then(() => {});
+  drawChat();
+  if(chatFocus) focusReview();
+  clearTimeout(chatPoll); if(chatJobs.some(chatBusy) || chatReviews.some(a => reviewAsked.has(a.id))) chatPoll = setTimeout(loadChat, 2000);
+}
+function drawChat(){
+  const el = document.getElementById('chat-log'); if(!el) return;
+  const time = iso => new Date(iso).toLocaleString([], { weekday:'short', hour:'2-digit', minute:'2-digit' });
+  // a session review is saved as "[review of 2026-12-22 gym lower] …" for the coach; here it gets a heading.
+  // A question about something is "[about: Title | detail] …": a small label says what it was about.
+  const words = t => t.replace(REVIEW_RE, (_, d, k, key) => `Review of your ${key && SESSION_LABEL[key] || (k === 'gym' ? 'gym session' : activityName(k))} on ${fmtDay(d)}\n\n`);
+  const ABOUT = /^\[about: ([^|\]]*)(?: \|[^\]]*)?\] ?/;
+  const tag = t => { const r = t.match(REVIEW_RE); return r ? ` data-review="${r[1]} ${r[3]||''}"` : ''; };
+  const bubble = m => `<div class="chat-msg ${m.role === 'me' ? 'me' : 'coach'}"${tag(m.text)}>${ABOUT.test(m.text) ? `<span class="chat-about-tag">About ${esc(m.text.match(ABOUT)[1])}</span>` : ''}<p>${esc(words(m.text.replace(ABOUT, '')))}</p><small>${esc(time(m.created_at))}${m.channel === 'telegram' ? ' &middot; Telegram' : ''}</small></div>`;
+  const asked = new Set(chatJobs.filter(x => x.kind === 'approve').map(x => x.input?.chat));
+  const offers = chatJobs.filter(x => x.kind === 'chat' && x.status === 'done' && x.output?.suggest && !x.output?.decided).reverse().map(x =>
+    `<div class="chat-offer"><b>Suggested change</b><ul>${x.output.suggest.map(t => `<li>${esc(t)}</li>`).join('')}</ul>${asked.has(x.id) ? '<p class="chat-wait">Sent, the coach is on it…</p>'
+      : `<div><button class="go" onclick="chatDecide('${x.id}', true)">Do it</button><button onclick="chatDecide('${x.id}', false)">No</button></div>`}</div>`).join('');
+  const fromReviews = chatReviews.map(a => `<div class="chat-offer"><b>Suggested after your ${esc(SESSION_LABEL[a.session_key] || 'gym session')} on ${esc(fmtDay(a.day))}</b><ul>${a.data.review.suggest.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`
+    + (reviewAsked.has(a.id) ? '<p class="chat-wait">Sent, the coach is on it…</p>' : `<div><button class="go" onclick="reviewDecide('${a.id}', true)">Do it</button><button onclick="reviewDecide('${a.id}', false)">No</button></div>`) + '</div>').join('');
+  const busy = chatJobs.filter(chatBusy).reverse().map(x => `<div class="chat-msg coach typing"><p>${x.output?.partial ? esc(x.output.partial) : isWaiting(x) ? esc(WAITING) : 'Thinking&hellip;'}</p></div>`).join('');
+  const earlier = chatMsgs.length && !chatAll ? '<button class="chat-earlier" onclick="chatEarlier()">Show earlier messages</button>' : '';
+  el.innerHTML = earlier + (chatMsgs.length || busy ? chatMsgs.map(bubble).join('') : '<p class="ex-detail">Ask about today\'s session, a niggle, or a change to your plan. Same coach as on Telegram.</p>') + fromReviews + offers + busy;
+  el.scrollTop = el.scrollHeight;
+}
+async function sendChat(e){
+  e?.preventDefault();
+  const box = document.getElementById('chat-in'), typed = box.value.trim(); if(!typed) return;
+  const text = chatAbout ? `[about: ${chatAbout.title.replace(/[|\]]/g, ' ')}${chatAbout.detail ? ' | ' + chatAbout.detail.replace(/\]/g, ' ') : ''}] ${typed}` : typed;
+  box.value = '';
+  const { error } = await db.from('messages').insert({ role:'me', text, channel:'app' });
+  if(error){ box.value = typed; return toast('Couldn\'t send: ' + error.message, true); }
+  chatAbout = null; document.querySelector('.chat-about')?.remove(); box.placeholder = 'e.g. legs are heavy, what should I do today?';
+  const { error:e2 } = await db.from('coach_jobs').insert({ kind:'chat', input:{ text } });
+  if(e2) toast('Saved, but the coach wasn\'t asked: ' + e2.message, true);
+  loadChat();
+}
+async function chatDecide(id, ok){
+  const { error } = await db.from('coach_jobs').insert({ kind:'approve', input:{ chat:id, ok } });
+  if(error) return toast(error.message, true);
+  loadChat();
+}
+
 async function startSession(mode, key){
   endPreview();
   cur = Object.assign(emptyDraft(), { mode, session_key: mode==='plan' ? key : 'custom', day: todayISO(), started_at: new Date().toISOString() });
@@ -674,8 +838,8 @@ function setTabs(active){
     bar.style.display = '';
   } else { bar.innerHTML = ''; bar.style.display = 'none'; }
   // the icon for where I am is highlighted; home is the start page, or the session when one is open
-  const at = { start:'home', workout:'home', pick:pickTo ? pickTo.tab || 'drafts' : 'home', drafts:'drafts', preview:'drafts', log:'log', history:'history', profile:'profile' }[active];
-  for(const k of ['home','drafts','log','history','profile']){
+  const at = { start:'home', workout:'home', pick:pickTo ? pickTo.tab || 'drafts' : 'home', drafts:'drafts', preview:'drafts', log:'history', history:'history', profile:'profile', coach:'coach' }[active];
+  for(const k of ['home','drafts','coach','history','profile']){
     const b = document.getElementById('btn-'+k); b.classList.toggle('active', k === at); k === at ? b.setAttribute('aria-current','page') : b.removeAttribute('aria-current');
   }
 }
@@ -796,6 +960,7 @@ function renderSlide(){
       <a class="videolink" href="${ex.yt ? 'https://www.youtube.com/watch?v='+ex.yt : videoUrl(ex.vid||ex.name)}" target="_blank" rel="noopener">${playIcon} ${ex.yt ? 'Open on YouTube' : 'Watch a real demo'}</a>
       ${logBlock}
       ${timerBlock}
+      ${preview ? '' : `<button class="ask-coach" onclick="askAboutEx()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg> Ask about this exercise</button>`}
       ${nav}
       ${finish}
       ${removeLink}
@@ -822,34 +987,42 @@ function showCardTimer(ex){
 function fmtDay(iso){ return new Date(iso+'T12:00').toLocaleDateString(undefined,{weekday:'short', day:'numeric', month:'short'}); }
 const backIcon = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>';
 
-async function showHistory(){
+// What I logged in one session, a line an exercise: History and a done session's "What you did" both use it
+function setLines(sets){
+  const byEx = {};
+  (sets||[]).slice().sort((x,y)=>x.set_no-y.set_no).forEach(s => (byEx[s.exercise] = byEx[s.exercise] || []).push(s));
+  return Object.entries(byEx).map(([name, ss]) => {
+    const w = ss.map(s=>s.weight_kg).filter(x=>x!=null), reps = ss.map(s => s.seconds!=null ? s.seconds+'s' : (s.reps ?? '–')).join(', ');
+    return { name, text:(w.length ? fmtKg(Math.max(...w))+' × ' : '') + reps, done:ss[0].done, note:ss[0].note, logged:ss.some(s => s.weight_kg!=null || s.reps!=null || s.seconds!=null) };
+  });
+}
+async function showHistory(focus){
   view='history'; setTabs('history');
   document.getElementById('root').innerHTML = '<div class="loading">Loading&hellip;</div>';
   const { data, error } = await db.from('activities')
     .select('id,day,type,session_key,title,duration_min,distance_km,effort,notes,source,sets(exercise,set_no,weight_kg,reps,seconds,done,note)')
     .eq('status','done').order('day',{ascending:false}).order('created_at',{ascending:false}).limit(40);
   if(error){ document.getElementById('root').innerHTML = `<div class="empty">${esc(error.message)}</div>`; return; }
-  let html = '';
-  if(!data.length){ html += '<div class="empty">Nothing saved yet.<br>Finish a gym session, or log a run or other sport with <b>+</b>.</div>'; }
+  // runs and other sports are logged from here (Garmin fills most of them in)
+  let html = '<div class="finish"><button class="alt" onclick="showLog()">+ Log a run or sport</button></div>';
+  if(!data.length){ html += '<div class="empty">Nothing saved yet.<br>Finish a gym session, or log a run or other sport above.</div>'; }
   html += '<div class="history-wrap">';
   for(const a of data){
     const tag = a.type==='gym' ? (a.session_key==='custom' ? 'Gym' : SESSION_LABEL[a.session_key]||'Gym') : activityName(a.type);
     const bits = [a.duration_min?a.duration_min+' min':'', a.distance_km?a.distance_km+' km':'', a.effort?'effort '+a.effort+'/10':''].filter(Boolean).join(' · ');
-    html += `<div class="history-entry"><div class="history-date-row"><span class="history-date">${fmtDay(a.day)}</span><span class="history-tag">${esc(tag)}</span></div>`;
+    html += `<div class="history-entry" data-id="${a.id}"><div class="history-date-row"><span class="history-date">${fmtDay(a.day)}</span><span class="history-tag">${esc(tag)}</span></div>`;
     if(bits) html += `<div class="history-item"><span class="n">${esc(bits)}</span><span class="w">${a.source==='garmin'?'Garmin':''}</span></div>`;
-    const byEx = {};
-    (a.sets||[]).sort((x,y)=>x.set_no-y.set_no).forEach(s => (byEx[s.exercise] = byEx[s.exercise] || []).push(s));
-    for(const [name, ss] of Object.entries(byEx)){
-      const w = ss.map(s=>s.weight_kg).filter(x=>x!=null);
-      const reps = ss.map(s => s.seconds!=null ? s.seconds+'s' : (s.reps ?? '–')).join(', ');
-      html += `<div class="history-item"><span class="n">${esc(name)}${ss[0].done?'':' (not ticked)'}</span><span class="w">${w.length?fmtKg(Math.max(...w))+' × ':''}${esc(reps)}</span></div>`;
-      if(ss[0].note) html += `<div class="history-note">${esc(ss[0].note)}</div>`;
+    for(const x of setLines(a.sets)){
+      html += `<div class="history-item"><span class="n">${esc(x.name)}${x.done?'':' (not ticked)'}</span><span class="w">${esc(x.text)}</span></div>`;
+      if(x.note) html += `<div class="history-note">${esc(x.note)}</div>`;
     }
     if(a.notes) html += `<div class="history-note">${esc(a.notes)}</div>`;
     html += `<div class="history-actions"><button onclick="deleteActivity('${a.id}')">Delete</button></div></div>`;
   }
   html += `</div><p class="credit"><a onclick="signOut()">Sign out</a></p>`;
   document.getElementById('root').innerHTML = html;
+  const at = typeof focus === 'string' && document.querySelector(`.history-entry[data-id="${focus}"]`);      // opened from a done session
+  if(at){ at.classList.add('focus'); at.scrollIntoView({ block:'center' }); }
 }
 async function deleteActivity(id){
   if(!confirm('Delete this entry? This can\'t be undone.')) return;
@@ -888,6 +1061,7 @@ function showLog(){
         <label>Notes<textarea id="lg-notes" rows="3" placeholder="e.g. intervals 6×800m, legs heavy after football"></textarea></label>
       </div>
       <div class="finish"><button onclick="saveLog()">Save</button></div>
+      <a class="extra-link" onclick="showHistory()">Back to history</a>
     </div>`;
 }
 async function saveLog(){

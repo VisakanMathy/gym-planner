@@ -426,10 +426,12 @@ function pfIssues(){
   const group = (title, rows) => rows.length ? `<h3>${title}</h3><ul class="pf-rows">${rows.map(x => {
     if(f?.id === x.id) return `<li>${pfIssueForm()}</li>`;
     const c = x.coach || {}, coach = pfFacts([['Joints', c.joints], ['Muscles', c.muscles], ['In your plan', c.plan]]);
-    return `<li class="pf-item"><div><b>${esc(pfIssueName(x))}</b><small>${esc(pfIssueLine(x))}</small>${`<div class="pf-coach"><p>${pfStar} ${coach ? 'Added by the coach' : 'The coach is working this out'}</p>${coach}</div>`}</div>${pfPencil('Edit ' + pfIssueName(x), `pfEditIssue('${x.id}')`)}</li>`; }).join('')}</ul>` : '';
+    return `<li class="pf-item"><div><b>${esc(pfIssueName(x))}</b><small>${esc(pfIssueLine(x))}</small>${`<div class="pf-coach"><p>${pfStar} ${coach ? 'Added by the coach' : 'The coach is working this out'}</p>${coach}</div>`}<button class="ask-coach" onclick="pfTalk('${x.id}')">Talk it through</button></div>${pfPencil('Edit ' + pfIssueName(x), `pfEditIssue('${x.id}')`)}</li>`; }).join('')}</ul>` : '';
   return group('Improvements', pf.issues.filter(x => x.kind !== 'injury')) + group('Injuries', [...pf.issues.filter(x => x.kind === 'injury')].sort((a, b) => pfHealed(a) - pfHealed(b))) + add;
 }
 const pfRemoveIssue = id => { const x = pf.issues.find(y => y.id === id); return pfRemove('profile_injuries', id, `Remove ${pfIssueName(x)}?`, 'The coach will stop planning around it.' + (x.kind === 'injury' ? ' If it has settled, you can edit it to "Not any more" instead.' : '')); };
+// the chat, with this injury or improvement attached
+function pfTalk(id){ const x = pf.issues.find(y => y.id === id); if(x) askAbout(pfIssueName(x), pfIssueLine(x)); }
 function pfNewIssue(){ pf.forms.issues = { id:null, kind:'injury', name:'', side:null, since:'', severity:null, flares:null, triggers:[], exercises:[], gap:null }; renderProfile(); pfShow('issues'); }
 function pfEditIssue(id){
   const x = pf.issues.find(y => y.id === id);

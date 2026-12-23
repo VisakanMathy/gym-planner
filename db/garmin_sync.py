@@ -99,6 +99,12 @@ def telegram(text):
         urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", body, timeout=20)
     except Exception as e:
         print("Telegram send failed:", e)
+        return
+    try:                                   # the app's coach chat shows everything sent on Telegram
+        sb.call("POST", "/rest/v1/messages", {"user_id": sb.user_id(), "role": "agent", "text": text[:8000], "channel": "telegram"},
+                prefer="return=minimal")
+    except Exception as e:
+        print("not saved to messages:", e)
 
 
 def read_state():

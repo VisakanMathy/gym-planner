@@ -271,7 +271,7 @@ def run(items, coach, context):
 
 def work(coach, context, log=print):
     """Do the oldest waiting job, if there is one. Only the coach's own user's: the answers go into that user's plan."""
-    s, r = sb.call("GET", sb.mine("coach_jobs", "select=id,kind,input&status=eq.pending&order=created_at&limit=10"))
+    s, r = sb.call("GET", sb.mine("coach_jobs", "select=id,kind,input&status=eq.pending&kind=in.(progression,routine,alternates)&order=created_at&limit=10"))
     if s != 200 or not r:
         return False
     # a session in progress remembers its swaps by position, so the live plan's alternates wait until it's finished

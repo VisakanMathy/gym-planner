@@ -123,7 +123,15 @@ function mainAct(d, ref, always){
 function pdFoot(always){
   const st = stateOf(pd), btn = mainAct(pd, 'pd', always), link = (l, act) => `<a class="extra-link" onclick="${act}">${l}</a>`;
   return (btn ? `<div class="pd-foot">${btn}</div>` : '') + (st === 'ready' ? link('Move back to draft', 'backToDraft(pd)') : '')
-    + (st === 'live' ? (always || pending(pd) ? link('Discard my edits', 'discardEdits(pd)') : '') : link(`Delete this ${isSession(pd) ? 'session' : 'split'}`, 'deleteDraft()'));
+    + (st === 'live' ? (always || pending(pd) ? link('Discard my edits', 'discardEdits(pd)') : '') : link(`Delete this ${isSession(pd) ? 'session' : 'split'}`, 'deleteDraft()'))
+    + `<button class="ask-coach" onclick="askAboutDraft()">Ask the coach about this ${isSession(pd) ? 'session' : 'split'}</button>`;
+}
+// the chat, with this split attached: its name, goal, state and sessions
+function askAboutDraft(){
+  const p = pd.plan, days = pdDays(p), st = { draft:'draft', ready:'ready', live:'active' }[stateOf(pd)] || stateOf(pd);
+  const title = p.name || (isSession(pd) ? 'This session' : 'This split');
+  const detail = [`${st} ${isSession(pd) ? 'session' : 'split'}`, p.goal, days.map(k => `${p.day_labels?.[k] || k} (${p.days[k].length} exercises)`).join(', ')].filter(Boolean).join(' · ');
+  leaveDraft(() => askAbout(title, detail));
 }
 async function discardEdits(d){
   if(pd === d) await flushDraft();

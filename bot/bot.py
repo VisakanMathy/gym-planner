@@ -23,7 +23,7 @@ CHAT_ID = int(sb.ENV.get("TELEGRAM_CHAT_ID", "0"))
 NUDGE_EVERY = 30 * 60
 REVIEW_EVERY = 2 * 60          # look for newly finished sessions
 EDIT_EVERY = 1.5               # seconds between streamed edits of the reply
-HISTORY = 16
+HISTORY = 24                 # recent messages the coach reads; every Telegram post is one, confirmations too
 YES = re.compile(r"^\s*(yes|y|ok|okay|do it|go|approve|👍|✅)\b", re.I)
 NO = re.compile(r"^\s*(no|n|nope|cancel|skip|❌)\b", re.I)
 HELP = ("I'm your coach. Tell me how a session went, ask what to do today, or say what's changed "
@@ -105,7 +105,9 @@ def tg(method, payload, timeout=30, retries=3):
             time.sleep(2 * (i + 1))
 
 
-def send(text, buttons=None, edit=None):
+def send(text, buttons=None, edit=None, keep=True):
+    """Post to Telegram. Everything posted is also saved to messages, so the app's chat shows all of it; keep=False
+    only for a placeholder that is edited later (Live saves its final text)."""
     p = {"chat_id": CHAT_ID, "text": text[:4000]}
     if buttons:
         p["reply_markup"] = {"inline_keyboard": [buttons]}
@@ -114,11 +116,17 @@ def send(text, buttons=None, edit=None):
             return tg("editMessageText", {**p, "message_id": edit})
         except Exception:
             pass
-    return tg("sendMessage", p)
+    out = tg("sendMessage", p)
+    if keep:
+        try:
+            remember("agent", text)
+        except Exception as e:
+            log("not saved to messages:", e)
+    return out
 
 
-def remember(role, text):
-    sb.call("POST", "/rest/v1/messages", {"user_id": sb.user_id(), "role": role, "text": text[:8000], "channel": "telegram"},
+def remember(role, text, channel="telegram"):
+    sb.call("POST", "/rest/v1/messages", {"user_id": sb.user_id(), "role": role, "text": text[:8000], "channel": channel},
             prefer="return=minimal")
 
 
@@ -175,7 +183,7 @@ def coach(prompt, timeout=900, on_text=None, kind="chat"):
 class Live:
     """Shows the coach working in Telegram: 'typing…' plus the reply filling in, then the final text."""
     def __init__(self, first="🏋️ Thinking…"):
-        self.msg = send(first)
+        self.msg = send(first, keep=False)
         self.mid = self.msg and self.msg.get("message_id")
         self.last, self.shown, self.done = 0, "", threading.Event()
         threading.Thread(target=self._typing, daemon=True).start()
@@ -197,9 +205,13 @@ class Live:
         except Exception:
             pass
 
-    def finish(self, t):
+    def finish(self, t, saved=None):
         self.done.set()
-        send(t, edit=self.mid)
+        send(t, edit=self.mid, keep=False)
+        try:
+            remember("agent", saved or t)
+        except Exception as e:
+            log("not saved to messages:", e)
 
 
 def parse(reply):
@@ -244,10 +256,10 @@ def apply_auto(ops, dry=False):
     return auto, gated, notes
 
 
-def offer(gated):
+def offer(gated, activity=None):
     pid = uuid.uuid4().hex[:8]
     pend = read("pending.json", {})
-    pend[pid] = {"ops": gated, "created": time.time()}
+    pend[pid] = {"ops": gated, "created": time.time(), **({"activity": activity} if activity else {})}
     write("pending.json", pend)
     lines = "\n".join("• " + actions.describe(o) for o in gated)
     msg = send(f"Suggested change:\n{lines}", [{"text": "✅ Do it", "callback_data": f"ok:{pid}"},
@@ -255,6 +267,7 @@ def offer(gated):
     pend[pid]["message_id"] = msg and msg.get("message_id")
     pend["_last"] = pid
     write("pending.json", pend)
+    return pid
 
 
 def answer(kind, pid):
@@ -265,6 +278,8 @@ def answer(kind, pid):
     write("pending.json", pend)
     if not p:
         return send("That suggestion has already been handled.")
+    if p.get("activity"):
+        set_review(p["activity"], decided="yes" if kind == "ok" else "no")
     if p.get("message_id"):
         try:
             tg("editMessageReplyMarkup", {"chat_id": CHAT_ID, "message_id": p["message_id"], "reply_markup": {"inline_keyboard": []}})
@@ -301,7 +316,6 @@ def handle_text(text):
         return live.finish(f"⚠️ The coach didn't answer: {e}"[:500])
     body = "\n\n".join([reply] + notes)
     live.finish(body)
-    remember("agent", body)
     if gated:
         offer(gated)
 
@@ -351,7 +365,6 @@ def check_nudges(dry=False):
     if dry:
         return print(text)
     send("👀 " + text)
-    remember("agent", text)
     write("nudged.json", sorted(seen | {f["key"] for f in fresh})[-500:])
 
 
@@ -369,7 +382,24 @@ Write the review a good coach gives straight after training. Plain text, under 9
 - Skipped exercises: mention them in one line. If Vis gave a reason in the chat, accept it; if one keeps being
   skipped, suggest a swap or dropping it rather than nagging.
 - Address every rule finding listed below.
+- Start the reply with <summary>…</summary>: one or two short plain sentences, under 200 characters, on how the
+  session went overall (effort, what went well, what didn't). It's shown on the app's home page under the session, so
+  no instructions for next time, no plan changes, no numbers beyond one that matters. The full review follows it.
 """
+
+
+def split_summary(reply):
+    """(summary, the rest): the coach's <summary> for the app's home page, else the opening sentence or two."""
+    m = re.search(r"<summary>(.*?)</summary>", reply, re.S)
+    if m:
+        return m.group(1).strip()[:300], (reply[:m.start()] + reply[m.end():]).strip()
+    first = re.split(r"\n\s*\n", reply.strip(), maxsplit=1)[0]
+    out = ""
+    for sent in re.split(r"(?<=[.!?])\s+", first):
+        if out and len(out) + len(sent) > 200:
+            break
+        out = (out + " " + sent).strip()
+    return out[:300], reply.strip()
 
 
 def fmt_set(x):
@@ -450,6 +480,17 @@ def session_detail(a):
     return "\n".join(lines)
 
 
+def set_review(activity_id, **fields):
+    """data.review on a finished session: status working → done (text, suggest) | failed | skipped. The app's home page
+    shows it under the session; while it's being written, partial holds the text so far."""
+    s, r = sb.call("GET", sb.mine("activities", f"select=data&id=eq.{activity_id}"))
+    if s != 200 or not r:
+        return
+    data = r[0].get("data") or {}
+    review = {**(data.get("review") or {}), **fields}
+    sb.call("PATCH", sb.mine("activities", f"id=eq.{activity_id}"), {"data": {**data, "review": review}}, prefer="return=minimal")
+
+
 def review_sessions(dry=False, only=None, limit=2):
     """Review newly finished sessions. First run only records what already exists, so history isn't reviewed."""
     today = dt.date.today()
@@ -472,6 +513,8 @@ def review_sessions(dry=False, only=None, limit=2):
             continue
         detail = session_detail(a)
         if a["type"] == "gym" and "\n-" not in detail:
+            if not dry:
+                set_review(a["id"], status="skipped")
             continue                                   # nothing logged with numbers (e.g. a watch-only strength session)
         all_acts, sets = nudge.fetch(today)
         hits = [f for f in nudge.findings(all_acts, sets, today, *legs(), profile) if a["id"] in f["key"]]
@@ -484,24 +527,37 @@ def review_sessions(dry=False, only=None, limit=2):
             print(detail, "\n---\n", reply, *notes, *("WOULD ASK: " + actions.describe(o) for o in gated), sep="\n")
             continue
         live = Live(f"🏋️ Looking at your {'gym session' if a['type'] == 'gym' else a['type']}…")
+        set_review(a["id"], status="working", at=dt.datetime.now(dt.timezone.utc).isoformat())
+        last = [0.0]
+
+        def both(buf):                                 # Telegram fills in, and so does the app
+            live.text(buf)
+            m = re.search(r"<summary>(.*?)</summary>", buf, re.S)
+            if m and time.time() - last[0] > 2:
+                last[0] = time.time()
+                set_review(a["id"], partial=m.group(1).strip())
         try:
-            reply, ops = parse(coach(prompt, on_text=live.text, kind="session review"))
+            reply, ops = parse(coach(prompt, on_text=both, kind="session review"))
         except Exception as e:
             log("review failed:", e)
             live.finish(f"⚠️ Couldn't review that session: {e}"[:400])
+            set_review(a["id"], status="failed", error=str(e)[:300])
             continue
+        summary, reply = split_summary(reply)
         auto, gated, notes = apply_auto(ops)
         if a["type"] == "gym":                         # an alternate was done instead: its own numbers have moved too
             main = {x["id"]: x["exercise"] for ss in json.loads((REPO / "plan.json").read_text())["days"].values() for x in ss}
             swapped = {x["slot"] for x in gym_sets(a["id"]) if x.get("slot") in main and x.get("exercise_id") != main[x["slot"]]}
             actions.ask_alternates(sorted(swapped - {o.get("slot") for o in auto}), keep=True)
         body = "\n\n".join([reply] + notes)
-        live.finish(body)
-        remember("agent", f"[review of {a['day']} {a['type']}] {body}")
+        key = f" {a['session_key']}" if a.get("session_key") else ""
+        live.finish(body, saved=f"[review of {a['day']} {a['type']}{key}] {body}")
         if hits:                                       # covered here, so the nudge check won't repeat them
             write("nudged.json", sorted(set(read("nudged.json", [])) | {f["key"] for f in hits})[-500:])
+        done_review = {"status": "done", "summary": summary, "text": body, "partial": None}
         if gated:
-            offer(gated)
+            done_review |= {"ops": gated, "suggest": [actions.describe(o) for o in gated], "pid": offer(gated, a["id"])}
+        set_review(a["id"], **done_review)
 
 
 # ---------------------------------------------------------------- main
@@ -517,11 +573,125 @@ def app_jobs():
         time.sleep(4)
 
 
+# ---------------------------------------------------------------- chat in the app
+# The home page's chat leaves a coach_jobs row: kind 'chat' for a message (the app has already saved it to messages, so
+# it's in the history like a Telegram one), kind 'approve' for a tap on a change the coach suggested there. The reply
+# fills in output.partial as it's written, then goes to messages (channel 'app'). One thread of its own, so a long
+# alternates job never keeps me waiting.
+APP_CHANNEL = ("CHANNEL NOW: the chat on the app's home page, not Telegram. Same style: plain text, short, no markdown. "
+               "Changes that need Vis's OK get buttons in the app.\n\n")
+
+
+class Partial:
+    """The reply so far, into the job's output every second or so, without the <actions> block."""
+    def __init__(self, job):
+        self.job, self.last = job, 0
+
+    def text(self, buf):
+        if time.time() - self.last > 1.2:
+            self.last = time.time()
+            jobs.patch(self.job, {"output": {"partial": buf.split("<actions>")[0].strip()}})
+
+
+def chat_reply(job):
+    reply, auto, gated, notes = think(job["input"]["text"], live=Partial(job), extra=APP_CHANNEL)
+    body = "\n\n".join([reply] + notes)
+    remember("agent", body, "app")
+    return {"reply": body, **({"ops": gated, "suggest": [actions.describe(o) for o in gated]} if gated else {})}
+
+
+def review_approve(q):
+    """A tap in the app on a change a session review suggested. Telegram offered the same change with buttons: whichever
+    answers first counts, and the other then says it's already handled."""
+    s, r = sb.call("GET", sb.mine("activities", f"select=id,data&id=eq.{q['activity']}"))
+    review = ((r[0].get("data") or {}).get("review") or {}) if s == 200 and r else {}
+    pend = read("pending.json", {})
+    p = pend.pop(review.get("pid"), None)
+    if not review.get("ops") or review.get("decided") or not p:
+        return {"reply": "That suggestion has already been handled."}
+    if pend.get("_last") == review["pid"]:
+        pend.pop("_last")
+    write("pending.json", pend)
+    if p.get("message_id"):
+        try:
+            tg("editMessageReplyMarkup", {"chat_id": CHAT_ID, "message_id": p["message_id"], "reply_markup": {"inline_keyboard": []}})
+        except Exception:
+            pass
+    ok, ops = bool(q.get("ok")), review["ops"]
+    set_review(q["activity"], decided="yes" if ok else "no")
+    remember("me", ("Yes to: " if ok else "No to: ") + "; ".join(actions.describe(o) for o in ops), "app")
+    if not ok:
+        reply = "Left as it is."
+    else:
+        try:
+            v = actions.commit(ops, "approved: " + "; ".join(actions.describe(o) for o in ops))
+            reply = f"✅ Done. Plan is now {v}." if v else "✅ Done. Your profile is updated."
+        except Exception as e:
+            reply = f"⚠️ Couldn't apply it: {e}"
+    remember("agent", reply, "app")
+    return {"reply": reply}
+
+
+def chat_approve(job):
+    """My tap on a suggestion: the changes come from the coach's own answer, never from what the app sent."""
+    q = job["input"]
+    if q.get("activity"):
+        return review_approve(q)
+    s, r = sb.call("GET", sb.mine("coach_jobs", f"select=id,output&id=eq.{q['chat']}&kind=eq.chat"))
+    orig = r[0] if s == 200 and r else None
+    out = (orig or {}).get("output") or {}
+    if not out.get("ops") or out.get("decided"):
+        return {"reply": "That suggestion has already been handled."}
+    ok, ops = bool(q.get("ok")), out["ops"]
+    jobs.patch(orig, {"output": {**out, "decided": "yes" if ok else "no"}})
+    remember("me", ("Yes to: " if ok else "No to: ") + "; ".join(actions.describe(o) for o in ops), "app")
+    if not ok:
+        reply = "Left as it is."
+    else:
+        try:
+            v = actions.commit(ops, "approved: " + "; ".join(actions.describe(o) for o in ops))
+            reply = f"✅ Done. Plan is now {v}." if v else "✅ Done. Your profile is updated."
+        except Exception as e:
+            reply = f"⚠️ Couldn't apply it: {e}"
+    remember("agent", reply, "app")
+    return {"reply": reply}
+
+
+def chat_work():
+    s, r = sb.call("GET", sb.mine("coach_jobs", "select=id,kind,input&status=eq.pending&kind=in.(chat,approve)&order=created_at&limit=1"))
+    if s != 200 or not r:
+        return False
+    job = r[0]
+    s, got = jobs.patch(job, {"status": "working"}, only="pending")
+    if s != 200 or not got:
+        return True                                    # withdrawn in the meantime
+    try:
+        out = chat_reply(job) if job["kind"] == "chat" else chat_approve(job)
+        jobs.patch(job, {"status": "done", "output": out})
+        log("app chat done:", job["kind"])
+    except Exception as e:
+        log("app chat failed:", e)
+        remember("agent", f"⚠️ The coach didn't answer: {e}"[:500], "app")
+        jobs.patch(job, {"status": "failed", "error": str(e)[:300]})
+    return True
+
+
+def app_chat():
+    while True:
+        try:
+            if chat_work():
+                continue
+        except Exception as e:
+            log("app chat:", e)
+        time.sleep(2)
+
+
 def run():
     if not TOKEN or not CHAT_ID:
         sys.exit("COACH_TELEGRAM_TOKEN / TELEGRAM_CHAT_ID missing from ~/gym-planner/.env")
     log("coach bot up")
     threading.Thread(target=app_jobs, daemon=True).start()
+    threading.Thread(target=app_chat, daemon=True).start()
     rt = read("runtime.json", {})
     while True:
         try:
