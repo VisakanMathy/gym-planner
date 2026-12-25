@@ -91,6 +91,13 @@ class Actions(unittest.TestCase):
         self.assertEqual(two[0]["detail"], "4 x 6-8")
         self.assertEqual(list(d["day_labels"].values()), ["Legs"])
 
+    def test_session_draft(self):
+        one = {"op": "plan_draft", "kind": "session", "name": "Hotel workout", "goal": "g", "sessions": [{"name": "x", "main": [{"exercise": "goblet-squat"}]}]}
+        _, gated, err = actions.split([one, {**one, "sessions": one["sessions"] * 2}])
+        self.assertEqual((gated, len(err)), ([one], 1))                          # exactly one session
+        d = actions.draft_plan(one, [{"id": "goblet-squat", "name": "G"}], {"days": {}})
+        self.assertEqual((d["kind"], d["name"], d["goal"], d["day_labels"], len(d["day_order"])), ("session", "Hotel workout", "", {}, 1))
+
     def test_versions(self):
         self.assertEqual(actions.next_version("v3.4.5"), "v3.6.0")
         self.assertEqual(actions.next_version("v3.6.0"), "v3.6.1")

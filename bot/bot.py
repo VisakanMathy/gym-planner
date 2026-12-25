@@ -58,7 +58,9 @@ Ops (slot ids from plan.json, exercise ids from exercises.json):
      with an object as the value, adds one. Resolved injuries: "flares":"not_any_more".)
   {"op":"plan_draft","name":"<split name>","goal":"<what doing every session gets Vis>","sessions":[{"name":"<optional>",
    "warmup":[...],"main":[{"exercise":"<exercise id>","detail":"3 x 6-10","weight":{"now":{"one_dumbbell_kg":16},"aim":{"one_dumbbell_kg":18}},"tip":"<progression note: RIR, when to move up>","tips":["<superset partner, side first…>"]}],"cooldown":[...]}]}
-Use plan_draft when Vis asks for a new split or a rebuild (new sessions, many swaps). It is saved straight to Drafts in "My splits"
+Use plan_draft when Vis asks for a new split or a rebuild (new sessions, many swaps). For one additional session that sits
+alongside whatever split Vis is on (like Morning or Home), add "kind":"session" and send exactly one session; its name is the
+plan_draft name. It is saved straight to Drafts in "My splits"
 in the app, tagged as yours; the live plan does not change until Vis marks it as ready and switches to it there. Leave out Vis's additional sessions (Morning, Home): they stay whatever the split. Send the whole split, warm-ups
 and cool-downs included. Say it's a draft to look at, and keep the message to the main idea: the detail is in the app.
 Applied straight away (Vis agreed): `set` on prog, tips, cues or startW, for weight/rep bumps that follow double
@@ -243,7 +245,9 @@ def apply_auto(ops, dry=False):
         try:
             if not dry:
                 actions.save_draft(o)
-            notes.append(f"✨ {'Would save' if dry else 'Saved'} \"{o['name']}\" to Drafts under My splits in the app. Mark it as ready there if you like it, then switch to it.")
+            notes.append(f"✨ {'Would save' if dry else 'Saved'} \"{o['name']}\" to the app's Splits tab, under "
+                         + ("Additional sessions. Mark it as ready there, then add it to your home page." if o.get("kind") == "session"
+                            else "Drafts. Mark it as ready there if you like it, then switch to it."))
         except Exception as e:
             notes.append(f"⚠️ Couldn't save the draft to the app: {e}")
     if auto:

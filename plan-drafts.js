@@ -182,15 +182,16 @@ async function listDrafts(){
       ${group(false, 'live', 'Active')}
       ${group(false, 'ready', 'Ready', 'Nothing here yet. Mark a draft as ready and you can switch to it.')}
       ${group(false, 'draft', 'Drafts', 'No drafts.')}
-      <div class="or"><span>new draft</span></div>
-      <div class="finish"><button class="go" onclick="newDraft(false)">Start empty</button></div>
-      <div class="finish"><button class="alt" onclick="newDraft(true)">Copy my active split</button></div>
+      ${pdNew('split', 'Create new split', `<button onclick="newDraft(false)"><b>Start empty</b><small>Build it day by day yourself</small></button>
+          <button onclick="newDraft(true)"><b>Copy my active split</b><small>Start from what you're doing now</small></button>
+          <button class="coach" onclick="leaveDraft(() => askAbout('A new split', 'drafted by the coach and saved here in My splits', 'e.g. 3 days a week, more upper body, keep my legs fresh for football'))"><b>${STAR} Draft with the coach</b><small>Say what you want; it saves a draft here</small></button>`)}
     </div>
     ${SPLIT ? `<div class="slide home-more">
       <h2 class="ex-name">Additional sessions</h2>
       <p class="ex-detail">These work alongside whichever split you're on.</p>
       ${group(true, 'live', 'On your home page')}${group(true, 'ready', 'Ready')}${group(true, 'draft', 'Drafts')}
-      <div class="finish"><button class="alt" onclick="newSession()">Draft new session</button></div>
+      ${pdNew('session', 'Create new session', `<button onclick="newSession()"><b>Start empty</b><small>Pick its exercises yourself</small></button>
+          <button class="coach" onclick="leaveDraft(() => askAbout('A new additional session', 'drafted by the coach and saved here under Additional sessions', 'e.g. 20 minutes, no kit, for hotel days'))"><b>${STAR} Draft with the coach</b><small>Say what you want; it saves a draft here</small></button>`)}
     </div>` : ''}`;
 }
 
@@ -293,6 +294,10 @@ async function createDraft(plan){
 }
 // ---- additional sessions
 const liveExtras = () => SPLIT ? pdDays(PLAN_META).filter(k => !SPLIT.days.includes(k)) : [];
+// "Create new split" / "Create new session": one button that opens its choices underneath
+const pdNew = (k, label, choices) => `<div class="pd-new"><button class="go" aria-expanded="false" aria-controls="pd-new-${k}" onclick="const m=document.getElementById('pd-new-${k}'), o=m.hidden; m.hidden=!o; this.setAttribute('aria-expanded', o)">${label}
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>
+    <div class="pd-new-menu" id="pd-new-${k}" hidden>${choices}</div></div>`;
 function newSession(){
   const k = pdDayKey();
   return createDraft({ kind:'session', name:'', days:{ [k]:[] }, day_order:[k], day_labels:{}, stage_labels:clone(PLAN_META.stage_labels || STAGE_LABEL) });

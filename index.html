@@ -526,6 +526,17 @@
   .pf-bar i { background:var(--moss); }
   .pf-form { display:flex; flex-direction:column; gap:12px; padding:14px; border:1px solid var(--moss); border-radius:10px; scroll-margin-top:12px; }
   .pf-form > h3 { margin:0; font-size:17px; color:var(--ink); }
+  .pd-new { margin-top:16px; }
+  .pd-new > button { width:100%; min-height:48px; display:flex; align-items:center; justify-content:center; gap:8px; font-family:inherit; font-size:15px; font-weight:600; color:#fff; background:var(--moss); border:none; border-radius:10px; cursor:pointer; }
+  .pd-new > button svg { width:18px; height:18px; transition:transform .2s; }
+  .pd-new > button[aria-expanded="true"] svg { transform:rotate(180deg); }
+  .pd-new-menu { display:flex; flex-direction:column; margin-top:8px; border:1px solid var(--line); border-radius:10px; overflow:hidden; background:var(--card); }
+  .pd-new-menu[hidden] { display:none; }
+  .pd-new-menu button { display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-height:56px; padding:10px 14px; font-family:inherit; text-align:left; background:none; border:none; border-top:1px solid var(--line); cursor:pointer; color:var(--ink); }
+  .pd-new-menu button:first-child { border-top:none; }
+  .pd-new-menu b { font-size:15px; font-weight:600; display:flex; align-items:center; gap:6px; } .pd-new-menu small { font-size:13px; color:var(--ink-soft); }
+  .pd-new-menu .coach b { color:var(--coach); } .pd-new-menu .coach svg { width:14px; height:14px; }
+  @media (prefers-reduced-motion: reduce){ .pd-new > button svg { transition:none; } }
   .pf-details { display:flex; flex-direction:column; gap:8px; margin-bottom:4px; }
   .pf-details > div { display:grid; grid-template-columns:minmax(0,1fr) 32px; gap:6px 8px; align-items:center; padding:10px; border:1px solid var(--line); border-radius:10px; background:var(--paper); }
   .pf-details input, .pf-details textarea { min-width:0; padding:0 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); font-family:inherit; font-size:16px; }

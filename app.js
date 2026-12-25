@@ -274,7 +274,7 @@ const chatBusy = j => j.status === 'pending' || j.status === 'working';
 // "Ask about this exercise", a split or an injury: the next message carries it, as "[about: Title | detail] question",
 // so the coach (and the history) knows what it was about.
 let chatAbout = null, chatOlder = [], chatAll = false;
-function askAbout(title, detail){ chatAbout = { title, detail }; showCoach(); document.getElementById('chat-in')?.focus(); }
+function askAbout(title, detail, hint){ chatAbout = { title, detail, hint }; showCoach(); document.getElementById('chat-in')?.focus(); }
 function askAboutEx(){
   const ex = activeEx(), u = unitOf(ex);
   const done = setsFor(ex).filter(s => num(s.w) != null || num(s.r) != null).map(s => (num(s.w) != null ? fmtW(num(s.w), u) + ' × ' : '') + (s.r || '–'));
@@ -286,7 +286,7 @@ function showCoach(focus){
   const about = chatAbout ? `<div class="chat-about"><div><b>About: ${esc(chatAbout.title)}</b>${chatAbout.detail ? `<span>${esc(chatAbout.detail)}</span>` : ''}</div><button type="button" aria-label="Don't attach this" onclick="chatAbout=null; this.parentNode.remove()">&times;</button></div>` : '';
   document.getElementById('root').innerHTML = `<div class="slide coach-page"><div class="coach-head"><h2 class="ex-name">Your coach</h2>${cur ? '<a class="extra-link" onclick="goHome()">&lsaquo; Back to your workout</a>' : ''}</div>
     <div class="chat-log" id="chat-log" aria-live="polite"><div class="loading">Loading&hellip;</div></div>
-    ${about}<form class="chat-send" onsubmit="sendChat(event)"><textarea id="chat-in" rows="2" aria-label="Message to your coach" placeholder="${chatAbout ? 'Ask about this' : 'e.g. legs are heavy, what should I do today?'}" onkeydown="if(event.key==='Enter' && !event.shiftKey && !('ontouchstart' in window)){ event.preventDefault(); sendChat(event); }"></textarea><button>Send</button></form></div>`;
+    ${about}<form class="chat-send" onsubmit="sendChat(event)"><textarea id="chat-in" rows="2" aria-label="Message to your coach" placeholder="${esc(chatAbout?.hint || (chatAbout ? 'Ask about this' : 'e.g. legs are heavy, what should I do today?'))}" onkeydown="if(event.key==='Enter' && !event.shiftKey && !('ontouchstart' in window)){ event.preventDefault(); sendChat(event); }"></textarea><button>Send</button></form></div>`;
   loadChat();
 }
 // "Read the full review": scroll to it (going back further if it's older than what's loaded) and mark it
