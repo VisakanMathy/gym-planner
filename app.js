@@ -707,7 +707,7 @@ async function finishSession(){
   const { error } = await db.from('activities').update({ status:'done', duration_min: (mins!=null && mins < 300) ? Math.max(mins,1) : null, data }).eq('id', d.id);
   if(error) return toast(error.message, true);
   clearLocal(CUR_KEY); cur = null;
-  toast('Saved'); await loadAll(); showHistory();
+  toast('Saved'); await loadAll(); showHistory(id);
 }
 
 function videoUrl(term){ return 'https://www.youtube.com/results?search_query='+encodeURIComponent(/form/i.test(term) ? term : term+' form'); }
@@ -995,39 +995,93 @@ function setLines(sets){
     return { name, text:(w.length ? fmtKg(Math.max(...w))+' × ' : '') + reps, done:ss[0].done, note:ss[0].note, logged:ss.some(s => s.weight_kg!=null || s.reps!=null || s.seconds!=null) };
   });
 }
+// A month at a time: dots for what I did each day, and the tapped day's sessions underneath.
+// hist = the month on screen: { month:'2026-12', day:the tapped day or null, first:the first month with anything in it, rows, focus }
+let hist = null, histLoad = 0;
+const addMonths = (m, n) => { const [y, mo] = m.split('-').map(Number), t = y*12 + mo - 1 + n; return `${Math.floor(t/12)}-${String(t%12+1).padStart(2,'0')}`; };
+// focus: a session's id (opened from a done session) or a day; nothing opens the latest day this month
 async function showHistory(focus){
   view='history'; setTabs('history');
-  document.getElementById('root').innerHTML = '<div class="loading">Loading&hellip;</div>';
+  const root = document.getElementById('root'), load = ++histLoad;
+  root.innerHTML = '<div class="loading">Loading&hellip;</div>';
+  const isDay = /^\d{4}-\d\d-\d\d$/.test(focus), id = typeof focus === 'string' && !isDay ? focus : null;
+  const [first, at] = await Promise.all([
+    db.from('activities').select('day').eq('status','done').order('day',{ascending:true}).limit(1),
+    id ? db.from('activities').select('day').eq('id', id).limit(1) : null]);
+  if(load !== histLoad || view !== 'history') return;
+  const error = first.error || at?.error;
+  if(error){ root.innerHTML = `<div class="empty">${esc(error.message)}</div>`; return; }
+  const day = isDay ? focus : at?.data[0]?.day || null;
+  hist = { first:first.data[0]?.day.slice(0,7) || null, focus:id };
+  await loadMonth((day || todayISO()).slice(0,7), day, true);
+}
+async function loadMonth(month, day, pickLatest){
+  const load = ++histLoad;
   const { data, error } = await db.from('activities')
     .select('id,day,type,session_key,title,duration_min,distance_km,effort,notes,source,sets(exercise,set_no,weight_kg,reps,seconds,done,note)')
-    .eq('status','done').order('day',{ascending:false}).order('created_at',{ascending:false}).limit(40);
-  if(error){ document.getElementById('root').innerHTML = `<div class="empty">${esc(error.message)}</div>`; return; }
-  // runs and other sports are logged from here (Garmin fills most of them in)
-  let html = '<div class="finish"><button class="alt" onclick="showLog()">+ Log a run or sport</button></div>';
-  if(!data.length){ html += '<div class="empty">Nothing saved yet.<br>Finish a gym session, or log a run or other sport above.</div>'; }
-  html += '<div class="history-wrap">';
-  for(const a of data){
-    const tag = a.type==='gym' ? (a.session_key==='custom' ? 'Gym' : SESSION_LABEL[a.session_key]||'Gym') : activityName(a.type);
-    const bits = [a.duration_min?a.duration_min+' min':'', a.distance_km?a.distance_km+' km':'', a.effort?'effort '+a.effort+'/10':''].filter(Boolean).join(' · ');
-    html += `<div class="history-entry" data-id="${a.id}"><div class="history-date-row"><span class="history-date">${fmtDay(a.day)}</span><span class="history-tag">${esc(tag)}</span></div>`;
-    if(bits) html += `<div class="history-item"><span class="n">${esc(bits)}</span><span class="w">${a.source==='garmin'?'Garmin':''}</span></div>`;
-    for(const x of setLines(a.sets)){
-      html += `<div class="history-item"><span class="n">${esc(x.name)}${x.done?'':' (not ticked)'}</span><span class="w">${esc(x.text)}</span></div>`;
-      if(x.note) html += `<div class="history-note">${esc(x.note)}</div>`;
-    }
-    if(a.notes) html += `<div class="history-note">${esc(a.notes)}</div>`;
-    html += `<div class="history-actions"><button onclick="deleteActivity('${a.id}')">Delete</button></div></div>`;
+    .eq('status','done').gte('day', month+'-01').lt('day', addMonths(month, 1)+'-01').order('day',{ascending:true}).order('created_at',{ascending:true});
+  if(load !== histLoad || view !== 'history') return;      // I moved on while it loaded
+  hist.going = null;
+  if(error){ if(hist.rows) return toast(error.message, true); document.getElementById('root').innerHTML = `<div class="empty">${esc(error.message)}</div>`; return; }
+  const upTo = data.filter(a => a.day <= todayISO());
+  Object.assign(hist, { month, rows:data, day:day || (pickLatest && upTo.length ? upTo[upTo.length-1].day : null) });
+  renderHistory();
+  const el = hist.focus && data.filter(a => a.day === hist.day).length > 1 && document.querySelector('.history-entry.focus');      // several that day: go to the right one
+  if(el) el.scrollIntoView({ block:'start' });
+}
+function histMonth(n){      // counts from the month being loaded, so quick taps add up
+  const to = addMonths(hist.going || hist.month, n);
+  if(to < hist.first || (n > 0 && to > todayISO().slice(0,7))) return;
+  hist.focus = null; hist.going = to; loadMonth(to, null);
+}
+function histPick(day){ hist.day = day; hist.focus = null; renderHistory(); document.querySelector('.cal-day.sel')?.focus({ preventScroll:true }); }
+const histName = a => a.type==='gym' ? (a.session_key==='custom' ? 'Gym' : SESSION_LABEL[a.session_key]||'Gym') : activityName(a.type);
+const histKind = a => a.type==='gym' ? 'gym' : a.type==='run' ? 'run' : 'other';
+const longDay = d => new Date(d+'T12:00').toLocaleDateString(undefined,{ weekday:'long', day:'numeric', month:'long' });
+function histSummary(rows){
+  const gym = rows.filter(a => a.type==='gym').length, runs = rows.filter(a => a.type==='run'), other = rows.length - gym - runs.length;
+  const km = Math.round(runs.reduce((t, a) => t + (Number(a.distance_km) || 0), 0) * 10) / 10;
+  return [gym && gym + ' gym', runs.length && `${runs.length} run${runs.length===1?'':'s'}${km ? ` (${km} km)` : ''}`, other && other + ' other'].filter(Boolean).join(' · ');
+}
+function historyEntry(a){
+  const bits = [a.duration_min?a.duration_min+' min':'', a.distance_km?a.distance_km+' km':'', a.effort?'effort '+a.effort+'/10':''].filter(Boolean).join(' · '), name = histName(a);
+  let html = `<div class="history-entry${a.id===hist.focus ? ' focus' : ''}"><div class="history-date-row"><span class="history-date"><i class="cal-dot ${histKind(a)}"></i>${esc(name)}</span><span class="history-bits">${esc(bits)}</span></div>`;
+  const sub = [a.title && a.title !== name ? a.title : '', a.source==='garmin' ? 'Garmin' : ''].filter(Boolean).join(' · ');
+  if(sub) html += `<div class="history-sub">${esc(sub)}</div>`;
+  for(const x of setLines(a.sets)){
+    html += `<div class="history-item"><span class="n">${esc(x.name)}${x.done?'':' (not ticked)'}</span><span class="w">${esc(x.text)}</span></div>`;
+    if(x.note) html += `<div class="history-note">${esc(x.note)}</div>`;
   }
-  html += `</div><p class="credit"><a onclick="signOut()">Sign out</a></p>`;
-  document.getElementById('root').innerHTML = html;
-  const at = typeof focus === 'string' && document.querySelector(`.history-entry[data-id="${focus}"]`);      // opened from a done session
-  if(at){ at.classList.add('focus'); at.scrollIntoView({ block:'center' }); }
+  if(a.notes) html += `<div class="history-note">${esc(a.notes)}</div>`;
+  return html + `<div class="history-actions"><button onclick="deleteActivity('${a.id}')">Delete</button></div></div>`;
+}
+function renderHistory(){
+  const { month, day, rows, first } = hist, today = todayISO(), byDay = {};
+  for(const a of rows) (byDay[a.day] = byDay[a.day] || []).push(a);
+  const start = new Date(month+'-01T12:00'), blanks = (start.getDay() + 6) % 7, days = new Date(start.getFullYear(), start.getMonth()+1, 0).getDate();
+  let cells = '<span></span>'.repeat(blanks);
+  for(let n = 1; n <= days; n++){
+    const d = `${month}-${String(n).padStart(2,'0')}`, done = byDay[d] || [];
+    cells += `<button class="cal-day${d===today?' today':''}${d===day?' sel':''}" aria-pressed="${d===day}"${d===today?' aria-current="date"':''}${d>today && !done.length?' disabled':''}
+      aria-label="${esc(longDay(d) + ': ' + (done.map(histName).join(', ') || 'nothing logged'))}" onclick="histPick('${d}')">${n}<span>${done.slice(0,3).map(a => `<i class="cal-dot ${histKind(a)}"></i>`).join('')}</span></button>`;
+  }
+  const arrow = (n, label, off, pts) => `<button class="cal-nav" aria-label="${label}"${off?' disabled':''} onclick="histMonth(${n})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="${pts}"/></svg></button>`;
+  const below = day ? `<h3 class="cal-title">${esc(longDay(day))}</h3>${(byDay[day] || []).map(historyEntry).join('')
+        || `<p class="cal-note">Nothing logged this day.${day <= today ? ` <button class="cal-add" onclick="showLog('${day}')">Log something</button>` : ''}</p>`}`
+    : `<p class="cal-note">${!first ? 'Nothing saved yet. Finish a gym session, or log a run or other sport.' : rows.length ? esc(histSummary(rows)) + '. Tap a day to see it.' : 'Nothing logged this month.'}</p>`;
+  document.getElementById('root').innerHTML = `
+    <div class="cal-head"><h2 aria-live="polite">${esc(start.toLocaleDateString(undefined,{ month:'long', year:'numeric' }))}</h2>
+      ${arrow(-1, 'Previous month', !first || month <= first, '15 18 9 12 15 6')}${arrow(1, 'Next month', month >= today.slice(0,7), '9 18 15 12 9 6')}
+      <button class="cal-log" onclick="showLog()">+ Log</button></div>
+    <div class="cal"><div class="cal-grid cal-dow" aria-hidden="true">${['M','T','W','T','F','S','S'].map(x => `<span>${x}</span>`).join('')}</div><div class="cal-grid">${cells}</div></div>
+    <div class="cal-key"><span><i class="cal-dot gym"></i>Gym</span><span><i class="cal-dot run"></i>Run</span><span><i class="cal-dot other"></i>Other sports</span></div>
+    ${below}<p class="credit"><a onclick="signOut()">Sign out</a></p>`;
 }
 async function deleteActivity(id){
   if(!confirm('Delete this entry? This can\'t be undone.')) return;
   const { error } = await db.from('activities').delete().eq('id', id);
   if(error) return toast(error.message, true);
-  await loadAll(); showHistory();
+  const day = hist.day; await loadAll(); showHistory(day);
 }
 
 // ---------------------------------------------------------------- log another sport
@@ -1041,7 +1095,7 @@ function activityKey(name){
   const k = slugify(name).slice(0,40).replace(/-+$/,''), mine = MY_ACTS.find(a => a.key === k || slugify(a.name) === k);
   return !k ? 'other' : mine ? mine.key : Object.hasOwn(ALSO_CALLED, k) ? ALSO_CALLED[k] : k;
 }
-function showLog(){
+function showLog(day){
   view='log'; setTabs('log');
   const opts = MY_ACTS.map(a => `<option value="${esc(a.key)}">${esc(a.name)}</option>`).join('') + '<option value="">Something else</option>';
   document.getElementById('root').innerHTML = `
@@ -1051,7 +1105,7 @@ function showLog(){
       <div class="form">
         <label>Type<select id="lg-type" onchange="document.getElementById('lg-else').hidden = !!this.value">${opts}</select></label>
         <label id="lg-else"${MY_ACTS.length ? ' hidden' : ''}>What was it?<input id="lg-name" maxlength="60" placeholder="e.g. Kayaking"></label>
-        <label>Date<input id="lg-day" type="date" value="${todayISO()}"></label>
+        <label>Date<input id="lg-day" type="date" value="${day || todayISO()}"></label>
         <div class="form-row">
           <label>Minutes<input id="lg-min" inputmode="numeric" placeholder="45"></label>
           <label>Distance (km)<input id="lg-km" inputmode="decimal" placeholder="optional"></label>
@@ -1060,7 +1114,7 @@ function showLog(){
         <label>Notes<textarea id="lg-notes" rows="3" placeholder="e.g. intervals 6×800m, legs heavy after football"></textarea></label>
       </div>
       <div class="finish"><button onclick="saveLog()">Save</button></div>
-      <a class="extra-link" onclick="showHistory()">Back to history</a>
+      <a class="extra-link" onclick="showHistory(${day ? `'${day}'` : ''})">Back to history</a>
     </div>`;
 }
 async function saveLog(){
@@ -1072,7 +1126,7 @@ async function saveLog(){
                 title:name };
   const { error } = await db.from('activities').insert(row);
   if(error) return toast(error.message, true);
-  toast('Saved'); showHistory();
+  toast('Saved'); showHistory(row.day);
 }
 
 // ---------------------------------------------------------------- swipe between cards
