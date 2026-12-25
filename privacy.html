@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- Has to stay true: update this page and its date in the same change as any change to what data is kept, where, or who handles it (see README.md) -->
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gym planner: privacy</title>
+<style>
+  body { margin:0; background:#f5f3ed; color:#1f2420; font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+  main { max-width:640px; margin:0 auto; padding:32px 20px 60px; }
+  h1 { font-size:26px; margin:0 0 4px; } h2 { font-size:18px; margin:28px 0 6px; } p, ul { margin:0 0 10px; } ul { padding-left:20px; } a { color:#4c6a52; }
+</style>
+</head>
+<body><main>
+<h1>Gym planner: privacy</h1>
+<p>Last updated 25 December 2026</p>
+<p>Gym planner is a personal training planner. You need an account to use it. It has no adverts or tracking, and your data is never sold.</p>
+<h2>What it keeps</h2>
+<p>Your sign-in email, and what you put in or connect: your training plan, workouts, activities, goals, injuries and messages with the coach. If Garmin is connected, that includes your activities, sleep, heart rate and recovery figures. It's stored with Supabase, and each account can only read its own data.</p>
+<h2>If you connect Google Calendar</h2>
+<p>Connecting is optional. The app asks Google for permission to:</p>
+<ul>
+<li>see your email address, to show you which account is connected</li>
+<li>make a calendar called Training, and see, add, change and delete events in it</li>
+</ul>
+<p>It can't see your other calendars. It sends Google only the name and time of your sessions. From the Training calendar, it reads event names and times, so that changes you make there update your plan.</p>
+<p>It keeps your email address, the times and names of those events, and the key Google gives it, which is encrypted.</p>
+<h2>Who else handles it</h2>
+<ul>
+<li><b>Supabase</b> stores the data and runs the calendar connection.</li>
+<li><b>Anthropic</b> provides the AI model behind the coach. To answer you, the coach is given your training data. That includes sessions you moved or added in the Training calendar, and the names and times of events there that aren't in your plan yet.</li>
+<li><b>Garmin</b> is where activity and recovery data comes from, if it's connected. Nothing is sent to Garmin.</li>
+<li><b>Telegram</b> carries your messages, if you talk to the coach there.</li>
+<li><b>GitHub</b> hosts the app's pages.</li>
+<li><b>The developer's computer</b> runs the coach and the Garmin sync, so it handles this data too and keeps working copies.</li>
+</ul>
+<p>Data from Google is used only to keep your calendar and training plan in step and to let the coach help you with that plan. It isn't used for adverts or sold. Gym planner's use of information received from Google APIs follows the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+<h2>Stopping and deleting</h2>
+<p>Choose Disconnect under Profile, Integrations, Google Calendar. That deletes the stored key and connection details, and you can choose to remove upcoming sessions from your calendar. Sessions already in your plan stay there. You can also remove access in your <a href="https://myaccount.google.com/connections">Google Account</a>.</p>
+<h2>Questions</h2>
+<p>To ask a question or have your data deleted, <a href="https://github.com/visakanmathy/gym-planner/issues">open an issue on GitHub</a>. Issues are public, so please don't include personal details.</p>
+</main></body>
+</html>
