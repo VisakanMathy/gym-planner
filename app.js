@@ -273,7 +273,7 @@ let chatMsgs = [], chatJobs = [], chatPoll = null;
 const chatBusy = j => j.status === 'pending' || j.status === 'working';
 // "Ask about this exercise", a split or an injury: the next message carries it, as "[about: Title | detail] question",
 // so the coach (and the history) knows what it was about.
-let chatAbout = null, chatOlder = [], chatAll = false;
+let chatAbout = null, chatAll = false;
 function askAbout(title, detail, hint){ chatAbout = { title, detail, hint }; showCoach(); document.getElementById('chat-in')?.focus(); }
 function askAboutEx(){
   const ex = activeEx(), u = unitOf(ex);
@@ -282,11 +282,13 @@ function askAboutEx(){
 }
 let chatFocus = null, chatReviews = [];
 function showCoach(focus){
-  view = 'coach'; setTabs('coach'); chatOlder = []; chatAll = false; chatFocus = typeof focus === 'string' ? focus : null;
+  view = 'coach'; setTabs('coach'); chatMsgs = []; chatAll = false; chatLoad++; chatFocus = typeof focus === 'string' ? focus : null;
   const about = chatAbout ? `<div class="chat-about"><div><b>About: ${esc(chatAbout.title)}</b>${chatAbout.detail ? `<span>${esc(chatAbout.detail)}</span>` : ''}</div><button type="button" aria-label="Don't attach this" onclick="chatAbout=null; this.parentNode.remove()">&times;</button></div>` : '';
   document.getElementById('root').innerHTML = `<div class="slide coach-page"><div class="coach-head"><h2 class="ex-name">Your coach</h2>${cur ? '<a class="extra-link" onclick="goHome()">&lsaquo; Back to your workout</a>' : ''}</div>
     <div class="chat-log" id="chat-log" aria-live="polite"><div class="loading">Loading&hellip;</div></div>
+    <button type="button" class="chat-new" id="chat-new" onclick="chatToEnd()" hidden>New messages &darr;</button>
     ${about}<form class="chat-send" onsubmit="sendChat(event)"><textarea id="chat-in" rows="2" aria-label="Message to your coach" placeholder="${esc(chatAbout?.hint || (chatAbout ? 'Ask about this' : 'e.g. legs are heavy, what should I do today?'))}" onkeydown="if(event.key==='Enter' && !event.shiftKey && !('ontouchstart' in window)){ event.preventDefault(); sendChat(event); }"></textarea><button>Send</button></form></div>`;
+  document.getElementById('chat-log').addEventListener('scroll', () => { if(chatMsgs.length && chatAtEnd()) chatSeen(); }, { passive:true });
   loadChat();
 }
 // "Read the full review": scroll to it (going back further if it's older than what's loaded) and mark it
@@ -301,39 +303,67 @@ async function chatEarlier(){
   const first = chatMsgs[0]; if(!first) return;
   const { data, error } = await db.from('messages').select('id,role,text,channel,created_at').lt('created_at', first.created_at).order('created_at', { ascending:false }).limit(30);
   if(error) return toast(error.message, true);
+  if(chatMsgs[0] !== first) return;                            // the chat was reopened meanwhile
   const older = (data||[]).slice().reverse(); if(older.length < 30) chatAll = true;
-  chatOlder = [...older, ...chatOlder];
   const el = document.getElementById('chat-log'), below = el.scrollHeight - el.scrollTop;
   chatMsgs = [...older, ...chatMsgs];
   drawChat(); el.scrollTop = el.scrollHeight - below;          // stay where I was reading
 }
 // a dot on the Coach tab when the coach has said something since I last looked (here or on Telegram)
 const SEEN_KEY = 'chatSeen';
-async function chatDot(){
-  const { data } = await db.from('messages').select('role,created_at').order('created_at', { ascending:false }).limit(1);
+async function chatDot(last){
+  const { data } = last ? { data:[last] } : await db.from('messages').select('role,created_at').order('created_at', { ascending:false }).limit(1);
   const dot = document.querySelector('#btn-coach i'); if(!dot) return;
   dot.hidden = !(data?.[0]?.role === 'agent' && data[0].created_at > (localStorage.getItem(SEEN_KEY) || ''));
 }
-async function loadChat(){
+// Kept in step while it's open and on screen: every 2s while the coach is answering, otherwise every 15s, and straight
+// away on coming back to the app (messages also arrive from Telegram, session reviews and Garmin nudges).
+let chatLoad = 0;                                       // only the newest load counts, a slow older one is dropped
+const chatAtEnd = () => { const el = document.getElementById('chat-log'); return !el || el.scrollHeight - el.scrollTop - el.clientHeight < 60; };
+function chatSeen(){
+  const last = chatMsgs[chatMsgs.length-1]; if(!last || document.hidden) return;
+  const btn = document.getElementById('chat-new'); if(btn) btn.hidden = true;
+  if(localStorage.getItem(SEEN_KEY) === last.created_at) return;
+  localStorage.setItem(SEEN_KEY, last.created_at); chatDot(last);
+}
+function chatToEnd(){ const el = document.getElementById('chat-log'); if(el) el.scrollTop = el.scrollHeight; chatSeen(); }
+async function loadChat(toEnd){
+  const load = ++chatLoad; clearTimeout(chatPoll);
   const since = new Date(Date.now() - 14*864e5).toISOString().slice(0,10);
-  const [{ data:m, error }, { data:j }, { data:acts }] = await Promise.all([
+  const [{ data:m, error }, { data:j, error:e2 }, { data:acts, error:e3 }] = await Promise.all([
     db.from('messages').select('id,role,text,channel,created_at').order('created_at', { ascending:false }).limit(30),
     db.from('coach_jobs').select('id,kind,status,input,output,created_at').in('kind', ['chat','approve']).neq('status', 'closed').order('created_at', { ascending:false }).limit(10),
     db.from('activities').select('id,day,session_key,data').eq('type','gym').eq('status','done').gte('day', since).order('day', { ascending:false }).limit(20)]);
-  if(view !== 'coach') return;
-  if(error){ const el = document.getElementById('chat-log'); if(el) el.innerHTML = `<div class="empty">${esc(error.message)}</div>`; return; }
-  const latest = (m||[]).reverse(); if(!m || m.length < 30) chatAll = true;
-  chatMsgs = [...chatOlder.filter(x => !latest.some(y => y.id === x.id)), ...latest]; chatJobs = j||[];
-  chatReviews = (acts||[]).filter(a => a.data?.review?.suggest?.length && !a.data.review.decided).reverse();
-  if(chatMsgs.length) localStorage.setItem(SEEN_KEY, chatMsgs[chatMsgs.length-1].created_at);
-  chatDot();
+  const el = document.getElementById('chat-log'); if(view !== 'coach' || !el || load !== chatLoad) return;
+  const again = ms => { if(!document.hidden) chatPoll = setTimeout(loadChat, ms); };
+  if(error){                                            // a dropped connection: keep what's on screen and try again
+    if(!chatMsgs.length) el.innerHTML = `<div class="empty">${esc(error.message)}</div>`;
+    if(toEnd) chatToEnd();
+    return again(15000);
+  }
+  const latest = (m||[]).reverse(), before = chatMsgs[chatMsgs.length-1], end = toEnd || !before || chatAtEnd();
+  if(latest.length < 30) chatAll = true;
+  // keep the earlier messages already loaded, unless so many are new that there'd be a gap
+  const joins = chatMsgs.some(x => latest.some(y => y.id === x.id));
+  if(before && !joins && latest.length === 30) chatAll = false;
+  chatMsgs = [...(joins ? chatMsgs.filter(x => x.created_at <= latest[0].created_at && !latest.some(y => y.id === x.id)) : []), ...latest];
+  if(!e2) chatJobs = j||[];
+  if(!e3) chatReviews = (acts||[]).filter(a => a.data?.review?.suggest?.length && !a.data.review.decided).reverse();
+  const last = chatMsgs[chatMsgs.length-1];
   // answered and nothing left to decide: done with
   const over = chatJobs.filter(x => !chatBusy(x) && !(x.kind === 'chat' && x.status === 'done' && x.output?.suggest && !x.output?.decided)).map(x => x.id);
   if(over.length) db.from('coach_jobs').update({ status:'closed' }).in('id', over).then(() => {});
   drawChat();
+  if(end) chatToEnd();
+  else if(last && last.id !== before.id) document.getElementById('chat-new').hidden = false;      // reading further up: say so, don't jump
+  if(last) chatDot(last);
   if(chatFocus) focusReview();
-  clearTimeout(chatPoll); if(chatJobs.some(chatBusy) || chatReviews.some(a => reviewAsked.has(a.id))) chatPoll = setTimeout(loadChat, 2000);
+  again(chatJobs.some(chatBusy) || chatReviews.some(a => reviewAsked.has(a.id)) ? 2000 : 15000);
 }
+document.addEventListener('visibilitychange', () => {
+  if(document.hidden) return clearTimeout(chatPoll);
+  if(loaded) view === 'coach' ? loadChat() : chatDot();
+});
 function drawChat(){
   const el = document.getElementById('chat-log'); if(!el) return;
   const time = iso => new Date(iso).toLocaleString([], { weekday:'short', hour:'2-digit', minute:'2-digit' });
@@ -351,8 +381,9 @@ function drawChat(){
     + (reviewAsked.has(a.id) ? '<p class="chat-wait">Sent, the coach is on it…</p>' : `<div><button class="go" onclick="reviewDecide('${a.id}', true)">Do it</button><button onclick="reviewDecide('${a.id}', false)">No</button></div>`) + '</div>').join('');
   const busy = chatJobs.filter(chatBusy).reverse().map(x => `<div class="chat-msg coach typing"><p>${x.output?.partial ? esc(x.output.partial) : isWaiting(x) ? esc(WAITING) : 'Thinking&hellip;'}</p></div>`).join('');
   const earlier = chatMsgs.length && !chatAll ? '<button class="chat-earlier" onclick="chatEarlier()">Show earlier messages</button>' : '';
-  el.innerHTML = earlier + (chatMsgs.length || busy ? chatMsgs.map(bubble).join('') : '<p class="ex-detail">Ask about today\'s session, a niggle, or a change to your plan. Same coach as on Telegram.</p>') + fromReviews + offers + busy;
-  el.scrollTop = el.scrollHeight;
+  const html = earlier + (chatMsgs.length || busy ? chatMsgs.map(bubble).join('') : '<p class="ex-detail">Ask about today\'s session, a niggle, or a change to your plan. Same coach as on Telegram.</p>') + fromReviews + offers + busy;
+  if(el.drawn === html) return;                          // nothing new: leave the page (and any selected text) alone
+  const top = el.scrollTop; el.innerHTML = el.drawn = html; el.scrollTop = top;
 }
 async function sendChat(e){
   e?.preventDefault();
@@ -364,7 +395,7 @@ async function sendChat(e){
   chatAbout = null; document.querySelector('.chat-about')?.remove(); box.placeholder = 'e.g. legs are heavy, what should I do today?';
   const { error:e2 } = await db.from('coach_jobs').insert({ kind:'chat', input:{ text } });
   if(e2) toast('Saved, but the coach wasn\'t asked: ' + e2.message, true);
-  loadChat();
+  loadChat(true);
 }
 async function chatDecide(id, ok){
   const { error } = await db.from('coach_jobs').insert({ kind:'approve', input:{ chat:id, ok } });
