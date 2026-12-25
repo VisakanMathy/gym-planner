@@ -68,7 +68,7 @@ def knowledge(today=None):
 def data(today=None):
     import snapshot
     import weekplan
-    return snapshot.summary(snapshot.bundle(today or dt.date.today())) + weekplan.coming_up(today)
+    return snapshot.summary(snapshot.bundle(today or dt.date.today())) + weekplan.coming_up(today) + weekplan.in_calendar()
 
 
 def build(today=None):

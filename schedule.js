@@ -14,7 +14,7 @@ const dayGap = (a, b) => Math.round((new Date(b + 'T12:00') - new Date(a + 'T12:
 const wday = iso => (new Date(iso + 'T12:00').getDay() + 6) % 7;                                    // Monday = 0
 const weekOf = iso => addDays(iso, -wday(iso));
 const partOf = h => h < 12 ? 'morning' : h < 14 ? 'lunch' : h < 17 ? 'afternoon' : 'evening';
-const byTime = (a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : PARTS.indexOf(a.part) - PARTS.indexOf(b.part);
+const byTime = (a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : PARTS.indexOf(a.part) - PARTS.indexOf(b.part) || (a.start && b.start ? a.start < b.start ? -1 : a.start > b.start ? 1 : 0 : 0);
 const sameKind = (a, b) => a.type === b.type && (a.type !== 'gym' || a.session_key === b.session_key);
 
 // When I normally do something, from what I've logged: the usual part of the day, how often on each weekday, how long

@@ -35,7 +35,7 @@ function toast(msg, bad){ const t=document.getElementById('toast'); t.textConten
 async function start(){
   const { data:{ session:s } } = await db.auth.getSession();
   if(!s){ return showLogin(); }
-  await loadAll();
+  await loadAll(); backFromGoogle();
 }
 db.auth.onAuthStateChange((ev) => { if(ev === 'SIGNED_IN' && !loaded) loadAll(); });
 
@@ -75,7 +75,7 @@ async function loadAll(){
     db.from('activities').select('session_key,day').eq('type','gym').eq('status','done').gte('day', mondayISO()),
     db.from('profile_activities').select('id,key,name,status,often,days,months').order('created_at').order('id'),
     db.from('profile_goals').select('activity_id,goal,due').order('position').order('id'),
-    fetchSched(),
+    fetchSched(), loadFlags(),
   ]);
   const err = e1||e2||e3||e4||e5||e6||e7;
   if(err){ document.getElementById('root').innerHTML = `<div class="empty">Couldn't load your data.<br>${esc(err.message)}</div>`; return; }
@@ -133,7 +133,7 @@ function startPreview(p){ endPreview(); preview = Object.assign({ state:emptyDra
 function endPreview(){ if(preview){ idx = preview.back; preview = null; stopTick(); Object.assign(timer, { running:false, key:'', remaining:0, total:0 }); } }   // the session's own timer comes back from localStorage
 function draft(){ return preview ? preview.state : cur; }
 // the exercises in the open session: the plan day's cards (if any) followed by anything added on the go
-function list(){ if(preview) return preview.items; if(!cur) return []; return (cur.mode==='plan' ? (PLAN[cur.session_key]||[]) : []).concat(cur.items||[]); }
+function list(){ if(preview) return preview.items; if(!cur) return []; return (cur.mode==='plan' ? (cur.fit?.keep ? fitSlots(PLAN[cur.session_key]||[], cur.fit.keep) : PLAN[cur.session_key]||[]) : []).concat(cur.items||[]); }
 function sessTitle(){ return !cur ? '' : cur.mode==='plan' ? (SPLIT?.days.includes(cur.session_key) ? `${SPLIT.name}: ${SESSION_LABEL[cur.session_key]||cur.session_key}` : (SESSION_LABEL[cur.session_key]||cur.session_key)+' day') : 'Built as I go'; }
 function readLocal(day){ try { return JSON.parse(localStorage.getItem('gym-draft-'+day) || 'null'); } catch(e){ return null; } }
 function writeLocal(day, d){ try { localStorage.setItem('gym-draft-'+day, JSON.stringify(d)); } catch(e){} }
@@ -239,11 +239,11 @@ function showStart(){
   const today = comingUp().filter(r => r.type === 'gym' && r.day === todayISO()).map(r => r.session_key);
   const play = (name, call) => `<button class="sess-play" aria-label="Start ${esc(name)}" onclick="${call}"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></button>`;
   // the name opens what's in it (or the coach's review once it's done); play starts it, done or not. Only what's planned for today stands out
-  const row = d => { const name = SESSION_LABEL[d]||d, done = doneThisWeek[d], mins = about({ type:'gym', session_key:d });
+  const row = d => { const name = SESSION_LABEL[d]||d, done = doneThisWeek[d], mins = about({ type:'gym', session_key:d }), f = done ? null : fitToday(d), n = f?.keep ? fitSlots(PLAN[d], f.keep).length : PLAN[d].length;
     return `<div class="sess-item ${today.includes(d) ? 'on' : ''}" data-day="${d}"><div class="sess-top"><button class="sess" aria-expanded="false" onclick="openSess('${d}')"><span>${esc(name)}
-      ${done ? `<b>&#10003; done ${esc(fmtDay(done))}</b>` : `<small>${PLAN[d].length} exercise${PLAN[d].length === 1 ? '' : 's'}${mins ? ', ' + mins.toLowerCase() : ''}</small>`}</span>${done ? `<span class="sess-more">Review
+      ${done ? `<b>&#10003; done ${esc(fmtDay(done))}</b>` : `<small>${n} exercise${n === 1 ? '' : 's'}${f ? `, fitted to ${fmtMins(f.mins)}` : mins ? ', ' + mins.toLowerCase() : ''}</small>`}</span>${done ? `<span class="sess-more">Review
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></span>` : ''}</button>${play(done ? name + ' again' : name, `startSession('plan','${d}')`)}</div>${mine.includes(d) && SPLIT && !done ? planBar(d) : ''}
-    <div class="pd-sum" hidden>${done ? '' : pdSummary(PLAN_META, d)}</div></div>`; };
+    <div class="pd-sum" hidden>${done ? '' : f?.keep ? `<p>${esc(f.note)}</p>${pdSummary({ ...PLAN_META, days:{ ...PLAN_META.days, [d]:fitSlots(PLAN_META.days[d], f.keep) } }, d)}` : pdSummary(PLAN_META, d)}</div></div>`; };
   const custom = `<div class="sess-item"><div class="sess-top"><span class="sess"><span>Build as I go<small>Pick exercises as you do them</small></span></span>${play('and build as I go', "startSession('custom')")}</div></div>`;
   document.getElementById('root').innerHTML = `
     <div class="slide">
@@ -267,11 +267,15 @@ function showStart(){
 async function startSession(mode, key){
   endPreview();
   cur = Object.assign(emptyDraft(), { mode, session_key: mode==='plan' ? key : 'custom', day: todayISO(), started_at: new Date().toISOString() });
+  const f = mode === 'plan' && fitToday(key); if(f?.keep) cur.fit = { mins:f.mins, keep:f.keep };      // I only have so long today
   cur.saved_at = Date.now(); writeLocal(CUR_KEY, cur);
   idx=0; dir=1; pickGroups=[];
   pushDraft();
   goHome();
 }
+// today's planned one of a session, when the coach has fitted it to the time I have
+const fitToday = key => { const f = fitOf(comingUp().find(r => r.type === 'gym' && r.session_key === key && r.day === todayISO())); return f && !f.failed ? f : null; };
+function wholeSession(){ const at = list()[idx]?.id; delete cur.fit; saveState(); idx = Math.max(0, list().findIndex(x => x.id === at)); renderSlide(); toast('Full session'); }
 async function discardSession(){
   if(!cur) return;
   if(!confirm(`Discard this ${sessTitle()} session? Nothing from it will be saved.`)) return;
@@ -840,6 +844,7 @@ function renderSlide(){
     ${preview ? preview.head : ''}
     <div class="counter">${STAGE_LABEL[ex.stage]||''} &middot; ${idx+1} of ${list.length}</div>
     ${dots}
+    ${!preview && cur.fit ? `<div class="fit-line"><span>Fitted to ${fmtMins(cur.fit.mins)}</span><button onclick="wholeSession()">Do the full session</button></div>` : ''}
     <div class="slide" style="--enter:${enter}">
       ${switcher}
       <span class="stage-badge stage-${ex.stage}">${STAGE_LABEL[ex.stage]||''}</span>

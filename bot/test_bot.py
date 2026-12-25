@@ -599,6 +599,63 @@ class Research(unittest.TestCase):
         self.assertFalse(g["sources"][0]["confirmed"])
 
 
+class FitToTime(unittest.TestCase):
+    SLOTS = [{"id": "l:cardio", "stage": "warmup", "detail": "3 minutes"}, {"id": "l:squat", "stage": "main", "detail": "4 x 6-8", "rest": 120},
+             {"id": "l:split", "stage": "main", "detail": "3 x 8 each leg", "rest": 90}, {"id": "l:calf", "stage": "main", "detail": "3 x 12"}, {"id": "l:calm", "stage": "cooldown", "detail": "45 sec each side"}]
+    ROW = {"id": "r", "day": "2026-12-30", "part": "evening", "type": "gym", "session_key": "l", "title": "Lower", "mins": 20, "details": None}
+
+    def setUp(self):
+        import fit
+        self.f = fit
+
+    def test_estimates(self):
+        s = self.f.seconds
+        self.assertEqual([s(self.SLOTS[0]), s(self.SLOTS[1]), s(self.SLOTS[2]), s(self.SLOTS[4])], [195, 4*32+3*120+75, 3*64+2*90+75, 105])
+        self.assertLess(s(self.SLOTS[1], 2), s(self.SLOTS[1]))
+        self.assertEqual(s({"stage": "warmup", "detail": "2 rounds of 10"}), 2*40+10+15)
+
+    def test_too_long_goes_back_and_the_split_is_untouched(self):
+        whole = json.dumps({"keep": [{"slot": s["id"]} for s in self.SLOTS], "note": "All of it."})
+        short = json.dumps({"keep": [{"slot": "l:cardio"}, {"slot": "l:squat", "sets": 3}], "note": "Squats matter most."})
+        asked, answers = [], [whole, short]
+        got = self.f.fit(self.ROW, self.SLOTS, None, lambda p, kind: asked.append(p) or answers.pop(0), "ctx")
+        self.assertEqual((got["keep"], len(asked)), ({"l:cardio": None, "l:squat": 3}, 2))
+        self.assertIn("over the 20", asked[1])
+        with self.assertRaises(ValueError):
+            self.f.fit(self.ROW, self.SLOTS, None, lambda p, kind: whole, "ctx")
+        self.assertEqual(self.SLOTS[1]["detail"], "4 x 6-8")
+
+    def test_bad_answers(self):
+        for bad in ({"keep": [{"slot": "x"}], "note": "a"}, {"keep": [{"slot": "l:cardio"}], "note": "a"}, {"keep": [{"slot": "l:squat"}]}):
+            with self.assertRaises(ValueError):
+                self.f.parse(json.dumps(bad), self.SLOTS)
+        self.assertEqual(self.f.parse('{"keep":[{"slot":"l:squat","sets":9}],"note":"a"}', self.SLOTS)[0], {"l:squat": 5})
+        self.assertEqual(self.f.parse('{"note":"Easy 4 km."}', []), (None, "Easy 4 km."))
+
+    def test_done_again_only_when_the_time_or_session_changes(self):
+        plan = {"days": {"l": self.SLOTS}}
+        done = {**self.ROW, "fit": {"basis": self.f.basis(self.ROW, self.SLOTS)}}
+        self.assertEqual([bool(self.f.due([r], plan)) for r in (self.ROW, done, {**done, "mins": 30}, {**self.ROW, "mins": None})], [True, False, True, False])
+        self.assertTrue(self.f.due([done], {"days": {"l": self.SLOTS[:2]}}))
+
+    def test_the_coach_can_set_it(self):
+        w = actions.weekplan
+        ok = lambda **o: w.problem({"op": "schedule", **o}, dt.date(2026, 12, 25))
+        self.assertIsNone(ok(id="3f2a91bc", mins=45)); self.assertIsNone(ok(id="3f2a91bc", mins=0))
+        self.assertTrue(ok(id="3f2a91bc", mins=5)); self.assertTrue(ok(id="3f2a91bc", mins="45")); self.assertTrue(ok(add="swim", mins=45))
+        ops, _ = w.fill([{"op": "schedule", "id": "3f2a91bc", "mins": 45}, {"op": "schedule", "id": "77aa0011", "day": "2026-12-29", "part": "lunch", "mins": 30}], WeekPlan.ROWS, WeekPlan.PLAN, [])
+        self.assertEqual([w.describe(o) for o in ops], ["Lower, Fri 25 Dec, morning: 45 min", "Football: Mon 28 Dec, evening → Tue 29 Dec, lunch, 30 min"])
+        import sb
+        sent, was, mine = [], sb.call, sb.mine
+        sb.call, sb.mine = lambda m, p, b=None, **k: sent.append(b) or (200, [1]), lambda t, q="", uid=None: t
+        try:
+            w.save(ops)
+        finally:
+            sb.call, sb.mine = was, mine
+        self.assertEqual(sent[0], {"mins": 45, "fit": None})            # its notes and day stay
+        self.assertEqual((sent[1]["mins"], sent[1]["day"]), (30, "2026-12-29"))
+
+
 class ApplySuggestions(unittest.TestCase):
     def test_only_an_activitys_conversation_says_how(self):
         import topics
@@ -660,6 +717,21 @@ class WeekPlan(unittest.TestCase):
         self.assertEqual([actions.describe(o) for o in ops], ["Lower: Fri 25 Dec, morning → Wed 30 Dec, morning (heavy legs)", "Football: skip Mon 28 Dec, evening", "Home: Thu 31 Dec, lunch", "Swimming: Thu 31 Dec, evening"])
         self.assertEqual(len(notes), 2)
         self.assertFalse(actions.is_auto(ops[0]))
+
+    def test_an_event_of_mine_goes_in_at_its_own_time(self):
+        w = actions.weekplan
+        k = w.ref("abc")
+        events = {k: {"id": "abc", "name": "Jog\nwith Sam", "day": "2026-12-30", "at": "17:30", "mins": 40}}
+        op = {"op": "schedule", "add": "swim", "event": k, "day": "2026-12-26", "part": "lunch"}
+        self.assertIsNone(w.problem(op))
+        self.assertTrue(w.problem({"op": "schedule", "id": "3f2a91bc", "event": k}))
+        self.assertTrue(w.problem({"op": "schedule", "add": "swim", "event": "all of them"}))
+        ops, notes = w.fill([op, {**op, "event": "00000000"}], self.ROWS, self.PLAN, [{"key": "swim", "name": "Swimming"}], events)
+        self.assertEqual((len(ops), len(notes)), (1, 1))
+        self.assertEqual((ops[0]["day"], ops[0]["part"], ops[0]["start"], ops[0]["mins"], ops[0]["google_id"]), ("2026-12-30", "evening", "17:30", 40, "abc"))
+        self.assertEqual(actions.describe(ops[0]), "Swimming: Wed 30 Dec, 17:30, 40 min")
+        self.assertEqual(w.with_parts(ops, {"0": "morning"}), ops)
+        self.assertEqual(w.calendar_lines(events), f'- [{k}] Wed 30 Dec (2026-12-30) at 17:30, 40 min: "Jog\\nwith Sam"')
 
     def test_only_the_part_of_the_day_comes_from_the_app(self):
         ops, _ = self.fill(self.OPS)

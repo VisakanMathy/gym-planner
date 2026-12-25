@@ -127,6 +127,14 @@ create table if not exists schedule (
   created_at   timestamptz not null default now()
 );
 alter table schedule add column if not exists part text check (part in ('morning', 'lunch', 'afternoon', 'evening'));
+-- mins: how long I have for it that day (null: no limit). fit: the coach's version for that time (bot/fit.py)
+alter table schedule add column if not exists mins int check (mins between 10 and 300);
+alter table schedule add column if not exists fit jsonb;
+-- start: an exact time, when I've set one (null: just the part of the day)
+alter table schedule add column if not exists start time;
+-- google_id: the event in my Training calendar it came from, when I added it there
+alter table schedule add column if not exists google_id text;
+create unique index if not exists schedule_google on schedule (user_id, google_id) where google_id is not null;
 alter table schedule add column if not exists slot text;        -- what it was suggested for, e.g. 2026-12-21|gym|lower; null = added by the coach
 create unique index if not exists schedule_slot on schedule (user_id, slot);      -- so nothing is suggested twice
 create index if not exists schedule_day on schedule (user_id, day);
@@ -302,6 +310,62 @@ create table if not exists guides (
 
 -- The guide I've chosen to use for an activity; the coach plans with it. Null = none yet.
 alter table profile_activities add column if not exists guide_id uuid references guides on delete set null;
+
+-- Features switched on for one person while they're being tried. Rows are added by hand.
+create table if not exists feature_flags (
+  user_id     uuid not null references auth.users on delete cascade,
+  flag        text not null,
+  primary key (user_id, flag)
+);
+-- Other apps I've connected. Written only by the service that talks to them (supabase/functions); changed_at: my plan changed since.
+create table if not exists integrations (
+  user_id     uuid not null references auth.users on delete cascade,
+  service     text not null check (service in ('google_calendar')),
+  status      text not null default 'connected' check (status in ('connected', 'problem')),
+  settings    jsonb not null default '{}'::jsonb,
+  last_sync   timestamptz,
+  error       text,
+  changed_at  timestamptz not null default now(),
+  sent        jsonb not null default '{}'::jsonb,      -- what was last put there, so a difference is a change of mine
+  found       jsonb not null default '{}'::jsonb,      -- events of mine there that aren't in the plan; the coach asks about them
+  primary key (user_id, service)
+);
+-- Their sign-ins, encrypted. No policy and no grants: the app can't read this at all.
+create table if not exists integration_secrets (
+  user_id     uuid not null references auth.users on delete cascade,
+  service     text not null,
+  secret      text not null,
+  calendar_id text,
+  primary key (user_id, service)
+);
+alter table integration_secrets enable row level security;
+revoke all on integration_secrets from anon, authenticated;
+grant all on integration_secrets to service_role;
+do $$
+declare t text;
+begin
+  foreach t in array array['feature_flags', 'integrations'] loop
+    execute format('alter table %I enable row level security', t);
+    execute format('drop policy if exists own_rows on %I', t);
+    execute format('create policy own_rows on %I for select to authenticated using (user_id = (select auth.uid()))', t);
+    execute format('revoke all on %I from anon, authenticated', t);
+    execute format('grant select on %I to authenticated', t);
+    execute format('grant all on %I to service_role', t);
+  end loop;
+end $$;
+create or replace function plan_changed() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.integrations set changed_at = now() where user_id = case when tg_op = 'DELETE' then old.user_id else new.user_id end;
+  return null;
+end $$;
+do $$
+declare t text;
+begin
+  foreach t in array array['schedule', 'activities', 'plans', 'profile_activities', 'profile_goals'] loop
+    execute format('drop trigger if exists plan_changed on %I', t);
+    execute format('create trigger plan_changed after insert or update or delete on %I for each row execute function plan_changed()', t);
+  end loop;
+end $$;
 
 -- Row level security: each table only shows the signed-in user's own rows.
 do $$

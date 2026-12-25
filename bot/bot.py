@@ -14,7 +14,7 @@ import datetime as dt, json, os, pathlib, re, subprocess, sys, threading, time, 
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO / "db"), str(REPO / "bot")]
-import sb, actions, nudge, context, issues, jobs, loads, research, suggest, topics, usage, user_profile, weekplan
+import sb, actions, nudge, context, issues, fit, jobs, loads, research, suggest, topics, usage, user_profile, weekplan
 
 STATE = REPO / "coach" / "state"
 CLAUDE = pathlib.Path.home() / ".local" / "bin" / "claude"
@@ -61,6 +61,12 @@ Ops (slot ids from plan.json, exercise ids from exercises.json):
   {"op":"schedule","id":"<id from COMING UP>","day":"YYYY-MM-DD","part":"morning|lunch|afternoon|evening","why":"<short>"}
      (moves something planned; "skip":true instead of day and part leaves it out; "add":"<session key or activity key>"
      instead of id plans something new. Always these four parts of the day, never clock times.)
+  {"op":"schedule","id":"<id>","mins":45,"why":"<short>"}
+     (how long Vis has for it that day, 10 to 300, or 0 for no limit. Can go in a move or an add too. Use it when Vis says things like "I've
+     only got 45 minutes on Wednesday": the session is then fitted to that time by itself, for that day only, so don't change the split for it.)
+  {"op":"schedule","add":"<session key or activity key>","event":"<ref from IN GOOGLE CALENDAR>","why":"<short>"}
+     (Vis said what an event of theirs is, and it's training: this puts it in the plan at the event's own time, so leave out day, part and mins.
+     If it isn't training, just say you'll leave it alone. If it's an activity that isn't in the profile, suggest adding it there first.)
 Use schedule ops when Vis wants to change when things happen: heavy legs, a busy day, football moved. Check the whole
 week still works (rest between leg days, legs clear of football), and send every move it needs in one go.
 Use plan_draft when Vis asks for a new split or a rebuild (new sessions, many swaps). For one additional session that sits
@@ -487,8 +493,11 @@ def session_detail(a):
                      + f" | logged: {', '.join(fmt_set(x) for x in numbers) or 'no numbers'}"
                      + (f" | last time: {', '.join(fmt_set(x) for x in last['sets'])}" if last else "")
                      + (f" | note: {' / '.join(e['notes'])}" if e["notes"] else ""))
+    short = (a.get("data") or {}).get("fit") or {}
+    if short.get("keep"):
+        lines.append(f"Vis only had {short.get('mins')} min, so you fitted the session to that. What you left out isn't skipped: don't mention it as missed.")
     skipped = [x.get("exercise", k).replace("-", " ") for k, x in plan.items()
-               if k.startswith(f"{a.get('session_key')}:") and x.get("stage") == "main" and k not in now]
+               if k.startswith(f"{a.get('session_key')}:") and x.get("stage") == "main" and k not in now and (not short.get("keep") or k in short["keep"])]
     if skipped:
         lines.append("Planned main exercises with nothing logged (skipped): " + ", ".join(skipped))
     return "\n".join(lines)
@@ -580,7 +589,7 @@ def app_jobs():
     jobs.reset()
     while True:
         try:
-            if jobs.work(coach, context.build, log) or issues.work(coach, context.build, log):
+            if jobs.work(coach, context.build, log) or issues.work(coach, context.build, log) or fit.work(coach, context.build, log):
                 continue
         except Exception as e:
             log("app jobs:", e)

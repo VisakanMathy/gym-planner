@@ -11,6 +11,9 @@ Mobile web app that guides gym sessions one exercise at a time. Data (plan, sess
 - `split-sync.js`: what a split needs to be ready, and how edits to the active split are combined with the coach's changes. Tests: `node tools/test_split_sync.mjs`.
 - `db/pull_plan.py` brings the local `plan.json` in line, and the coach runs it before reading or editing the plan; `db/save_draft.py FILE "Name"` adds one from a plan file
 - `loads.js`: what an exercise's weight means for each kind of load (one dumbbell of a pair, the stack, added to bodyweight…); shared by the app and the coach (`bot/loads.py`)
+- `integrations.js`: Profile > Integrations: connect Google Calendar and see how it's going. Only shown to people with the `google-calendar` row in `feature_flags`.
+- `supabase/functions/google-calendar/`: the service behind it, both ways between the plan and a "Training" calendar; `core.js` does the work. Tests: `node --test core.test.js` there. `sh build.sh` after changing `schedule.js`. Put it online: `npx supabase functions deploy google-calendar --use-api --project-ref REF`. Its secrets (`npx supabase secrets set`): GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET (1Password), INTEGRATIONS_KEY, TIMER_KEY, REDIRECTS.
+- `db/calendar_timer.sql`: runs that service once a minute.
 - `privacy.html`: the public privacy page, which Google links to from its sign-in screen. **Update it, and its date, in the same change** whenever this changes: what data is kept or where, who handles it (Supabase, the AI model, Telegram, GitHub, Google, Garmin…), what we ask Google for, or how to disconnect and delete.
 - `db/schema.sql`: database tables and row-level security
 - `db/user_profile.py`: the profile (about me, home equipment, activities, goals, injuries), read from and saved to the database, the only copy. `guides` is the one shared table: every user can read it, only the coach writes it.
@@ -27,6 +30,7 @@ Mobile web app that guides gym sessions one exercise at a time. Data (plan, sess
 - `bot/jobs.py`: what the app asks the coach for, through `coach_jobs` rows: current progressions (weight now → aim, from logged sets) and suggested warm-ups and cool-downs for a draft session, and alternates for the live plan (made on publish, refreshed when a main exercise's set/rep or current progression changes).
 - `bot/topics.py`: what the coach reads for a conversation in the app: what it's about, all of it, and a glimpse of the others.
 - `bot/weekplan.py`: what's coming up, for the coach to read, and its suggested moves (they wait for a tap; the part of the day can be changed first).
+- `bot/fit.py`: fits an upcoming session to the time I have for it that day (`schedule.mins` in, `schedule.fit` out).
 - `bot/issues.py`: fills in the coach's part of each injury and improvement (joints, muscles, what it means for the plan). Any change to a row empties that part in the database, which is the bot's cue to redo it.
 - What the coach reads of the profile, and how it must use it (goal order, seasons, injuries): `for_coach` in `db/user_profile.py`.
 - `bot/usage.py`: tokens used by each coach call and weekly review, by feature and by day (`.venv/bin/python bot/usage.py --days 7`).

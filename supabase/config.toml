@@ -1,0 +1,5 @@
+project_id = "gym-planner"
+
+# The service checks who's asking itself: my sign-in, or the timer's own key (core.js, handle)
+[functions.google-calendar]
+verify_jwt = false

@@ -197,6 +197,12 @@
   .mv-days [aria-pressed=true], .mv-parts [aria-pressed=true] { color:#fff; background:var(--ink); border-color:var(--ink); } .mv-days [aria-pressed=true] small { color:#fff; }
   .mv-field { width:100%; min-height:48px; padding:0 12px; font-family:inherit; font-size:16px; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:10px; box-sizing:border-box; } select + .mv-field { margin-top:8px; }
   .mv-date { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:8px; font-size:13.5px; color:var(--ink-soft); } .mv-date .mv-field { width:auto; min-height:44px; }
+  .in-tag { flex-shrink:0; padding:4px 10px; border-radius:12px; font-style:normal; font-size:12.5px; font-weight:600; background:var(--moss-soft); color:var(--moss); } .in-tag.bad { background:var(--clay-soft); color:#8a4526; }
+  .in-warn { border-color:var(--clay)!important; background:var(--clay-soft)!important; } .in .pf-btn { width:100%; margin-top:12px; } .in .red { color:#8a4526; min-height:44px; }
+  .in-dlg { width:min(420px,calc(100% - 32px)); padding:20px; border:none; border-radius:16px; color:var(--ink); } .in-dlg::backdrop { background:#0007; } .in-dlg h2 { margin:0 0 6px; font-size:18px; } .in-dlg p { margin:0 0 6px; font-size:14.5px; line-height:1.45; } .in-dlg .pf-btn { width:100%; margin-top:8px; }
+  .mv-parts.len { grid-template-columns:repeat(5,minmax(0,1fr)); } #mv-mins { width:104px; }
+  .mv-fit { margin:10px 0 0; padding:11px 12px; font-size:13.5px; line-height:1.45; background:var(--moss-soft); border-radius:10px; } .mv-fit p { margin:3px 0 0; } .mv-fit ul { margin:6px 0 0; padding-left:18px; } .mv-fit li span, .mv-fit small { color:var(--ink-soft); }
+  .fit-line { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:44px; margin:0 0 6px; padding:0 12px; font-size:13.5px; background:var(--moss-soft); border-radius:10px; } .fit-line button { min-height:44px; padding:0; font:inherit; font-weight:600; color:var(--moss); background:none; border:none; cursor:pointer; }
   .mv-warn { margin:10px 0 0; padding:9px 11px; font-size:13.5px; line-height:1.4; color:#8a4524; background:var(--clay-soft); border-radius:10px; }
   .mv-end { display:flex; gap:8px; margin-top:12px; } .mv-end button { flex:1; min-height:50px; font-family:inherit; font-size:15px; font-weight:600; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:10px; cursor:pointer; }
   .mv-end .go { flex:2; color:#fff; background:var(--moss); border-color:var(--moss); }
@@ -712,6 +718,7 @@ const GYM_CONFIG = {"url": "https://gwwgluttupkbmtyjyfme.supabase.co", "key": "s
 <script src="profile.js"></script>
 <script src="coach-chat.js"></script>
 <script src="activity-guide.js"></script>
+<script src="integrations.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
