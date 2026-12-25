@@ -244,7 +244,10 @@
   .small-btn { background:var(--moss); color:#fff; border-color:var(--moss); font-size:14px; padding:9px 14px; flex-shrink:0; }
   .log-row input { font-size:16px; }
   .log-row input:only-child { width:100%; flex:1; }
-  .login .log-row input { flex:1; width:auto; }
+  .login .ex-detail { overflow-wrap:anywhere; }   .login .log-row { margin-top:12px; } .login .log-row input { flex:1 1 0; width:0; min-width:0; }
+  .login-google { display:flex; align-items:center; justify-content:center; gap:10px; width:100%; min-height:48px; margin-top:16px; border:1px solid #747775; border-radius:10px; background:#fff; color:#1f1f1f; font-family:inherit; font-size:16px; font-weight:600; cursor:pointer; }
+  .login-google svg { width:20px; height:20px; } .login-google:disabled { opacity:.6; }
+  .login-alt { display:block; width:100%; min-height:44px; margin-top:8px; border:0; background:none; color:var(--ink-soft); font-family:inherit; font-size:15px; text-decoration:underline; cursor:pointer; }
   .history-actions { display:flex; justify-content:flex-end; margin-top:8px; }
   .history-actions button { font-size:11px; padding:4px 8px; color:var(--ink-mute); }
   .form { display:flex; flex-direction:column; gap:12px; margin-top:6px; }
