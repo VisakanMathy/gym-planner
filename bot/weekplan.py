@@ -37,7 +37,21 @@ def monday(day):
     return str(d - dt.timedelta(days=d.weekday()))
 
 
-def still_open(rows, acts, plan):
+def wanted(row, profile):
+    """The same rule as the app (schedule.js, belongs): the day is ticked for the activity, or none are and a goal needs it. What Vis or the coach added always stays."""
+    if row["type"] == "gym" or row["source"] == "me" or not row["slot"] or profile is None:
+        return True
+    a = next((a for a in profile["activities"] if a["key"] == row["type"]), None)
+    if not a or a["status"] != "active":
+        return False
+    n = row["slot"].split("|")[2]
+    if a["days"]:
+        return n in a["days"]
+    goal = any(g["activity"] == a["key"] and (not g.get("due") or g["due"] >= str(dt.date.today())) for g in profile["goals"])
+    return goal and n.isdigit() and int(n) <= {"most_days": 4, "few_a_week": 2, "weekly": 1}.get(a["often"], 0)
+
+
+def still_open(rows, acts, plan, profile=None):
     """The same rules as the app (schedule.js, doneRows and belongs): not done yet, and still in the split."""
     split, done = (plan.get("split") or {}).get("days") or [], set()
     gap = lambda a, b: abs((dt.date.fromisoformat(a) - dt.date.fromisoformat(b)).days)
@@ -49,8 +63,8 @@ def still_open(rows, acts, plan):
                      or (r["slot"] and r["type"] == "gym" and monday(a["day"]) == r["slot"][:10]))]
         if fits:
             done.add(min(fits, key=lambda r: gap(r["day"], a["day"]))["id"])
-    return sorted((r for r in rows if r["id"] not in done and (r["type"] != "gym" or r["session_key"] in split
-                   or (r["source"] == "me" and r["session_key"] in plan["days"]))), key=lambda r: (r["day"], PARTS.index(r["part"]) if r["part"] in PARTS else 9))
+    return sorted((r for r in rows if r["id"] not in done and wanted(r, profile) and (r["type"] != "gym" or r["session_key"] in split
+                   or (r["source"] == "me" and (r["session_key"] in plan["days"] or r["session_key"] == "custom")))), key=lambda r: (r["day"], PARTS.index(r["part"]) if r["part"] in PARTS else 9))
 
 
 def rows(today=None):
@@ -61,7 +75,8 @@ def rows(today=None):
     if s != 200 or not r:
         return []                                   # also before the table has its new columns
     s, acts = sb.call("GET", sb.mine("activities", f"select=day,type,session_key,created_at&status=eq.done&day=gte.{today - dt.timedelta(days=13)}&order=day"))
-    return still_open(r, acts if s == 200 else [], json.loads((REPO / "plan.json").read_text()))
+    import user_profile
+    return still_open(r, acts if s == 200 else [], json.loads((REPO / "plan.json").read_text()), user_profile.load())
 
 
 def lines(planned):

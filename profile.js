@@ -37,7 +37,7 @@ async function loadProfile(){
   const err = [p,a,g,i].find(x => x.error)?.error; if(err) return err;
   pf.row = p.data[0] || null; pf.about = pf.row?.data.about || {}; pf.kit = pf.row?.data.home_equipment || {};
   pf.acts = a.data; pf.goals = g.data; pf.issues = i.data;
-  MY_ACTS = PF.status.flatMap(([s]) => pf.acts.filter(x => x.status === s));          // what "Log an activity" offers
+  MY_ACTS = PF.status.flatMap(([s]) => withGoals(pf.acts, pf.goals).filter(x => x.status === s)); schedAt = 0;      // the days or goals may have changed, so Home reads the schedule again; what "Log an activity" offers
 }
 async function showProfile(){
   view = 'profile'; setTabs('profile');
@@ -216,14 +216,14 @@ const pfSaveAbout = f => pfPutPart('about', { ...pf.about, name:f.name.trim(), w
 
 // ---------------------------------------------------------------- activities
 // In my life now, wanted in it, or not; then how often: the often decides how much the coach plans around it. Done every
-// week or more, it has usual days; less often, or seasonal, it has months instead. Older rows: 'occasional' was in my
+// week or more, it can have days, which put it in the schedule by themselves (schedule.js); less often, or seasonal, it has months instead. Older rows: 'occasional' was in my
 // life, 'thinking' was wanting to add it.
 const WEEKLY = ['most_days','few_a_week','weekly'], BY_MONTH = ['monthly','yearly','seasonal'];
 const pfStatus = a => ({ occasional:'active', thinking:'wanted' })[a.status] || a.status;
 function pfTreat(f){
   if(f.status === 'wanted') return 'The coach helps you build up to it and suggests an easy way to start. No sessions of it in your plan yet.';
   if(f.status !== 'active') return 'It has no effect on your plan.';
-  if(WEEKLY.includes(f.often)) return 'Your week is planned around it, on its usual days.';
+  if(WEEKLY.includes(f.often)) return 'The coach takes it into account when planning your week.';
   if(f.often === 'seasonal') return 'The coach gets you ready in the weeks before, and leaves it out of your plan the rest of the year.';
   return 'Your plan adjusts around it when it happens.';
 }
@@ -235,7 +235,7 @@ function pfSeason(ms){                                    // "Dec to Mar" when t
 }
 function pfActLine(a){
   const week = a.days.length === 5 && !a.days.includes('Sat') && !a.days.includes('Sun');
-  return [a.often && pfName('often', a.often), a.months.length && pfSeason(a.months), week ? 'Mon to Fri' : a.days.length && 'usually ' + a.days.join(', ')].filter(Boolean).join(', ') || 'Not sure how often';
+  return [a.often && pfName('often', a.often), a.months.length && pfSeason(a.months), week ? 'Mon to Fri' : a.days.length === 7 ? 'every day' : a.days.join(', ')].filter(Boolean).join(', ') || 'Not sure how often';
 }
 function pfActs(){
   if(!pf.acts.length) return pfHint("Add what you do, or what you're thinking of trying. The coach plans your gym sessions around it.") + pfBtn('Add your first activity', 'pfNewAct()', 'go');
@@ -249,10 +249,14 @@ function pfAct(a){
     ${Object.entries(a.details||{}).map(([k,v]) => `<small>${esc(k)}: ${esc(v)}</small>`).join('')}${use.length ? `<h4>How the coach uses it</h4><ul>${use.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
     ${risks.length ? `<h4>Injuries to watch</h4>${pfFacts(risks)}` : ''}</div>${pfPencil('Edit ' + a.name, `pfEditAct('${a.id}')`)}</div>`;
 }
+const pfHasDays = f => f.status === 'active' && WEEKLY.includes(f.often);
+const pfDaysHint = ({ id, days, often }) => days.length ? `It goes in your schedule every ${days.length === 7 ? 'day' : PF.days.map(d => d[0]).filter(d => days.includes(d)).join(', ')}. Untick a day to stop that.`
+  : MY_ACTS.find(a => a.id === id)?.goal ? `You have a goal for this, so ${{ most_days:'about 4', few_a_week:'2', weekly:'1' }[often]} a week ${often === 'weekly' ? 'is' : 'are'} suggested on the days that fit best. Pick days only if you want to choose them yourself.`
+  : 'Only pick days if you want it in your schedule every week. With none picked it stays out, unless you have a goal for it, and you can add it yourself any time in Plan.';
 function pfActFields(){
   const f = pf.forms.acts;
   return `${pfChips('acts', 'status', PF.status, 'Is it part of your life now?')}${pfChips('acts', 'often', PF.often, f.status === 'wanted' ? 'How often would you like to?' : 'How often?')}${pfHint(pfTreat(f))}
-    ${WEEKLY.includes(f.often) ? pfChips('acts', 'days', PF.days, 'Usual days, if any', { many:true }) : ''}
+    ${pfHasDays(f) ? pfChips('acts', 'days', PF.days, 'Add it to my schedule automatically?', { many:true }) + pfHint(pfDaysHint(f)) : ''}
     ${BY_MONTH.includes(f.often) ? pfChips('acts', 'months', PF.months, f.often === 'seasonal' ? 'Which months?' : 'Which months, if any?', { many:true }) : ''}
     ${pfChips('acts', 'level', PF.level, 'Your level', { clear:true })}${pfDetails(f)}`;
 }
@@ -277,7 +281,7 @@ function pfAddActivity(){
     ${pfInput('acts', 'name', 'Which activity?', 'maxlength="60" placeholder="e.g. Climbing"')}${pfActFields()}${pfSaveRow('acts', 'pfSaveAct')}</div></section></div>`;
 }
 async function pfSaveAct(f){
-  const row = { status:f.status, often:f.often||null, days:WEEKLY.includes(f.often) ? f.days : [], months:BY_MONTH.includes(f.often) ? f.months : [], level:f.level, details:pfDetailsOut(f.details||[]) };
+  const row = { status:f.status, often:f.often||null, days:pfHasDays(f) ? f.days : [], months:BY_MONTH.includes(f.often) ? f.months : [], level:f.level, details:pfDetailsOut(f.details||[]) };
   if(f.id) return (await db.from('profile_activities').update(row).eq('id', f.id)).error;
   const name = f.name.trim(), key = slugify(name) ? activityKey(name) : 'activity-' + Date.now().toString(36);      // a name with no a-z or 0-9 in it
   const { error } = await db.from('profile_activities').insert({ ...row, key, name, garmin_types:[] });

@@ -1,11 +1,14 @@
-// Pure rules for what's coming up, no page and no database: which sessions, runs and sports to suggest for this week and
+// Pure rules for what's coming up, no page and no database: which gym sessions to suggest and which activities to put on the days I ticked, or on the best ones when a goal needs them for this week and
 // next, on which day and part of the day, and which planned ones are already done. Used by coming-up.js.
 // A planned row: { id, day, part, type, session_key, title, details, status, source, slot, created_at }. slot says what
 // it was suggested for ("2026-12-21|gym|lower", "2026-12-21|run|1", "2026-12-28|football|Mon"), so moving it to another
-// day or week never brings the same suggestion back. Rows the coach added have no slot.
+// day or week never brings the same suggestion back. Rows I or the coach added have no slot.
 const PARTS = ['morning', 'lunch', 'afternoon', 'evening'];
 const WDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const HOW_MANY = { few_a_week:2, weekly:1 };          // most days (a commute) needs no planning; monthly or less has no usual week
+// The days ticked in the profile are the ones that go in the schedule by themselves. None ticked: only an activity I have
+// a goal for is suggested, this many times a week, on the days that fit best
+const setDays = s => (s?.days || []).filter(d => WDAYS.includes(d));
+const forGoal = s => s.goal && !setDays(s).length ? { most_days:4, few_a_week:2, weekly:1 }[s.often] || 0 : 0;
 function addDays(iso, n){ const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 const dayGap = (a, b) => Math.round((new Date(b + 'T12:00') - new Date(a + 'T12:00')) / 864e5);      // days from a to b
 const wday = iso => (new Date(iso + 'T12:00').getDay() + 6) % 7;                                    // Monday = 0
@@ -37,12 +40,12 @@ function doneRows(rows, acts){
   return done;
 }
 const inSeason = (s, day) => !s.months?.length || s.months.some(m => String(m).slice(0,3) === ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+day.slice(5,7)-1] || +m === +day.slice(5,7));
-// Does it still belong? My split or my usual sports may have changed since it was suggested. What I moved or agreed stays.
+// Does it still belong? My split or the days I ticked may have changed since it was suggested. What I moved or agreed stays.
 function belongs(r, c){
-  if(r.type === 'gym') return c.split.includes(r.session_key) || (r.source === 'me' && c.sessions.includes(r.session_key));
+  if(r.type === 'gym') return c.split.includes(r.session_key) || (r.source === 'me' && (c.sessions.includes(r.session_key) || r.session_key === 'custom'));      // custom = built as I go
   if(r.source === 'me' || !r.slot) return true;
   const s = c.sports.find(x => x.key === r.type), n = r.slot.split('|')[2];
-  return !!s && !!HOW_MANY[s.often] && inSeason(s, r.day) && (s.days?.length ? s.days.includes(n) : +n <= HOW_MANY[s.often]);
+  return !!s && inSeason(s, r.day) && (setDays(s).includes(n) || +n <= forGoal(s));
 }
 // What's still to come, soonest first
 function openRows(c){
@@ -78,10 +81,13 @@ function reason(what, at, taken, c){
   const legs = what.type === 'gym' && c.legs.includes(what.session_key), gap = taken.filter(t => t.type === 'football').map(t => dayGap(at.day, t.day));
   const next = Math.min(...gap.filter(g => g > 0));
   if(legs && next >= 2 && next <= 4) return `Heavy legs, ${next} days before football.`;
-  if(what.type === 'gym' && !legs && gap.includes(-1)) return 'Upper body, the day after football.';
-  if(what.type === 'run' && next === 1) return 'Keep it easy: football is the next day.';
+  if(what.type !== 'gym'){
+    const goal = c.sports.find(s => s.key === what.type)?.goal;
+    return `For your goal${goal && goal.length <= 60 ? `: ${goal}` : ''}.${what.type === 'run' && next === 1 ? ' Keep it easy: football is the next day.' : ''}`;
+  }
+  if(!legs && gap.includes(-1)) return 'Upper body, the day after football.';
   if(usual(c.acts, what).days[wday(at.day)] >= 0.4) return `You often do this on a ${['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][wday(at.day)]}.`;
-  return what.type === 'gym' ? 'Fitted around the rest of your week.' : 'Fitted around your gym sessions.';
+  return 'Fitted around the rest of your week.';
 }
 
 // What to add for this week and next, and where to move what I missed. c = { today, now: the part of the day it is (0-3,
@@ -92,14 +98,15 @@ function suggest(c){
   const daysOf = mon => WDAYS.map((_, i) => addDays(mon, i)).filter(d => d > c.today || (d === c.today && c.now < 4));
   const put = (what, at, slot, why) => { const row = { ...what, ...at, slot, details: why || reason(what, at, taken, c), status:'planned', source:'agent' }; add.push(row); taken.push(row); };
   const count = (type, mon) => c.acts.filter(a => a.type === type && weekOf(a.day) === mon).length;
-  const sports = c.sports.filter(s => HOW_MANY[s.often] && s.key !== 'gym');
+  const own = openRows(c).filter(r => !r.slot), mine = (what, mon) => own.filter(r => sameKind(r, what) && weekOf(r.day) === mon).length;      // added by hand: a week that has one needs one fewer
+  const sports = c.sports.filter(s => s.key !== 'gym');
   // the days that don't move come first: football on Mondays
-  for(const mon of weeks) for(const s of sports) for(const d of (s.days||[]).filter(d => WDAYS.includes(d))){
+  for(const mon of weeks) for(const s of sports) for(const d of setDays(s)){
     const day = addDays(mon, WDAYS.indexOf(d)), slot = `${mon}|${s.key}|${d}`, u = usual(c.acts, { type:s.key });
-    if(have.has(slot) || !daysOf(mon).includes(day) || !inSeason(s, day) || count(s.key, mon) >= s.days.length) continue;
+    if(have.has(slot) || !daysOf(mon).includes(day) || !inSeason(s, day) || count(s.key, mon) >= setDays(s).length || own.some(r => r.type === s.key && r.day === day)) continue;
     const part = u.known ? u.part : 'evening';
     if(day === c.today && PARTS.indexOf(part) < c.now) continue;
-    put({ type:s.key, session_key:null, title:s.name }, { day, part }, slot, 'Your usual day for it.');
+    put({ type:s.key, session_key:null, title:s.name }, { day, part }, slot, 'On the days you picked in your profile.');
   }
   // missed, but its week isn't over: the next good day
   for(const r of c.rows.filter(r => r.status === 'planned' && r.day < c.today && r.slot && !done.has(r.id) && belongs(r, c) && !WDAYS.includes(r.slot.split('|')[2]))){
@@ -109,14 +116,14 @@ function suggest(c){
   for(const mon of weeks){
     const days = daysOf(mon); if(!days.length) continue;
     // the split: every session once a week, leg days first because they have the fewest good days
-    const left = c.split.filter(k => !have.has(`${mon}|gym|${k}`) && !(mon === weeks[0] && k === c.open) && !c.acts.some(a => a.type === 'gym' && a.session_key === k && weekOf(a.day) === mon));
+    const left = c.split.filter(k => !have.has(`${mon}|gym|${k}`) && !(mon === weeks[0] && k === c.open) && !mine({ type:'gym', session_key:k }, mon) && !c.acts.some(a => a.type === 'gym' && a.session_key === k && weekOf(a.day) === mon));
     for(const k of left.sort((a, b) => c.legs.includes(b) - c.legs.includes(a))){
       const what = { type:'gym', session_key:k, title:c.names?.[k] || k }, at = place(what, days, taken, c);
       if(at) put(what, at, `${mon}|gym|${k}`);
     }
-    // then runs and sports with no set day; fewer of them when the week is nearly over
-    for(const s of sports.filter(s => !s.days?.length && inSeason(s, days[0])).sort((a, b) => HOW_MANY[b.often] - HOW_MANY[a.often])){
-      const did = count(s.key, mon), need = Math.min(HOW_MANY[s.often], did + Math.round(HOW_MANY[s.often] * days.length / 7));
+    // then what my goals need and has no set days; fewer of them when the week is nearly over
+    for(const s of sports.filter(s => forGoal(s) && inSeason(s, days[0])).sort((a, b) => forGoal(b) - forGoal(a))){
+      const did = count(s.key, mon) + mine({ type:s.key }, mon), need = Math.min(forGoal(s), did + Math.round(forGoal(s) * days.length / 7));
       for(let n = did + 1; n <= need; n++){
         const what = { type:s.key, session_key:null, title:s.name }, slot = `${mon}|${s.key}|${n}`, at = !have.has(slot) && place(what, days, taken, c);
         if(at) put(what, at, slot);

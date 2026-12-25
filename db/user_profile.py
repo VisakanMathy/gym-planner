@@ -61,7 +61,7 @@ HOW_TO_USE = [
     "itself. If a gym goal is above a sport, the sport is what moves. Safety rules (pain, rest, spacing, volume and mileage limits) always hold.",
     "Goals are in the user's own words. Say how it's going against them when that's useful, and never invent a target they didn't write.",
     "Activities: `status` says whether it's in Vis's life now; `often` decides how much you plan around it. Active and most days, "
-    "2 to 3 a week or weekly: plan the week around it, on its usual `days`. Active and about monthly, a trip a year or not sure: "
+    "2 to 3 a week or weekly: plan the week around it. `days` are the ones Vis wants in the schedule automatically; with none, it's only scheduled if a goal is for it (the app suggests days, and you can suggest better ones) or Vis adds it. Active and about monthly, a trip a year or not sure: "
     "adjust around it when it happens, in its `months` if any. Seasonal: by `season_now`. Status `wanted`: Vis wants to add it to "
     "their life: build towards it (the strength, mobility or fitness it needs) where the goals allow, suggest an easy way to start, "
     "and plan no sessions of it yet; `often` is how often they'd like to. Status `inactive` (not in Vis's life now) changes nothing.",

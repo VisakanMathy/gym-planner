@@ -517,6 +517,22 @@ class WeekPlan(unittest.TestCase):
         self.assertEqual(ids([], {**self.PLAN, "split": {"days": ["full"]}}), ["77aa0011"])
         self.assertIn("[3f2a91bc] Fri 25 Dec (2026-12-25), morning: Lower (gym lower)", actions.weekplan.lines(self.ROWS))
 
+    def test_unticked_days_are_left_out(self):
+        ball = lambda **k: {"activities": [{"key": "football", "status": "active", "often": "weekly", "days": ["Mon"], **k}], "goals": [{"activity": "football"}]}
+        ids = lambda profile, rows=self.ROWS: [r["id"][:8] for r in actions.weekplan.still_open(rows, [], self.PLAN, profile)]
+        self.assertEqual(ids(ball()), ["3f2a91bc", "77aa0011"])
+        self.assertEqual(ids(ball(days=[])), ["3f2a91bc"])
+        self.assertEqual(ids(ball(status="inactive")), ["3f2a91bc"])
+        flexible = [{**self.ROWS[1], "slot": "2026-12-28|football|1"}]
+        self.assertEqual(ids(ball(days=[]), flexible), ["77aa0011"])
+        self.assertEqual(ids({**ball(days=[]), "goals": []}, flexible), [])
+
+    def test_what_vis_added_reaches_the_coach(self):
+        mine = [{**self.ROWS[0], "id": f"aaaa000{i}-1", "slot": None, "source": "me", "type": t, "session_key": k, "title": n} for i, (t, k, n) in enumerate([("gym", "full", "Home"), ("gym", "custom", "Gym"), ("kayaking", None, "Kayaking")])]
+        got = actions.weekplan.still_open(mine, [], self.PLAN)
+        self.assertEqual([r["title"] for r in got], ["Home", "Gym", "Kayaking"])
+        self.assertIn("Kayaking (kayaking), Vis chose this", actions.weekplan.lines(got))
+
 
 class Summary(unittest.TestCase):
     """The short line a done session shows on the home page."""

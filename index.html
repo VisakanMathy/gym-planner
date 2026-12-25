@@ -183,6 +183,7 @@
   .sess-item.on .sess-when { background:#dbe5dc; }
   .sess-item .sess-when + .pd-sum { padding-top:10px; }
   .ask-coach { width:100%; min-height:48px; margin-top:12px; font-family:inherit; font-size:14.5px; font-weight:600; color:var(--coach); background:var(--coach-soft); border:1px solid #cfc4ea; border-radius:10px; cursor:pointer; }
+  .add-plan { width:100%; min-height:48px; margin-top:10px; font-family:inherit; font-size:14.5px; font-weight:600; color:var(--moss); background:var(--card); border:1px solid var(--line); border-radius:10px; cursor:pointer; }
   #move { width:min(480px, 100vw); max-width:none; max-height:90vh; margin:auto auto 0; padding:14px 16px calc(18px + env(safe-area-inset-bottom)); border:none; border-radius:18px 18px 0 0; color:var(--ink); background:var(--paper); overflow-y:auto; overscroll-behavior:contain; }
   #move::backdrop { background:rgba(31,36,32,.55); }
   .mv-head { display:flex; align-items:center; justify-content:space-between; } .mv-head h2 { font-size:20px; font-weight:600; margin:0; }
@@ -194,10 +195,13 @@
   .mv-days button, .mv-parts button { min-height:46px; padding:0; font-family:inherit; font-size:15px; font-weight:600; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:10px; cursor:pointer; }
   .mv-days button { min-height:54px; } .mv-parts button { font-size:13px; } .mv-days small { display:block; font-size:11px; font-weight:500; color:var(--ink-soft); }
   .mv-days [aria-pressed=true], .mv-parts [aria-pressed=true] { color:#fff; background:var(--ink); border-color:var(--ink); } .mv-days [aria-pressed=true] small { color:#fff; }
+  .mv-field { width:100%; min-height:48px; padding:0 12px; font-family:inherit; font-size:16px; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:10px; box-sizing:border-box; } select + .mv-field { margin-top:8px; }
+  .mv-date { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:8px; font-size:13.5px; color:var(--ink-soft); } .mv-date .mv-field { width:auto; min-height:44px; }
   .mv-warn { margin:10px 0 0; padding:9px 11px; font-size:13.5px; line-height:1.4; color:#8a4524; background:var(--clay-soft); border-radius:10px; }
   .mv-end { display:flex; gap:8px; margin-top:12px; } .mv-end button { flex:1; min-height:50px; font-family:inherit; font-size:15px; font-weight:600; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:10px; cursor:pointer; }
   .mv-end .go { flex:2; color:#fff; background:var(--moss); border-color:var(--moss); }
-  .up-head button:focus-visible, .up-list button:focus-visible, .sess-when:focus-visible, .ask-coach:focus-visible, #move button:focus-visible { outline:2px solid var(--moss); outline-offset:-2px; }
+  .mv-end .go:disabled { opacity:.45; cursor:default; }
+  .add-plan:focus-visible, .mv-field:focus-visible, .up-head button:focus-visible, .up-list button:focus-visible, .sess-when:focus-visible, .ask-coach:focus-visible, #move button:focus-visible { outline:2px solid var(--moss); outline-offset:-2px; }
   .chat-quick { display:flex; flex-wrap:wrap; gap:7px; margin:0 0 8px; } .chat-quick button { min-height:44px; padding:0 14px; font-family:inherit; font-size:14px; font-weight:600; color:var(--coach); background:var(--card); border:1px solid #cfc4ea; border-radius:22px; cursor:pointer; }
   .chat-offer.week { width:100%; max-width:none; } .chat-offer.week > b { color:var(--coach); font-size:14px; } .chat-offer.week ul { list-style:none; padding:0; }
   .chat-offer.week li { padding:10px 0; font-size:14px; border-top:1px solid var(--line); } .chat-offer.week li:first-child { border-top:none; } .chat-offer.week s { color:var(--ink-soft); font-size:13px; }

@@ -67,18 +67,19 @@ async function signOut(){ await db.auth.signOut(); loaded=false; showLogin(); }
 
 // ---------------------------------------------------------------- load + save
 async function loadAll(){
-  const [{ data:plans, error:e1 }, { data:open, error:e2 }, { data:sets, error:e3 }, { data:exs, error:e4 }, { data:week, error:e5 }, { data:acts, error:e6 }, sched] = await Promise.all([
+  const [{ data:plans, error:e1 }, { data:open, error:e2 }, { data:sets, error:e3 }, { data:exs, error:e4 }, { data:week, error:e5 }, { data:acts, error:e6 }, { data:goals, error:e7 }, sched] = await Promise.all([
     db.from('plans').select('id,version,plan').eq('active', true).limit(1),
     db.from('activities').select('id,day,session_key,started_at,data').eq('type','gym').eq('status','in_progress').order('started_at',{ascending:false}).limit(1),
     db.from('last_sets').select('exercise_id,exercise,weight_kg,reps,seconds,set_no,day'),
     db.from('exercises').select('id,name,target,groups,imgs,caps,cues,vid,yt,svgs,aliases,source,measure,per,load'),
     db.from('activities').select('session_key,day').eq('type','gym').eq('status','done').gte('day', mondayISO()),
-    db.from('profile_activities').select('key,name,status,often,days,months').order('created_at').order('id'),
+    db.from('profile_activities').select('id,key,name,status,often,days,months').order('created_at').order('id'),
+    db.from('profile_goals').select('activity_id,goal,due').order('position').order('id'),
     fetchSched(),
   ]);
-  const err = e1||e2||e3||e4||e5||e6;
+  const err = e1||e2||e3||e4||e5||e6||e7;
   if(err){ document.getElementById('root').innerHTML = `<div class="empty">Couldn't load your data.<br>${esc(err.message)}</div>`; return; }
-  MY_ACTS = ['active','occasional','wanted','thinking','inactive'].flatMap(s => acts.filter(a => a.status === s));      // in my life first (occasional, thinking: older rows)
+  MY_ACTS = ['active','occasional','wanted','thinking','inactive'].flatMap(s => withGoals(acts, goals).filter(a => a.status === s));      // in my life first (occasional, thinking: older rows)
   EXERCISES = {}; for(const e of exs) EXERCISES[e.id] = e;
   if(!plans.length){ PLAN_META = { days:{} }; PLAN = {}; return showProfile(); }      // a new user: the profile comes before a plan
   PLAN_ID = plans[0].id; PLAN_META = plans[0].plan; PLAN = hydrate(PLAN_META.days);
@@ -1070,7 +1071,7 @@ function histMonth(n){      // counts from the month being loaded, so quick taps
   if((n < 0 && to < hist.first) || (n > 0 && to > lastMonth())) return;
   hist.focus = null; hist.going = to; loadMonth(to, null);
 }
-const lastMonth = () => [todayISO(), ...comingUp().map(r => r.day)].sort().pop().slice(0,7);      // as far ahead as anything is planned
+const lastMonth = () => [SCHED ? addMonths(todayISO().slice(0,7), 1) : todayISO(), ...comingUp().map(r => r.day)].sort().pop().slice(0,7);      // next month, or as far ahead as anything is planned
 function histPick(day){ hist.day = day; hist.focus = null; renderHistory(); document.querySelector('.cal-day.sel')?.focus({ preventScroll:true }); }
 const histName = a => a.type==='gym' ? (a.session_key==='custom' ? 'Gym' : SESSION_LABEL[a.session_key]||'Gym') : activityName(a.type);
 const histKind = a => a.type==='gym' ? 'gym' : a.type==='run' ? 'run' : 'other';
@@ -1099,15 +1100,15 @@ function renderHistory(){
   let cells = '<span></span>'.repeat(blanks);
   for(let n = 1; n <= days; n++){
     const d = `${month}-${String(n).padStart(2,'0')}`, done = byDay[d] || [], next = planned(d);
-    cells += `<button class="cal-day${d===today?' today':''}${d===day?' sel':''}" aria-pressed="${d===day}"${d===today?' aria-current="date"':''}${d>today && !done.length && !next.length?' disabled':''}
-      aria-label="${esc(longDay(d) + ': ' + ([...done.map(histName), ...next.map(r => planName(r) + ' planned')].join(', ') || 'nothing logged'))}" onclick="histPick('${d}')">${n}<span>${done.slice(0,3).map(a => `<i class="cal-dot ${histKind(a)}"></i>`).join('')}${next.slice(0, Math.max(0, 4 - done.length)).map(r => `<i class="cal-dot plan ${planKind(r)}"></i>`).join('')}</span></button>`;
+    cells += `<button class="cal-day${d===today?' today':''}${d===day?' sel':''}" aria-pressed="${d===day}"${d===today?' aria-current="date"':''}${d>today && !SCHED && !done.length?' disabled':''}
+      aria-label="${esc(longDay(d) + ': ' + ([...done.map(histName), ...next.map(r => planName(r) + ' planned')].join(', ') || (d > today ? 'nothing planned' : 'nothing logged')))}" onclick="histPick('${d}')">${n}<span>${done.slice(0,3).map(a => `<i class="cal-dot ${histKind(a)}"></i>`).join('')}${next.slice(0, Math.max(0, 4 - done.length)).map(r => `<i class="cal-dot plan ${planKind(r)}"></i>`).join('')}</span></button>`;
   }
   const arrow = (n, label, off, pts) => `<button class="cal-nav" aria-label="${label}"${off?' disabled':''} onclick="histMonth(${n})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="${pts}"/></svg></button>`;
   const here = day ? planned(day) : month === today.slice(0,7) ? up.filter(r => r.day < addDays(today, 7)) : up.filter(r => r.day.startsWith(month));
   const nothing = !first ? 'Nothing saved yet. Finish a gym session, or log a run or other sport.' : rows.length ? esc(histSummary(rows)) + '. Tap a day to see it.' : here.length ? '' : 'Nothing logged this month.';
   const below = day ? `<div class="up-head"><h3>${esc(longDay(day))}</h3>${SCHED ? '<button onclick="histPick(null)">Coming up</button>' : ''}</div>${(byDay[day] || []).map(historyEntry).join('')}${here.length ? planList(here) : ''}
-      ${byDay[day] || here.length ? '' : `<p class="cal-note">Nothing logged this day.${day <= today ? ` <button class="cal-add" onclick="showLog('${day}')">Log something</button>` : ''}</p>`}`
-    : SCHED && month === today.slice(0,7) ? `<div class="up-head"><h3>Coming up</h3><span>Next 7 days</span></div>${here.length ? planList(here) + '<button class="ask-coach" onclick="askWeek()">Talk through my week with the coach</button>' : '<p class="cal-note">Nothing planned.</p>'}`
+      ${byDay[day] || here.length ? '' : `<p class="cal-note">Nothing ${day > today ? 'planned' : 'logged'} this day.${day <= today ? ` <button class="cal-add" onclick="showLog('${day}')">Log something</button>` : ''}</p>`}${SCHED && day >= today ? addButton(day) : ''}`
+    : SCHED && month === today.slice(0,7) ? `<div class="up-head"><h3>Coming up</h3><span>Next 7 days</span></div>${here.length ? planList(here) : '<p class="cal-note">Nothing planned.</p>'}${addButton()}${here.length ? '<button class="ask-coach" onclick="askWeek()">Talk through my week with the coach</button>' : ''}`
     : `${nothing ? `<p class="cal-note">${nothing}</p>` : ''}${here.length ? `<div class="up-head"><h3>Coming up</h3></div>${planList(here)}` : ''}`;
   document.getElementById('root').innerHTML = `
     <div class="cal-head"><h2 aria-live="polite">${esc(start.toLocaleDateString(undefined,{ month:'long', year:'numeric' }))}</h2>
