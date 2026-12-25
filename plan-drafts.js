@@ -152,7 +152,7 @@ async function toggleSwitch(){
   if(error){ box.innerHTML = `<p>Couldn't load your splits. ${esc(error.message)}</p>`; return; }
   const rows = DRAFTS.map((d,i) => isSession(d) || stateOf(d) !== 'ready' ? '' : `<button class="pick" onclick="useDraft(DRAFTS[${i}])">${coachTag(d)}<span>${esc(dName(d))}</span>
     <small>${esc(pdDays(d.plan).map(k => pdLabel(d.plan,k)).join(', '))}</small></button>`).join('');
-  box.innerHTML = `<div class="pick-list">${rows || '<p>No other splits are ready yet. Finish one in My splits and mark it as ready.</p>'}</div><a class="extra-link" onclick="showDrafts()">My splits</a>`;
+  box.innerHTML = `<div class="pick-list">${rows || '<p>No other splits are ready yet. Finish one in the Splits tab and mark it as ready.</p>'}</div>`;
 }
 const showDrafts = () => leaveDraft(listDrafts);
 async function listDrafts(){
