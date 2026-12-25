@@ -6,7 +6,7 @@ one tool call at a time. Stable parts first (rules, profile, plan), then this ho
 import datetime as dt, json, pathlib, re, sys
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(REPO / "db")]
+sys.path[:0] = [str(REPO / "db"), str(REPO / "bot")]
 KNOW = REPO / "coach" / "knowledge"
 
 
@@ -60,7 +60,8 @@ def knowledge(today=None):
 
 def data(today=None):
     import snapshot
-    return snapshot.summary(snapshot.bundle(today or dt.date.today()))
+    import weekplan
+    return snapshot.summary(snapshot.bundle(today or dt.date.today())) + weekplan.coming_up(today)
 
 
 def build(today=None):

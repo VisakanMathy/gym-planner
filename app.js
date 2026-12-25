@@ -67,13 +67,14 @@ async function signOut(){ await db.auth.signOut(); loaded=false; showLogin(); }
 
 // ---------------------------------------------------------------- load + save
 async function loadAll(){
-  const [{ data:plans, error:e1 }, { data:open, error:e2 }, { data:sets, error:e3 }, { data:exs, error:e4 }, { data:week, error:e5 }, { data:acts, error:e6 }] = await Promise.all([
+  const [{ data:plans, error:e1 }, { data:open, error:e2 }, { data:sets, error:e3 }, { data:exs, error:e4 }, { data:week, error:e5 }, { data:acts, error:e6 }, sched] = await Promise.all([
     db.from('plans').select('id,version,plan').eq('active', true).limit(1),
     db.from('activities').select('id,day,session_key,started_at,data').eq('type','gym').eq('status','in_progress').order('started_at',{ascending:false}).limit(1),
     db.from('last_sets').select('exercise_id,exercise,weight_kg,reps,seconds,set_no,day'),
     db.from('exercises').select('id,name,target,groups,imgs,caps,cues,vid,yt,svgs,aliases,source,measure,per,load'),
     db.from('activities').select('session_key,day').eq('type','gym').eq('status','done').gte('day', mondayISO()),
-    db.from('profile_activities').select('key,name,status').order('created_at').order('id'),
+    db.from('profile_activities').select('key,name,status,often,days,months').order('created_at').order('id'),
+    fetchSched(),
   ]);
   const err = e1||e2||e3||e4||e5||e6;
   if(err){ document.getElementById('root').innerHTML = `<div class="empty">Couldn't load your data.<br>${esc(err.message)}</div>`; return; }
@@ -102,6 +103,7 @@ async function loadAll(){
     lastSets[k].sets.push(s);
   }
   for(const k in lastSets) lastSets[k].sets.sort((a,b)=>a.set_no-b.set_no);
+  applySched(sched);
   loaded = true; goHome();
 }
 // Plan slots point at the catalogue: { id, stage, detail, log, prog, tips, startW, exercise, ...day-specific overrides,
@@ -213,7 +215,7 @@ async function loadReview(d){
   const lines = a ? setLines(a.sets) : [], logged = lines.filter(x => x.logged), ticked = lines.length - logged.length;
   const did = a && lines.length ? `<details class="rv-did"><summary>What you did <span>${[a.duration_min && a.duration_min + ' min', lines.length + ' exercise' + (lines.length === 1 ? '' : 's')].filter(Boolean).map(esc).join(' &middot; ')}</span></summary>
       <div class="rv-grid">${logged.map(x => `<span>${esc(x.name)}</span><span>${esc(x.text)}</span>`).join('')}${ticked ? `<span class="rv-mute">Warm-up and stretches</span><span class="rv-mute">${ticked} ticked</span>` : ''}</div>
-      <a class="rv-link" onclick="showHistory('${a.id}')">See in History &rsaquo;</a></details>` : '';
+      <a class="rv-link" onclick="showHistory('${a.id}')">See in Plan &rsaquo;</a></details>` : '';
   const open = el.querySelector('.rv-did')?.open;
   el.innerHTML = `<div class="rv-box"><span class="rv-label">${'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg>'} Coach's review</span>${body}
     ${rv.status === 'done' || (!rv.status && legacy) ? `<a class="rv-link" onclick="showCoach('${day} ${d}')">Read the full review &rsaquo;</a>` : ''}</div>${did}`;
@@ -238,12 +240,13 @@ function showStart(){
   const order = (PLAN_META.day_order || Object.keys(PLAN)).filter(d => PLAN[d]);
   const mine = SPLIT ? order.filter(d => SPLIT.days.includes(d)) : order, extra = order.filter(d => !mine.includes(d));
   const done = mine.filter(d => doneThisWeek[d]).length;
-  startKey = mine.find(d => !doneThisWeek[d]) || mine[0];          // the next one I haven't done this week
+  const due = comingUp().filter(r => r.type === 'gym' && mine.includes(r.session_key) && !doneThisWeek[r.session_key]);
+  startKey = due[0]?.session_key || mine.find(d => !doneThisWeek[d] && !skippedNow(d)) || mine.find(d => !doneThisWeek[d]) || mine[0];      // the next one planned, or the next I haven't done this week
   // the name picks the session for Start; the count and chevron open its summary
   const row = d => `<div class="sess-item ${d===startKey ? 'on' : ''}" data-day="${d}"><div class="sess-top"><button class="sess" aria-pressed="${d===startKey}" onclick="pickStart('${d}')">${esc(SESSION_LABEL[d]||d)}
       ${doneThisWeek[d] ? `<b>&#10003; done ${esc(fmtDay(doneThisWeek[d]))}</b>` : ''}</button>
       <button class="sess-more" aria-expanded="false" aria-label="${doneThisWeek[d] ? `Coach's review of ${esc(SESSION_LABEL[d]||d)}` : `${PLAN[d].length} exercises in ${esc(SESSION_LABEL[d]||d)}`}" onclick="openSess('${d}')">${doneThisWeek[d] ? 'Review' : PLAN[d].length + ' exercises'}
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></button></div>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></button></div>${mine.includes(d) && SPLIT && !doneThisWeek[d] ? planBar(d) : ''}
     <div class="pd-sum" hidden>${doneThisWeek[d] ? '' : pdSummary(PLAN_META, d)}</div></div>`;
   document.getElementById('root').innerHTML = `
     <div class="slide">
@@ -256,6 +259,7 @@ function showStart(){
       : `<h2 class="ex-name">Start a session</h2>`}
       <div class="pick-list">${mine.map(row).join('')}</div>
     </div>
+    ${homeComing()}
     ${SPLIT ? `<div class="slide home-more">
       <h2 class="ex-name">Additional sessions</h2>
       <p class="ex-detail">Do these any time, whichever split you're on.</p>
@@ -263,7 +267,7 @@ function showStart(){
     </div>` : ''}
     <div class="home-bar"><button class="go" id="start-btn" onclick="startSession('plan', startKey)">Start ${esc(SESSION_LABEL[startKey]||startKey)}</button>
       <button onclick="startSession('custom')">Build as I go</button></div>`;
-  chatDot();
+  chatDot(); refreshHome();
 }
 // ---------------------------------------------------------------- the Coach tab: chat with the coach
 // One conversation with Telegram (the messages table). A message here leaves a coach_jobs row (kind 'chat') that the
@@ -274,7 +278,7 @@ const chatBusy = j => j.status === 'pending' || j.status === 'working';
 // "Ask about this exercise", a split or an injury: the next message carries it, as "[about: Title | detail] question",
 // so the coach (and the history) knows what it was about.
 let chatAbout = null, chatOlder = [], chatAll = false;
-function askAbout(title, detail, hint){ chatAbout = { title, detail, hint }; showCoach(); document.getElementById('chat-in')?.focus(); }
+function askAbout(title, detail, hint, quick){ chatAbout = { title, detail, hint, quick }; showCoach(); document.getElementById('chat-in')?.focus(); }
 function askAboutEx(){
   const ex = activeEx(), u = unitOf(ex);
   const done = setsFor(ex).filter(s => num(s.w) != null || num(s.r) != null).map(s => (num(s.w) != null ? fmtW(num(s.w), u) + ' × ' : '') + (s.r || '–'));
@@ -283,7 +287,7 @@ function askAboutEx(){
 let chatFocus = null, chatReviews = [];
 function showCoach(focus){
   view = 'coach'; setTabs('coach'); chatOlder = []; chatAll = false; chatFocus = typeof focus === 'string' ? focus : null;
-  const about = chatAbout ? `<div class="chat-about"><div><b>About: ${esc(chatAbout.title)}</b>${chatAbout.detail ? `<span>${esc(chatAbout.detail)}</span>` : ''}</div><button type="button" aria-label="Don't attach this" onclick="chatAbout=null; this.parentNode.remove()">&times;</button></div>` : '';
+  const about = chatAbout ? `<div class="chat-about"><div><b>About: ${esc(chatAbout.title)}</b>${chatAbout.detail ? `<span>${esc(chatAbout.detail)}</span>` : ''}</div><button type="button" aria-label="Don't attach this" onclick="chatAbout=null; this.parentNode.remove(); document.querySelector('.chat-quick')?.remove()">&times;</button></div>${chatAbout.quick ? `<div class="chat-quick">${chatAbout.quick.map(q => `<button type="button" onclick="document.getElementById('chat-in').value=this.textContent; sendChat()">${esc(q)}</button>`).join('')}</div>` : ''}` : '';
   document.getElementById('root').innerHTML = `<div class="slide coach-page"><div class="coach-head"><h2 class="ex-name">Your coach</h2>${cur ? '<a class="extra-link" onclick="goHome()">&lsaquo; Back to your workout</a>' : ''}</div>
     <div class="chat-log" id="chat-log" aria-live="polite"><div class="loading">Loading&hellip;</div></div>
     ${about}<form class="chat-send" onsubmit="sendChat(event)"><textarea id="chat-in" rows="2" aria-label="Message to your coach" placeholder="${esc(chatAbout?.hint || (chatAbout ? 'Ask about this' : 'e.g. legs are heavy, what should I do today?'))}" onkeydown="if(event.key==='Enter' && !event.shiftKey && !('ontouchstart' in window)){ event.preventDefault(); sendChat(event); }"></textarea><button>Send</button></form></div>`;
@@ -329,6 +333,7 @@ async function loadChat(){
   chatDot();
   // answered and nothing left to decide: done with
   const over = chatJobs.filter(x => !chatBusy(x) && !(x.kind === 'chat' && x.status === 'done' && x.output?.suggest && !x.output?.decided)).map(x => x.id);
+  if(chatJobs.some(x => over.includes(x.id) && x.kind === 'approve')) loadSched();      // it may have moved something
   if(over.length) db.from('coach_jobs').update({ status:'closed' }).in('id', over).then(() => {});
   drawChat();
   if(chatFocus) focusReview();
@@ -344,7 +349,7 @@ function drawChat(){
   const tag = t => { const r = t.match(REVIEW_RE); return r ? ` data-review="${r[1]} ${r[3]||''}"` : ''; };
   const bubble = m => `<div class="chat-msg ${m.role === 'me' ? 'me' : 'coach'}"${tag(m.text)}>${ABOUT.test(m.text) ? `<span class="chat-about-tag">About ${esc(m.text.match(ABOUT)[1])}</span>` : ''}<p>${esc(words(m.text.replace(ABOUT, '')))}</p><small>${esc(time(m.created_at))}${m.channel === 'telegram' ? ' &middot; Telegram' : ''}</small></div>`;
   const asked = new Set(chatJobs.filter(x => x.kind === 'approve').map(x => x.input?.chat));
-  const offers = chatJobs.filter(x => x.kind === 'chat' && x.status === 'done' && x.output?.suggest && !x.output?.decided).reverse().map(x =>
+  const offers = chatJobs.filter(x => x.kind === 'chat' && x.status === 'done' && x.output?.suggest && !x.output?.decided).reverse().map(x => planOffer(x, asked.has(x.id)) ||
     `<div class="chat-offer"><b>Suggested change</b><ul>${x.output.suggest.map(t => `<li>${esc(t)}</li>`).join('')}</ul>${asked.has(x.id) ? '<p class="chat-wait">Sent, the coach is on it…</p>'
       : `<div><button class="go" onclick="chatDecide('${x.id}', true)">Do it</button><button onclick="chatDecide('${x.id}', false)">No</button></div>`}</div>`).join('');
   const fromReviews = chatReviews.map(a => `<div class="chat-offer"><b>Suggested after your ${esc(SESSION_LABEL[a.session_key] || 'gym session')} on ${esc(fmtDay(a.day))}</b><ul>${a.data.review.suggest.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`
@@ -361,13 +366,13 @@ async function sendChat(e){
   box.value = '';
   const { error } = await db.from('messages').insert({ role:'me', text, channel:'app' });
   if(error){ box.value = typed; return toast('Couldn\'t send: ' + error.message, true); }
-  chatAbout = null; document.querySelector('.chat-about')?.remove(); box.placeholder = 'e.g. legs are heavy, what should I do today?';
+  chatAbout = null; document.querySelector('.chat-about')?.remove(); document.querySelector('.chat-quick')?.remove(); box.placeholder = 'e.g. legs are heavy, what should I do today?';
   const { error:e2 } = await db.from('coach_jobs').insert({ kind:'chat', input:{ text } });
   if(e2) toast('Saved, but the coach wasn\'t asked: ' + e2.message, true);
   loadChat();
 }
 async function chatDecide(id, ok){
-  const { error } = await db.from('coach_jobs').insert({ kind:'approve', input:{ chat:id, ok } });
+  const { error } = await db.from('coach_jobs').insert({ kind:'approve', input:{ chat:id, ok, ...(ok && Object.keys(offerParts[id] || {}).length ? { parts:offerParts[id] } : {}) } });
   if(error) return toast(error.message, true);
   loadChat();
 }
@@ -982,7 +987,7 @@ function showCardTimer(ex){
   storeTimer(); updateTimerUI();
 }
 
-// ---------------------------------------------------------------- history
+// ---------------------------------------------------------------- the Plan tab: what's coming up and what I've done
 function fmtDay(iso){ return new Date(iso+'T12:00').toLocaleDateString(undefined,{weekday:'short', day:'numeric', month:'short'}); }
 const backIcon = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>';
 
@@ -999,7 +1004,7 @@ function setLines(sets){
 // hist = the month on screen: { month:'2026-12', day:the tapped day or null, first:the first month with anything in it, rows, focus }
 let hist = null, histLoad = 0;
 const addMonths = (m, n) => { const [y, mo] = m.split('-').map(Number), t = y*12 + mo - 1 + n; return `${Math.floor(t/12)}-${String(t%12+1).padStart(2,'0')}`; };
-// focus: a session's id (opened from a done session) or a day; nothing opens the latest day this month
+// focus: a session's id (opened from a done session) or a day; without one, what's coming up is under the calendar
 async function showHistory(focus){
   view='history'; setTabs('history');
   const root = document.getElementById('root'), load = ++histLoad;
@@ -1007,13 +1012,13 @@ async function showHistory(focus){
   const isDay = /^\d{4}-\d\d-\d\d$/.test(focus), id = typeof focus === 'string' && !isDay ? focus : null;
   const [first, at] = await Promise.all([
     db.from('activities').select('day').eq('status','done').order('day',{ascending:true}).limit(1),
-    id ? db.from('activities').select('day').eq('id', id).limit(1) : null]);
+    id ? db.from('activities').select('day').eq('id', id).limit(1) : null, loadSched()]);
   if(load !== histLoad || view !== 'history') return;
   const error = first.error || at?.error;
   if(error){ root.innerHTML = `<div class="empty">${esc(error.message)}</div>`; return; }
   const day = isDay ? focus : at?.data[0]?.day || null;
   hist = { first:first.data[0]?.day.slice(0,7) || null, focus:id };
-  await loadMonth((day || todayISO()).slice(0,7), day, true);
+  await loadMonth((day || todayISO()).slice(0,7), day, !SCHED);
 }
 async function loadMonth(month, day, pickLatest){
   const load = ++histLoad;
@@ -1031,9 +1036,10 @@ async function loadMonth(month, day, pickLatest){
 }
 function histMonth(n){      // counts from the month being loaded, so quick taps add up
   const to = addMonths(hist.going || hist.month, n);
-  if(to < hist.first || (n > 0 && to > todayISO().slice(0,7))) return;
+  if((n < 0 && to < hist.first) || (n > 0 && to > lastMonth())) return;
   hist.focus = null; hist.going = to; loadMonth(to, null);
 }
+const lastMonth = () => [todayISO(), ...comingUp().map(r => r.day)].sort().pop().slice(0,7);      // as far ahead as anything is planned
 function histPick(day){ hist.day = day; hist.focus = null; renderHistory(); document.querySelector('.cal-day.sel')?.focus({ preventScroll:true }); }
 const histName = a => a.type==='gym' ? (a.session_key==='custom' ? 'Gym' : SESSION_LABEL[a.session_key]||'Gym') : activityName(a.type);
 const histKind = a => a.type==='gym' ? 'gym' : a.type==='run' ? 'run' : 'other';
@@ -1056,25 +1062,28 @@ function historyEntry(a){
   return html + `<div class="history-actions"><button onclick="deleteActivity('${a.id}')">Delete</button></div></div>`;
 }
 function renderHistory(){
-  const { month, day, rows, first } = hist, today = todayISO(), byDay = {};
+  const { month, day, rows, first } = hist, today = todayISO(), byDay = {}, up = comingUp(), planned = d => up.filter(r => r.day === d);
   for(const a of rows) (byDay[a.day] = byDay[a.day] || []).push(a);
   const start = new Date(month+'-01T12:00'), blanks = (start.getDay() + 6) % 7, days = new Date(start.getFullYear(), start.getMonth()+1, 0).getDate();
   let cells = '<span></span>'.repeat(blanks);
   for(let n = 1; n <= days; n++){
-    const d = `${month}-${String(n).padStart(2,'0')}`, done = byDay[d] || [];
-    cells += `<button class="cal-day${d===today?' today':''}${d===day?' sel':''}" aria-pressed="${d===day}"${d===today?' aria-current="date"':''}${d>today && !done.length?' disabled':''}
-      aria-label="${esc(longDay(d) + ': ' + (done.map(histName).join(', ') || 'nothing logged'))}" onclick="histPick('${d}')">${n}<span>${done.slice(0,3).map(a => `<i class="cal-dot ${histKind(a)}"></i>`).join('')}</span></button>`;
+    const d = `${month}-${String(n).padStart(2,'0')}`, done = byDay[d] || [], next = planned(d);
+    cells += `<button class="cal-day${d===today?' today':''}${d===day?' sel':''}" aria-pressed="${d===day}"${d===today?' aria-current="date"':''}${d>today && !done.length && !next.length?' disabled':''}
+      aria-label="${esc(longDay(d) + ': ' + ([...done.map(histName), ...next.map(r => planName(r) + ' planned')].join(', ') || 'nothing logged'))}" onclick="histPick('${d}')">${n}<span>${done.slice(0,3).map(a => `<i class="cal-dot ${histKind(a)}"></i>`).join('')}${next.slice(0, Math.max(0, 4 - done.length)).map(r => `<i class="cal-dot plan ${planKind(r)}"></i>`).join('')}</span></button>`;
   }
   const arrow = (n, label, off, pts) => `<button class="cal-nav" aria-label="${label}"${off?' disabled':''} onclick="histMonth(${n})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="${pts}"/></svg></button>`;
-  const below = day ? `<h3 class="cal-title">${esc(longDay(day))}</h3>${(byDay[day] || []).map(historyEntry).join('')
-        || `<p class="cal-note">Nothing logged this day.${day <= today ? ` <button class="cal-add" onclick="showLog('${day}')">Log something</button>` : ''}</p>`}`
-    : `<p class="cal-note">${!first ? 'Nothing saved yet. Finish a gym session, or log a run or other sport.' : rows.length ? esc(histSummary(rows)) + '. Tap a day to see it.' : 'Nothing logged this month.'}</p>`;
+  const here = day ? planned(day) : month === today.slice(0,7) ? up.filter(r => r.day < addDays(today, 7)) : up.filter(r => r.day.startsWith(month));
+  const nothing = !first ? 'Nothing saved yet. Finish a gym session, or log a run or other sport.' : rows.length ? esc(histSummary(rows)) + '. Tap a day to see it.' : here.length ? '' : 'Nothing logged this month.';
+  const below = day ? `<div class="up-head"><h3>${esc(longDay(day))}</h3>${SCHED ? '<button onclick="histPick(null)">Coming up</button>' : ''}</div>${(byDay[day] || []).map(historyEntry).join('')}${here.length ? planList(here) : ''}
+      ${byDay[day] || here.length ? '' : `<p class="cal-note">Nothing logged this day.${day <= today ? ` <button class="cal-add" onclick="showLog('${day}')">Log something</button>` : ''}</p>`}`
+    : SCHED && month === today.slice(0,7) ? `<div class="up-head"><h3>Coming up</h3><span>Next 7 days</span></div>${here.length ? planList(here) + '<button class="ask-coach" onclick="askWeek()">Talk through my week with the coach</button>' : '<p class="cal-note">Nothing planned.</p>'}`
+    : `${nothing ? `<p class="cal-note">${nothing}</p>` : ''}${here.length ? `<div class="up-head"><h3>Coming up</h3></div>${planList(here)}` : ''}`;
   document.getElementById('root').innerHTML = `
     <div class="cal-head"><h2 aria-live="polite">${esc(start.toLocaleDateString(undefined,{ month:'long', year:'numeric' }))}</h2>
-      ${arrow(-1, 'Previous month', !first || month <= first, '15 18 9 12 15 6')}${arrow(1, 'Next month', month >= today.slice(0,7), '9 18 15 12 9 6')}
+      ${arrow(-1, 'Previous month', !first || month <= first, '15 18 9 12 15 6')}${arrow(1, 'Next month', month >= lastMonth(), '9 18 15 12 9 6')}
       <button class="cal-log" onclick="showLog()">+ Log</button></div>
     <div class="cal"><div class="cal-grid cal-dow" aria-hidden="true">${['M','T','W','T','F','S','S'].map(x => `<span>${x}</span>`).join('')}</div><div class="cal-grid">${cells}</div></div>
-    <div class="cal-key"><span><i class="cal-dot gym"></i>Gym</span><span><i class="cal-dot run"></i>Run</span><span><i class="cal-dot other"></i>Other sports</span></div>
+    <div class="cal-key"><span><i class="cal-dot gym"></i>Gym</span><span><i class="cal-dot run"></i>Run</span><span><i class="cal-dot other"></i>Other</span>${SCHED ? '<span><i class="cal-dot plan"></i>Ring = planned</span>' : ''}</div>
     ${below}<p class="credit"><a onclick="signOut()">Sign out</a></p>`;
 }
 async function deleteActivity(id){
@@ -1114,7 +1123,7 @@ function showLog(day){
         <label>Notes<textarea id="lg-notes" rows="3" placeholder="e.g. intervals 6×800m, legs heavy after football"></textarea></label>
       </div>
       <div class="finish"><button onclick="saveLog()">Save</button></div>
-      <a class="extra-link" onclick="showHistory(${day ? `'${day}'` : ''})">Back to history</a>
+      <a class="extra-link" onclick="showHistory(${day ? `'${day}'` : ''})">Back to Plan</a>
     </div>`;
 }
 async function saveLog(){
