@@ -131,7 +131,8 @@ function askAboutDraft(){
   const p = pd.plan, days = pdDays(p), st = { draft:'draft', ready:'ready', live:'active' }[stateOf(pd)] || stateOf(pd);
   const title = p.name || (isSession(pd) ? 'This session' : 'This split');
   const detail = [`${st} ${isSession(pd) ? 'session' : 'split'}`, p.goal, days.map(k => `${p.day_labels?.[k] || k} (${p.days[k].length} exercises)`).join(', ')].filter(Boolean).join(' · ');
-  leaveDraft(() => askAbout(title, detail));
+  const topic = stateOf(pd) === 'live' && !isSession(pd) ? 'split:active' : 'split:' + pd.id;
+  leaveDraft(() => askAbout(title, detail, '', null, topic));
 }
 async function discardEdits(d){
   if(pd === d) await flushDraft();
@@ -312,7 +313,7 @@ function pdChoices(k){
     : ['A new split', 'drafted by the coach and saved here in Build', 'e.g. 3 days a week, more upper body, keep my legs fresh for football'];
   return `<button onclick="${one ? 'newSession()' : 'newDraft(false)'}"><b>Start empty</b><small>${one ? 'Pick its exercises yourself' : 'Build it day by day yourself'}</small></button>
     <button onclick="pdCopyList('${k}')"><b>Copy a${one ? ' session' : ' split'}</b><small>Pick one of yours to start from</small></button>
-    <button class="coach" onclick="leaveDraft(() => askAbout(${esc(JSON.stringify(coach[0]))}, ${esc(JSON.stringify(coach[1]))}, ${esc(JSON.stringify(coach[2]))}))"><b>${STAR} Draft with the coach</b><small>Say what you want; it saves a draft here</small></button>`;
+    <button class="coach" onclick="leaveDraft(() => askAbout(${esc(JSON.stringify(coach[0]))}, ${esc(JSON.stringify(coach[1]))}, ${esc(JSON.stringify(coach[2]))}, null, 'splits'))"><b>${STAR} Draft with the coach</b><small>Say what you want; it saves a draft here</small></button>`;
 }
 function pdMenu(k, open){
   const m = document.getElementById('pd-new-' + k), b = document.querySelector(`[aria-controls="pd-new-${k}"]`); if(!m) return;

@@ -411,12 +411,12 @@ class AppChat(unittest.TestCase):
             bot = sys.modules["coach_bot"] = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(bot)
         self.bot, self.saved, self.patched, self.committed = bot, [], [], []
-        self.orig = {"id": "c1", "output": {"reply": "r", "ops": [{"op": "set", "slot": "s", "field": "detail", "value": "5 x 5"}], "suggest": ["s detail: 5 x 5"]}}
+        self.orig = {"id": "c1", "input": {"topic": "goal:g1"}, "output": {"reply": "r", "ops": [{"op": "set", "slot": "s", "field": "detail", "value": "5 x 5"}], "suggest": ["s detail: 5 x 5"]}}
         self.real = (bot.sb.call, bot.sb.mine, bot.jobs.patch, bot.remember, bot.actions.commit)
         bot.sb.mine = lambda table, query="": f"/rest/v1/{table}?{query}"
         bot.sb.call = lambda method, path, *a, **k: (200, [self.orig])
         bot.jobs.patch = lambda job, body, only=None: self.patched.append((job["id"], body)) or (200, [job])
-        bot.remember = lambda role, text, channel="telegram": self.saved.append((role, text, channel))
+        bot.remember = lambda role, text, channel="telegram", topic="week": self.saved.append((role, text, channel, topic))
         bot.actions.commit = lambda ops, note, **k: self.committed.append(ops) or "v9.9"
 
     def tearDown(self):
@@ -427,7 +427,7 @@ class AppChat(unittest.TestCase):
         self.assertEqual(self.committed, [self.orig["output"]["ops"]])
         self.assertIn("v9.9", out["reply"])
         self.assertEqual(self.patched[0][1]["output"]["decided"], "yes")
-        self.assertEqual([s[2] for s in self.saved], ["app", "app"])
+        self.assertEqual([s[2:] for s in self.saved], [("app", "goal:g1")] * 2)      # back in the conversation it came from
 
     def test_no_changes_nothing(self):
         self.assertEqual(self.bot.chat_approve({"id": "a1", "input": {"chat": "c1", "ok": False}})["reply"], "Left as it is.")
@@ -464,6 +464,33 @@ class AppChat(unittest.TestCase):
         _, reviews, _ = self._review({})
         self.assertIn("already", self.bot.chat_approve({"id": "j", "input": {"activity": "a9", "ok": True}})["reply"])
         self.assertEqual((self.committed, reviews), ([], []))
+
+
+class Topics(unittest.TestCase):
+    def test_only_vis_orders_the_goals(self):
+        auto, gated, errors = actions.split([{"op": "profile", "path": "goals.run.position", "value": 1},
+                                             {"op": "profile", "path": "goals", "value": {"goal": "10 pull-ups", "position": 1}}])
+        self.assertEqual([o["value"] for o in gated], [{"goal": "10 pull-ups"}])
+        self.assertIn("only Vis", errors[0])
+        with self.assertRaises(actions.Bad):
+            actions.apply_ops([{"op": "profile", "path": "goals.run.position", "value": 1}], {"days": {}}, [], {"goals": []})
+
+    def test_a_conversation_is_whole_and_the_rest_is_a_glimpse(self):
+        import topics
+        rows = {"eq": [{"role": "me", "text": "x" * 900, "topic": "goal:g1", "created_at": "2026-12-25T10:00:00"}],
+                "neq": [{"role": "me", "text": "knee sore " + "y" * 900, "topic": "week", "created_at": "2026-12-25T09:00:00"}]}
+        call = lambda method, path, *a, **k: (200, rows["neq" if "topic=neq." in path else "eq"] if "/messages" in path else [{"id": "g1", "goal": "Sub-20 5k", "position": 1}])
+        text = topics.conversation("goal:g1", None, None, call=call, mine=lambda t, q="": f"/rest/v1/{t}?{q}")
+        self.assertIn("Sub-20 5k", text)
+        self.assertIn("x" * 900, text)
+        self.assertIn("knee sore", text)
+        self.assertNotIn("y" * 600, text)
+
+    def test_a_topic_from_the_app_is_checked(self):
+        import topics
+        self.assertEqual(topics.of({"topic": "goal:g1&user_id=eq.1"}), "week")
+        self.assertEqual(topics.of({}), "week")
+        self.assertEqual(topics.of({"topic": "session:3f2a-1"}), "session:3f2a-1")
 
 
 class WeekPlan(unittest.TestCase):

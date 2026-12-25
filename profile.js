@@ -1,8 +1,9 @@
-// My profile: five cards that edit in place (about me, activities, goals, injuries and improvements, home equipment). Inside an open
+// My profile: cards that edit in place (about me, activities, home equipment). Goals, injuries and improvements are in the Coach
+// tab (coach-chat.js), with their forms and saving here. Inside an open
 // card everything is on show; the pencil on a row turns that row into its form.
 // About me and equipment live in the `profile` row; the rest are rows of profile_activities, profile_goals, profile_injuries.
 // `coach` on a row is the coach's part: shown here, never written from here (the database refuses it).
-/* global db, esc, toast, ask, view:writable, setTabs, showPicker, pickTo:writable, renderPicks, EXERCISES, lastSets, MY_ACTS:writable, activityKey, exKey, LOADS, PENCIL, ICON, slugify, todayISO, backIcon */
+/* global db, esc, toast, ask, view:writable, setTabs, showPicker, pickTo:writable, renderPicks, EXERCISES, lastSets, MY_ACTS:writable, activityKey, exKey, LOADS, PENCIL, ICON, slugify, todayISO, backIcon, coachAt:writable, coachBody, onChat, redrawTop, CI, showCoach */
 
 const PF = {   // what's stored -> what I read
   exp: [['new','New to it'],['under_a_year','Under a year'],['1_to_3_years','1 to 3 years'],['over_3_years','Over 3 years']],
@@ -55,15 +56,17 @@ function pfWait(n = 0){
   if(n < 60 && pf.issues.some(x => !Object.keys(x.coach||{}).length)) pfWaitId = setTimeout(() => pfLook(n+1), 5000);
 }
 async function pfLook(n){
-  if(view !== 'profile') return;                          // opening the profile again starts the wait again
+  if(!pfOn() && !onChat()) return;                          // opening the profile again starts the wait again
   const { data } = await db.from('profile_injuries').select('id,updated_at,coach');
   const got = (data||[]).filter(r => Object.keys(r.coach||{}).length && pf.issues.some(x => x.id === r.id && !Object.keys(x.coach||{}).length));
-  if(got.length && !pf.busy && !pfDrag && !Object.keys(pf.forms).length && view === 'profile'){
+  if(got.length && !pf.busy && !pfDrag && !Object.keys(pf.forms).length){
     for(const r of got) Object.assign(pf.issues.find(x => x.id === r.id), { coach:r.coach, updated_at:r.updated_at });
-    renderProfile();
+    onChat() ? redrawTop() : renderProfile();
   }
   pfWait(n);
 }
+// the screens these forms are on: the profile, and the Coach tab's own pages (not a conversation)
+const pfOn = () => view === 'profile' || (view === 'coach' && coachAt.page !== 'chat');
 const pfNew = () => !pf.about.weight_kg && !pf.acts.length && !pf.goals.length && !pf.issues.length;
 
 // ---------------------------------------------------------------- pieces
@@ -100,12 +103,13 @@ async function pfTrySave(card, save){
   if(pf.busy) return;
   pf.busy = true;
   try {
-    const err = await save(pf.forms[card]);
+    const job = pf.forms[card].job, err = await save(pf.forms[card]);
     if(err) return toast('Not saved: ' + err.message, true);
+    if(job) await db.from('coach_jobs').update({ status:'closed' }).eq('id', job);      // the coach filled this one in; it's answered now
     delete pf.forms[card]; pf.adding = false;
     const e2 = await loadProfile(); if(e2) toast(e2.message, true); else toast('Saved');
   } catch(e){ toast('Not saved: ' + e.message, true); }
-  finally { pf.busy = false; if(view === 'profile'){ renderProfile(); pfWait(); } }
+  finally { pf.busy = false; if(pfOn()){ renderProfile(); pfWait(); } }
 }
 function pfMissing(card){
   const f = pf.forms[card]; if(!f) return '';
@@ -124,7 +128,7 @@ function pfMissing(card){
     if(f.who === 'gym' && f.lifts.some(l => String(l.target).trim() ? !(pfNum(l.target) > 0) : pfNow(l.exercise, l.unit))) return 'Give each exercise a target';
     return f.goal.trim() ? '' : 'Say what you want';
   }
-  if(card === 'issues') return f.kind === 'injury' ? (!f.name.trim() ? 'Give it a name' : !f.severity ? 'Say how bad it is' : !f.flares ? 'Say how often it flares up' : '')
+  if(card === 'issues') return f.kind === 'injury' ? (!f.name.trim() ? 'Give it a name' : !f.severity ? 'Say how bad it is' : !f.flares ? 'Say how often it flares up' : f.otherTrigger != null && !f.otherTrigger.trim() ? 'Say what else sets it off' : '')
     : f.kind === 'improvement' ? (f.name.trim() ? '' : 'Give it a name') : !['left','right'].includes(f.side) ? 'Say which side is weaker' : !f.exercises.length ? 'Choose where you notice it' : '';
   return card === 'kit' && f.items.includes('bands') && f.bands.some(b => b.name.trim() && String(b.kg ?? '').trim() && !(pfNum(b.kg) > 0)) ? 'Check the band weights' : '';
 }
@@ -132,15 +136,15 @@ function pfMissing(card){
 // ---------------------------------------------------------------- the page
 function renderProfile(){
   const at = document.activeElement?.id, y = window.scrollY, root = document.getElementById('root');
-  if(pf.adding){ root.innerHTML = pfAddActivity(); }
+  if(view === 'coach') root.innerHTML = coachBody();
+  else if(pf.adding){ root.innerHTML = pfAddActivity(); }
   else {
     const fresh = pfNew();
     root.innerHTML = `<div class="pf"><div class="pf-top"><h1 class="ex-name">${fresh ? 'Set up your profile' : 'My profile'}</h1><p>${fresh ? 'About me and one activity are enough to start.' : 'What the coach plans around.'}</p></div>
       ${pfCard('about', 'About me', pfAboutSum() || 'The basics, so advice fits you.', pfAbout, !pf.about.weight_kg && 'Start here')}
       ${pfCard('acts', 'Activities', pfActSum() || 'Any sport or exercise you do.', pfActs, !pf.acts.length && 'Add')}
-      ${pfCard('goals', 'Goals', pfGoalSum() || 'What you want from training.', pfGoals, !pf.goals.length && 'Add')}
-      ${pfCard('issues', 'Injuries and improvements', pfIssueSum() || 'Anything to protect or build up.', pfIssues, !pf.issues.length && 'Add')}
-      ${pfCard('kit', 'Home equipment', pfKitSum() || 'Optional. The coach assumes you have a gym.', pfKit, !pf.kit.items?.length && 'Add')}</div>`;
+      ${pfCard('kit', 'Home equipment', pfKitSum() || 'Optional. The coach assumes you have a gym.', pfKit, !pf.kit.items?.length && 'Add')}
+      <button class="cc-big" onclick="showCoach()"><b>${CI.goals}Goals and injuries</b><small>${pf.goals.length || pf.issues.length ? 'Now in Coach' : 'Add them in Coach'}</small></button></div>`;
   }
   window.scrollTo(0, y);
   if(at) document.getElementById(at)?.focus({ preventScroll:true });
@@ -298,7 +302,7 @@ async function pfRemove(table, id, title, text){
   const { error } = await db.from(table).delete().eq('id', id); if(error){ toast(error.message, true); return false; }
   for(const [k, f] of Object.entries(pf.forms)) if(f.id === id || (f.who && f.who === id)) delete pf.forms[k];
   const e = await loadProfile(); if(e) toast(e.message, true); else toast('Removed');
-  if(view === 'profile') renderProfile();
+  if(pfOn()) renderProfile();
   return true;
 }
 
@@ -316,21 +320,10 @@ function pfNow(id, unit){                                 // the best set of the
 const pfEx = id => EXERCISES[id]?.name || lastSets[id]?.name || id.replace(/-/g, ' ');
 const pfDate = iso => new Date(iso + 'T12:00').toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric' });
 const pfGoalFor = g => pf.acts.find(a => a.id === g.activity_id)?.name || 'Gym';
-const pfGoalSum = () => pf.goals.length ? `${pf.goals.length} goal${pf.goals.length === 1 ? '' : 's'}, ${pfGoalFor(pf.goals[0])} first` : '';
 function pfBar(l){
   const now = pfNow(l.exercise, l.unit), to = Number(l.target) || 0;
   const text = !to ? 'Target after your first sessions' : now >= to ? `Reached ${to} ${l.unit}` : `${pfRound(now)} of ${to} ${l.unit}`;
   return `<div class="pf-bar"><p><span>${esc(pfEx(l.exercise))}</span><span>${text}</span></p><div aria-hidden="true"><i style="width:${to ? Math.min(100, Math.round(100*now/to)) : 0}%"></i></div></div>`;
-}
-function pfGoals(){
-  const f = pf.forms.goals, add = f && !f.id ? pfGoalForm() : f ? '' : pfBtn(pf.goals.length ? 'Add a goal' : 'Add your first goal', 'pfNewGoal()', pf.goals.length ? '' : 'go');
-  if(!pf.goals.length) return pfHint('What you want, in your own words, for an activity or for the gym.') + add;
-  const n = pf.goals.length;
-  return pfHint(n > 1 ? 'In priority order: when two clash, the higher one wins. Drag to change the order.' : 'The coach plans towards this.') + `<ol class="pf-rows" id="pf-goals">${pf.goals.map((g, i) => {
-    if(f?.id === g.id) return `<li>${pfGoalForm()}</li>`;
-    const name = pfGoalFor(g);
-    return `<li class="pf-goal" data-id="${g.id}">${n > 1 && !f ? `<button type="button" class="pd-grip" id="pf-grip-${g.id}" aria-label="${esc(name)}, priority ${i+1} of ${n}. Drag to move, or use the arrow keys" onpointerdown="pfGrab(event)" onkeydown="pfGoalKey(event,'${g.id}')">${ICON('<line x1="5" y1="9" x2="19" y2="9"/><line x1="5" y1="15" x2="19" y2="15"/>')}</button>` : ''}
-      <i>${i+1}</i><div><b>${esc(name)}</b>${g.goal ? `<p class="pf-words">${esc(g.goal)}</p>` : ''}${g.due ? `<small>By ${pfDate(g.due)}</small>` : ''}${g.lifts.map(pfBar).join('')}</div>${pfPencil('Edit the ' + name + ' goal', `pfEditGoal('${g.id}')`)}</li>`; }).join('')}</ol>` + add;
 }
 async function pfSaveOrder(ids){
   if(pf.busy) return; pf.busy = true;
@@ -338,7 +331,7 @@ async function pfSaveOrder(ids){
   pf.goals = ids.map(id => pf.goals.find(g => g.id === id)); renderProfile();                  // shown straight away, saved behind it
   const err = (await Promise.all(move.map(([g, n]) => db.from('profile_goals').update({ position:n }).eq('id', g.id)))).find(r => r.error)?.error;
   if(err){ toast('Not saved: ' + err.message, true); await loadProfile(); } else for(const [g, n] of move) g.position = n;
-  pf.busy = false; if(err && view === 'profile') renderProfile();
+  pf.busy = false; if(err && pfOn()) renderProfile();
 }
 function pfGoalKey(e, id){
   const by = { ArrowUp:-1, ArrowDown:1 }[e.key]; if(!by) return;
@@ -375,7 +368,7 @@ function pfDrop(e){
   if(!pfDrag || e.pointerId !== pfDrag.id) return;
   const { row, gap } = pfDrag; pfDrag = null;
   window.removeEventListener('pointermove', pfDragMove); window.removeEventListener('pointerup', pfDrop); window.removeEventListener('pointercancel', pfDrop);
-  if(view !== 'profile') return;
+  if(!pfOn()) return;
   if(e.type === 'pointercancel' || !gap.isConnected) return renderProfile();                    // interrupted: back where it was
   const ids = [...gap.parentNode.children].filter(c => c !== row).map(c => c === gap ? row.dataset.id : c.dataset.id);
   pfSaveOrder(ids);
@@ -419,7 +412,7 @@ function pfSaveGoal(f){
 // The app's exercise picker, choosing several. Used for a gym goal's exercises and for where I notice a weaker side or an improvement.
 function pfChoose(card){
   const goal = card === 'goals', ids = () => goal ? pf.forms.goals.lifts.map(l => l.exercise) : pf.forms.issues.exercises;
-  showPicker({ tab:'profile', title:'Choose exercises', hint:"The ones you've done most recently come first.", back:`pfChosen('${card}')`, backLabel:goal ? 'Back to the goal' : pf.forms.issues.kind === 'improvement' ? 'Back to the improvement' : 'Back to the weaker side',
+  showPicker({ tab:'coach', title:'Choose exercises', hint:"The ones you've done most recently come first.", back:`pfChosen('${card}')`, backLabel:goal ? 'Back to the goal' : pf.forms.issues.kind === 'improvement' ? 'Back to the improvement' : 'Back to the weaker side',
     has:id => ids().includes(id), count:() => ids().length,
     add:ex => {
       const id = exKey(ex), f = pf.forms[card], on = ids().includes(id);
@@ -428,16 +421,12 @@ function pfChoose(card){
       renderPicks();
     } });
 }
-function pfChosen(card){ pickTo = null; view = 'profile'; setTabs('profile'); renderProfile(); pfShow(card); }
+function pfChosen(card){ pickTo = null; view = 'coach'; coachAt = { page:card === 'goals' ? 'goals' : 'injuries', topic:null }; setTabs('coach'); renderProfile(); pfShow(card); }
 
 // ---------------------------------------------------------------- injuries and improvements
 // An injury hurts, or has done. An improvement doesn't: a weaker side, or something to build up ('improvement' in the database).
 const pfIssueName = x => x.kind === 'weaker_side' ? `Weaker ${x.side} side` : x.name;
 const pfHealed = x => x.flares === 'not_any_more';
-function pfIssueSum(){
-  const inj = pf.issues.filter(x => x.kind === 'injury'), old = inj.filter(pfHealed).length, now = inj.length - old, up = pf.issues.length - inj.length;
-  return [now && `${now} injur${now === 1 ? 'y' : 'ies'} to watch`, old && `${old} resolved injur${old === 1 ? 'y' : 'ies'}`, up && `${up} improvement${up === 1 ? '' : 's'}`].filter(Boolean).join(', ');
-}
 function pfIssueLine(x){
   const at = x.exercises.length ? 'noticed on ' + x.exercises.map(pfEx).join(', ') : '';
   if(x.kind !== 'injury') return [x.kind === 'weaker_side' ? 'Imbalance' : 'Improvement', x.gap && pfName('gap', x.gap).toLowerCase() + ' gap', at].filter(Boolean).join(', ');
@@ -445,36 +434,31 @@ function pfIssueLine(x){
   return [pfHealed(x) ? 'Resolved' : pfName('severity', x.severity) || 'Injury', x.side && { left:'left side', right:'right side', both:'both sides', middle:'middle' }[x.side], since,
           !pfHealed(x) && x.flares && 'flares up ' + { most_days:'most days' , weekly:'weekly', monthly:'monthly', rarely:'rarely' }[x.flares], x.triggers.length && 'set off by ' + x.triggers.join(', ')].filter(Boolean).join(', ');
 }
-function pfIssues(){
-  const f = pf.forms.issues, add = f && !f.id ? pfIssueForm() : f ? '' : pfBtn('Add an injury or improvement', 'pfNewIssue()', pf.issues.length ? '' : 'go');
-  if(!pf.issues.length) return pfHint('Something that hurts, or something you want to improve, like a weaker side. The coach plans around it.') + add;
-  const group = (title, rows) => rows.length ? `<h3>${title}</h3><ul class="pf-rows">${rows.map(x => {
-    if(f?.id === x.id) return `<li>${pfIssueForm()}</li>`;
-    const c = x.coach || {}, coach = pfFacts([['Joints', c.joints], ['Muscles', c.muscles], ['In your plan', c.plan]]);
-    return `<li class="pf-item"><div><b>${esc(pfIssueName(x))}</b><small>${esc(pfIssueLine(x))}</small>${`<div class="pf-coach"><p>${pfStar} ${coach ? 'Added by the coach' : 'The coach is working this out'}</p>${coach}</div>`}<button class="ask-coach" onclick="pfTalk('${x.id}')">Talk it through</button></div>${pfPencil('Edit ' + pfIssueName(x), `pfEditIssue('${x.id}')`)}</li>`; }).join('')}</ul>` : '';
-  return group('Improvements', pf.issues.filter(x => x.kind !== 'injury')) + group('Injuries', [...pf.issues.filter(x => x.kind === 'injury')].sort((a, b) => pfHealed(a) - pfHealed(b))) + add;
-}
 const pfRemoveIssue = id => { const x = pf.issues.find(y => y.id === id); return pfRemove('profile_injuries', id, `Remove ${pfIssueName(x)}?`, 'The coach will stop planning around it.' + (x.kind === 'injury' ? ' If it has settled, you can edit it to "Not any more" instead.' : '')); };
-// the chat, with this injury or improvement attached
-function pfTalk(id){ const x = pf.issues.find(y => y.id === id); if(x) askAbout(pfIssueName(x), pfIssueLine(x)); }
-function pfNewIssue(){ pf.forms.issues = { id:null, kind:'injury', name:'', side:null, since:'', severity:null, flares:null, triggers:[], exercises:[], gap:null }; renderProfile(); pfShow('issues'); }
+function pfNewIssue(){ pf.forms.issues = { id:null, kind:'injury', name:'', side:null, since:'', severity:null, flares:null, triggers:[], otherTrigger:null, exercises:[], gap:null }; renderProfile(); pfShow('issues'); }
 function pfEditIssue(id){
   const x = pf.issues.find(y => y.id === id);
-  pf.forms.issues = { id, kind:x.kind, name:x.name||'', side:x.side, since:(x.since||'').slice(0,7), severity:x.severity, flares:x.flares, triggers:[...x.triggers], exercises:[...x.exercises], gap:x.gap };
+  pf.forms.issues = { id, kind:x.kind, name:x.name||'', side:x.side, since:(x.since||'').slice(0,7), severity:x.severity, flares:x.flares, triggers:x.triggers.filter(pfKnownTrigger), otherTrigger:pfOtherTrigger(x.triggers), exercises:[...x.exercises], gap:x.gap };
   renderProfile(); pfShow('issues');
 }
+// what sets it off: the usual ones as chips, and Other for my own words (kept in the same list). otherTrigger: null = not picked
+const pfKnownTrigger = t => PF.triggers.some(x => x[0] === t);
+const pfOtherTrigger = list => list.filter(t => !pfKnownTrigger(t)).join(', ') || null;
+const pfTriggers = f => pfChips('issues', 'triggers', PF.triggers, 'What sets it off?', { many:true }).replace('</div></fieldset>', `<button type="button" id="pf-issues-other" aria-pressed="${f.otherTrigger != null}" onclick="pfToggleOther()">Other</button></div></fieldset>`)
+  + (f.otherTrigger != null ? pfInput('issues', 'otherTrigger', 'What else sets it off?', 'maxlength="120" placeholder="e.g. running downhill, cold mornings"') : '');
+function pfToggleOther(){ const f = pf.forms.issues; f.otherTrigger = f.otherTrigger == null ? '' : null; renderProfile(); if(f.otherTrigger != null) document.getElementById('pf-issues-otherTrigger')?.focus(); }
 function pfIssueForm(){
   const f = pf.forms.issues, c = 'issues', inj = f.kind === 'injury', area = f.kind === 'improvement';
   return `<div class="pf-form" id="pf-form-issues"><h3>${f.id ? 'Edit' : 'Add an injury or improvement'}</h3>${pfChips(c, 'kind', PF.issue, 'Which is it?')}${pfHint(inj ? 'Something that hurts, or has done.' : area ? 'Nothing hurts, but it needs building up.' : 'Nothing hurts, but one side is behind the other.')}
     ${inj ? `${pfInput(c, 'name', 'What do you call it?', 'maxlength="60" placeholder="e.g. Sore elbow"')}${pfChips(c, 'side', PF.side, 'Which side?', { clear:true })}${pfInput(c, 'since', 'When did it happen? Roughly is fine', `type="month" max="${todayISO().slice(0,7)}"`)}
       ${pfChips(c, 'severity', PF.severity, 'How bad is it?')}${pfHint({ mild:'I can train as normal.', moderate:'I have to change some exercises.', severe:'It stops me training.' }[f.severity] || 'Mild: train as normal. Moderate: change some exercises. Severe: stops me training.')}
-      ${pfChips(c, 'flares', PF.flares, 'How often does it flare up?')}${pfChips(c, 'triggers', PF.triggers, 'What sets it off?', { many:true })}`
+      ${pfChips(c, 'flares', PF.flares, 'How often does it flare up?')}${pfTriggers(f)}`
     : `${area ? pfInput(c, 'name', 'What do you want to improve?', 'maxlength="60" placeholder="e.g. Core stability"') : pfChips(c, 'side', PF.weak, 'Which side is weaker?')}<div class="pf-field"><h4>${area ? 'Where do you notice it? Optional' : 'Where do you notice it?'}</h4>${f.exercises.length ? `<p class="pf-note">${esc(f.exercises.map(pfEx).join(', '))}</p>` : ''}${pfBtn(f.exercises.length ? 'Change exercises' : 'Choose exercises', "pfChoose('issues')")}</div>${area ? '' : pfChips(c, 'gap', PF.gap, 'How big is the gap?', { clear:true })}`}
     ${pfHint("The coach works out the muscles and joints, and what changes in your plan. You can't edit those.")}${pfSaveRow(c, 'pfSaveIssue')}${f.id ? `<button type="button" class="pf-remove" onclick="pfRemoveIssue('${f.id}')">Remove</button>` : ''}</div>`;
 }
 async function pfSaveIssue(f){
   const inj = f.kind === 'injury', since = /^\d{4}-\d{2}$/.test(f.since) ? f.since + '-01' : null;
-  const row = { kind:f.kind, name:f.kind === 'weaker_side' ? null : f.name.trim(), side:f.kind === 'improvement' ? null : f.side, since:inj ? since : null, severity:inj ? f.severity : null, flares:inj ? f.flares : null, triggers:inj ? f.triggers : [], exercises:inj ? [] : f.exercises, gap:f.kind === 'weaker_side' ? f.gap : null };
+  const row = { kind:f.kind, name:f.kind === 'weaker_side' ? null : f.name.trim(), side:f.kind === 'improvement' ? null : f.side, since:inj ? since : null, severity:inj ? f.severity : null, flares:inj ? f.flares : null, triggers:inj ? [...new Set([...f.triggers, ...(f.otherTrigger || '').split(',').map(t => t.trim()).filter(Boolean)])] : [], exercises:inj ? [] : f.exercises, gap:f.kind === 'weaker_side' ? f.gap : null };
   const q = db.from('profile_injuries');
   return (await (f.id ? q.update(row).eq('id', f.id) : q.insert(row))).error;
 }

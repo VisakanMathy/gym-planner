@@ -34,10 +34,18 @@ def is_auto(op):
     return op.get("op") == "set" and op.get("field") in AUTO_FIELDS
 
 
+def own_order(op):
+    """Only Vis sets the order of the goals: a new goal goes to the bottom, whatever place it was given."""
+    if isinstance(op, dict) and op.get("op") == "profile" and op.get("path") == "goals" and isinstance(op.get("value"), dict):
+        return {**op, "value": {k: v for k, v in op["value"].items() if k != "position"}}
+    return op
+
+
 def split(ops):
     """(auto, gated) after dropping anything malformed; malformed ops come back as error strings."""
     auto, gated, errors = [], [], []
     for op in ops if isinstance(ops, list) else []:
+        op = own_order(op)
         try:
             check_shape(op)
         except Bad as e:
@@ -69,6 +77,8 @@ def check_shape(op):
     elif kind == "profile":
         if not op.get("path") or "value" not in op:
             raise Bad("profile needs path and value")
+        if re.match(r"goals\..*\bposition$", str(op["path"])):
+            raise Bad("only Vis changes the order of the goals, by dragging them in the app")
     elif kind == "schedule":
         if weekplan.problem(op):
             raise Bad(weekplan.problem(op))
@@ -138,6 +148,7 @@ def apply_ops(ops, plan, exercises, profile):
     plan, profile = copy.deepcopy(plan), copy.deepcopy(profile)
     ids = {e["id"]: e for e in exercises}
     for op in ops:
+        op = own_order(op)
         check_shape(op)
         if op["op"] in ("plan_draft", "schedule"):
             continue                            # a draft goes to the app's My splits, a move to the schedule; neither touches the live plan

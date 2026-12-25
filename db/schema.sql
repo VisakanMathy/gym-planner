@@ -156,6 +156,17 @@ create table if not exists messages (
   created_at  timestamptz not null default now()
 );
 
+-- Which conversation in the app's Coach tab a message belongs to: week (Telegram too), goals, goal:<id>, injuries, injury:<id>,
+-- session:<activity id>, exercise:<id>, splits, split:<id or active>, other
+alter table messages add column if not exists topic text not null default 'week';
+create index if not exists messages_topic on messages (user_id, topic, created_at desc);
+-- session reviews from before topics go with their session
+update messages m set topic = 'session:' || a.id from activities a
+  where m.topic = 'week' and m.text like '[review of %' and a.user_id = m.user_id and a.status = 'done'
+    and a.day::text = substring(m.text from '^\[review of (\d{4}-\d\d-\d\d) ')
+    and a.type = substring(m.text from '^\[review of \S+ ([a-z0-9-]+)')
+    and coalesce(substring(m.text from '^\[review of \S+ [a-z0-9-]+ ([A-Za-z0-9_-]+)\]'), a.session_key, '') = coalesce(a.session_key, '');
+
 -- Work the app asks the coach (on my Mac) to do, and its answer. The app inserts, the bot fills in `output`,
 -- the app copies the answer into the draft and closes the row.
 create table if not exists coach_jobs (

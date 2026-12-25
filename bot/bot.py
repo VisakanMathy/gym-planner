@@ -14,7 +14,7 @@ import datetime as dt, json, os, pathlib, re, subprocess, sys, threading, time, 
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO / "db"), str(REPO / "bot")]
-import sb, actions, nudge, context, issues, jobs, loads, usage, user_profile, weekplan
+import sb, actions, nudge, context, issues, jobs, loads, topics, usage, user_profile, weekplan
 
 STATE = REPO / "coach" / "state"
 CLAUDE = pathlib.Path.home() / ".local" / "bin" / "claude"
@@ -70,7 +70,8 @@ in the app, tagged as yours; the live plan does not change until Vis marks it as
 and cool-downs included. Say it's a draft to look at, and keep the message to the main idea: the detail is in the app.
 Applied straight away (Vis agreed): `set` on prog, tips, cues or startW, for weight/rep bumps that follow double
 progression and for card advice. Say in the reply what you changed. Everything else is shown to Vis with a button,
-so phrase it as a suggestion. To reorder goals, set one goal's `position` (1 is the top); the others make room.
+so phrase it as a suggestion. Never change the order of the goals: only Vis
+does that, in the app. If a different order would help, say so in words.
 Keep fields you aren't changing out of the ops. No block if nothing changes.
 Be exact about state: never say "done" or "updated" for anything that isn't in an auto-applied op. A draft is a
 draft; a button change happens only after Vis taps it.
@@ -132,8 +133,9 @@ def send(text, buttons=None, edit=None, keep=True):
     return out
 
 
-def remember(role, text, channel="telegram"):
-    sb.call("POST", "/rest/v1/messages", {"user_id": sb.user_id(), "role": role, "text": text[:8000], "channel": channel},
+def remember(role, text, channel="telegram", topic="week"):
+    """topic: which conversation in the app's Coach tab it belongs to (topics.py). Telegram is one chat, shown under My week."""
+    sb.call("POST", "/rest/v1/messages", {"user_id": sb.user_id(), "role": role, "text": text[:8000], "channel": channel, "topic": topic},
             prefer="return=minimal")
 
 
@@ -212,11 +214,11 @@ class Live:
         except Exception:
             pass
 
-    def finish(self, t, saved=None):
+    def finish(self, t, saved=None, topic="week"):
         self.done.set()
         send(t, edit=self.mid, keep=False)
         try:
-            remember("agent", saved or t)
+            remember("agent", saved or t, topic=topic)
         except Exception as e:
             log("not saved to messages:", e)
 
@@ -233,10 +235,11 @@ def parse(reply):
     return (reply[:m.start()] + reply[m.end():]).strip(), ops if isinstance(ops, list) else []
 
 
-def think(text, *, dry=False, live=None, extra=""):
+def think(text, *, dry=False, live=None, extra="", talk=None):
     """One message from Vis -> (reply text, auto ops applied/would apply, gated ops, notes)."""
+    talk = talk or f"=== RECENT CONVERSATION ===\n{history() or '(none)'}"
     prompt = (f"{context.build()}\n\n=== HOW TO REPLY ===\n{ACTIONS_HELP}\n"
-              f"=== RECENT CONVERSATION ===\n{history() or '(none)'}\n\n{extra}"
+              f"{talk}\n\n{extra}"
               f"=== VIS NOW ({dt.datetime.now():%a %d %b %H:%M}) ===\n{text}")
     reply, ops = parse(coach(prompt, on_text=live.text if live else None))
     return (reply, *apply_auto(ops, dry=dry))
@@ -295,10 +298,11 @@ def answer(kind, pid):
             tg("editMessageReplyMarkup", {"chat_id": CHAT_ID, "message_id": p["message_id"], "reply_markup": {"inline_keyboard": []}})
         except Exception:
             pass
+    topic = f"session:{p['activity']}" if p.get("activity") else "week"
     if kind != "ok":
-        remember("me", "No to: " + "; ".join(actions.describe(o) for o in p["ops"]))
+        remember("me", "No to: " + "; ".join(actions.describe(o) for o in p["ops"]), topic=topic)
         return send("Left as it is.")
-    remember("me", "Yes to: " + "; ".join(actions.describe(o) for o in p["ops"]))
+    remember("me", "Yes to: " + "; ".join(actions.describe(o) for o in p["ops"]), topic=topic)
     ops = p["ops"]
     if ops:
         try:
@@ -561,7 +565,7 @@ def review_sessions(dry=False, only=None, limit=2):
             actions.ask_alternates(sorted(swapped - {o.get("slot") for o in auto}), keep=True)
         body = "\n\n".join([reply] + notes)
         key = f" {a['session_key']}" if a.get("session_key") else ""
-        live.finish(body, saved=f"[review of {a['day']} {a['type']}{key}] {body}")
+        live.finish(body, saved=f"[review of {a['day']} {a['type']}{key}] {body}", topic=f"session:{a['id']}")
         if hits:                                       # covered here, so the nudge check won't repeat them
             write("nudged.json", sorted(set(read("nudged.json", [])) | {f["key"] for f in hits})[-500:])
         done_review = {"status": "done", "summary": summary, "text": body, "partial": None}
@@ -588,7 +592,7 @@ def app_jobs():
 # it's in the history like a Telegram one), kind 'approve' for a tap on a change the coach suggested there. The reply
 # fills in output.partial as it's written, then goes to messages (channel 'app'). One thread of its own, so a long
 # alternates job never keeps me waiting.
-APP_CHANNEL = ("CHANNEL NOW: the chat on the app's Train page, not Telegram. Same style: plain text, short, no markdown. "
+APP_CHANNEL = ("CHANNEL NOW: the app's Coach tab, not Telegram. Same style: plain text, short, no markdown. "
                "Changes that need Vis's OK get buttons in the app.\n\n")
 
 
@@ -604,9 +608,12 @@ class Partial:
 
 
 def chat_reply(job):
-    reply, auto, gated, notes = think(job["input"]["text"], live=Partial(job), extra=APP_CHANNEL)
+    q = job["input"]
+    topic = topics.of(q)
+    talk = topics.conversation(topic, q.get("detail"), session_detail)
+    reply, auto, gated, notes = think(q["text"], live=Partial(job), extra=APP_CHANNEL, talk=talk)
     body = "\n\n".join([reply] + notes)
-    remember("agent", body, "app")
+    remember("agent", body, "app", topic)
     return {"reply": body, **({"ops": gated, "suggest": [actions.describe(o) for o in gated]} if gated else {})}
 
 
@@ -627,9 +634,9 @@ def review_approve(q):
             tg("editMessageReplyMarkup", {"chat_id": CHAT_ID, "message_id": p["message_id"], "reply_markup": {"inline_keyboard": []}})
         except Exception:
             pass
-    ok, ops = bool(q.get("ok")), review["ops"]
+    ok, ops, topic = bool(q.get("ok")), review["ops"], f"session:{q['activity']}"
     set_review(q["activity"], decided="yes" if ok else "no")
-    remember("me", ("Yes to: " if ok else "No to: ") + "; ".join(actions.describe(o) for o in ops), "app")
+    remember("me", ("Yes to: " if ok else "No to: ") + "; ".join(actions.describe(o) for o in ops), "app", topic)
     if not ok:
         reply = "Left as it is."
     else:
@@ -638,7 +645,7 @@ def review_approve(q):
             reply = actions.saved(v, ops)
         except Exception as e:
             reply = f"⚠️ Couldn't apply it: {e}"
-    remember("agent", reply, "app")
+    remember("agent", reply, "app", topic)
     return {"reply": reply}
 
 
@@ -647,14 +654,14 @@ def chat_approve(job):
     q = job["input"]
     if q.get("activity"):
         return review_approve(q)
-    s, r = sb.call("GET", sb.mine("coach_jobs", f"select=id,output&id=eq.{q['chat']}&kind=eq.chat"))
+    s, r = sb.call("GET", sb.mine("coach_jobs", f"select=id,input,output&id=eq.{q['chat']}&kind=eq.chat"))
     orig = r[0] if s == 200 and r else None
     out = (orig or {}).get("output") or {}
     if not out.get("ops") or out.get("decided"):
         return {"reply": "That suggestion has already been handled."}
-    ok, ops = bool(q.get("ok")), weekplan.with_parts(out["ops"], q.get("parts"))
+    ok, ops, topic = bool(q.get("ok")), weekplan.with_parts(out["ops"], q.get("parts")), topics.of(orig.get("input"))
     jobs.patch(orig, {"output": {**out, "decided": "yes" if ok else "no"}})
-    remember("me", ("Yes to: " if ok else "No to: ") + "; ".join(actions.describe(o) for o in ops), "app")
+    remember("me", ("Yes to: " if ok else "No to: ") + "; ".join(actions.describe(o) for o in ops), "app", topic)
     if not ok:
         reply = "Left as it is."
     else:
@@ -663,7 +670,7 @@ def chat_approve(job):
             reply = actions.saved(v, ops)
         except Exception as e:
             reply = f"⚠️ Couldn't apply it: {e}"
-    remember("agent", reply, "app")
+    remember("agent", reply, "app", topic)
     return {"reply": reply}
 
 
@@ -681,7 +688,7 @@ def chat_work():
         log("app chat done:", job["kind"])
     except Exception as e:
         log("app chat failed:", e)
-        remember("agent", f"⚠️ The coach didn't answer: {e}"[:500], "app")
+        remember("agent", f"⚠️ The coach didn't answer: {e}"[:500], "app", topics.of(job["input"]))
         jobs.patch(job, {"status": "failed", "error": str(e)[:300]})
     return True
 
