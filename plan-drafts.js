@@ -152,9 +152,19 @@ async function toggleSwitch(){
   if(error){ box.innerHTML = `<p>Couldn't load your splits. ${esc(error.message)}</p>`; return; }
   const rows = DRAFTS.map((d,i) => isSession(d) || stateOf(d) !== 'ready' ? '' : `<button class="pick" onclick="useDraft(DRAFTS[${i}])">${coachTag(d)}<span>${esc(dName(d))}</span>
     <small>${esc(pdDays(d.plan).map(k => pdLabel(d.plan,k)).join(', '))}</small></button>`).join('');
-  box.innerHTML = `<div class="pick-list">${rows || '<p>No other splits are ready yet. Finish one in the Splits tab and mark it as ready.</p>'}</div>`;
+  box.innerHTML = `<div class="pick-list">${rows || '<p>No other splits are ready yet. Finish one in Build and mark it as ready.</p>'}</div>`;
 }
 const showDrafts = () => leaveDraft(listDrafts);
+// Build has two lists, splits and additional sessions, one on show at a time. Opening a draft remembers which, for the way back.
+let pdTab = 'splits';
+function pdSetTab(k){
+  pdTab = k;
+  for(const t of ['splits','sessions']){
+    const on = t === k, b = document.getElementById('pd-tab-' + t);
+    document.getElementById('pd-sec-' + t)?.toggleAttribute('hidden', !on);
+    if(b){ b.classList.toggle('active', on); b.setAttribute('aria-selected', on); }
+  }
+}
 async function listDrafts(){
   view = 'drafts'; setTabs('drafts');
   const root = document.getElementById('root');
@@ -176,22 +186,19 @@ async function listDrafts(){
     return rows || none ? `<h3 class="pd-group">${title}</h3>${rows ? `<div class="pick-list">${rows}</div>` : `<p class="pd-none">${none}</p>`}` : '';
   };
   checkJobs();                                         // answers that came in while I was away
+  const tab = SPLIT ? pdTab : 'splits', sw = k => `<button role="tab" id="pd-tab-${k}" aria-selected="${tab === k}" aria-controls="pd-sec-${k}" class="${tab === k ? 'active' : ''}" onclick="pdSetTab('${k}')">${k === 'splits' ? 'Splits' : 'Sessions'}</button>`;
   root.innerHTML = `
-    <div class="slide">
-      <h2 class="ex-name">My splits</h2>
+    ${SPLIT ? `<div class="sesswitch build-switch" role="tablist" aria-label="Build">${sw('splits')}${sw('sessions')}</div>` : ''}
+    <div class="slide" id="pd-sec-splits" role="tabpanel" ${tab === 'splits' ? '' : 'hidden'}>
+      <div class="pd-title"><h2 class="ex-name">Your splits</h2>${pdNew('split')}</div>
       ${group(false, 'live', 'Active')}
       ${group(false, 'ready', 'Ready', 'Nothing here yet. Mark a draft as ready and you can switch to it.')}
       ${group(false, 'draft', 'Drafts', 'No drafts.')}
-      ${pdNew('split', 'Create new split', `<button onclick="newDraft(false)"><b>Start empty</b><small>Build it day by day yourself</small></button>
-          <button onclick="newDraft(true)"><b>Copy my active split</b><small>Start from what you're doing now</small></button>
-          <button class="coach" onclick="leaveDraft(() => askAbout('A new split', 'drafted by the coach and saved here in My splits', 'e.g. 3 days a week, more upper body, keep my legs fresh for football'))"><b>${STAR} Draft with the coach</b><small>Say what you want; it saves a draft here</small></button>`)}
     </div>
-    ${SPLIT ? `<div class="slide home-more">
-      <h2 class="ex-name">Additional sessions</h2>
+    ${SPLIT ? `<div class="slide" id="pd-sec-sessions" role="tabpanel" ${tab === 'sessions' ? '' : 'hidden'}>
+      <div class="pd-title"><h2 class="ex-name">Additional sessions</h2>${pdNew('session')}</div>
       <p class="ex-detail">These work alongside whichever split you're on.</p>
       ${group(true, 'live', 'On your home page')}${group(true, 'ready', 'Ready')}${group(true, 'draft', 'Drafts')}
-      ${pdNew('session', 'Create new session', `<button onclick="newSession()"><b>Start empty</b><small>Pick its exercises yourself</small></button>
-          <button class="coach" onclick="leaveDraft(() => askAbout('A new additional session', 'drafted by the coach and saved here under Additional sessions', 'e.g. 20 minutes, no kit, for hotel days'))"><b>${STAR} Draft with the coach</b><small>Say what you want; it saves a draft here</small></button>`)}
     </div>` : ''}`;
 }
 
@@ -294,15 +301,50 @@ async function createDraft(plan){
 }
 // ---- additional sessions
 const liveExtras = () => SPLIT ? pdDays(PLAN_META).filter(k => !SPLIT.days.includes(k)) : [];
-// "Create new split" / "Create new session": one button that opens its choices underneath
-const pdNew = (k, label, choices) => `<div class="pd-new"><button class="go" aria-expanded="false" aria-controls="pd-new-${k}" onclick="const m=document.getElementById('pd-new-${k}'), o=m.hidden; m.hidden=!o; this.setAttribute('aria-expanded', o)">${label}
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>
-    <div class="pd-new-menu" id="pd-new-${k}" hidden>${choices}</div></div>`;
+// "+ New" by each list's heading: a small pill that opens its choices underneath. Copy shows that list's splits or sessions
+// to pick from; the copy starts as a draft of my own.
+const pdNew = k => `<div class="pd-new"><button class="pd-pill" aria-expanded="false" aria-controls="pd-new-${k}" aria-label="Create a new ${k}" onclick="pdMenu('${k}')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>New
+    <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>
+    <div class="pd-new-menu" id="pd-new-${k}" hidden></div></div>`;
+function pdChoices(k){
+  const one = k === 'session', coach = one ? ['A new additional session', 'drafted by the coach and saved here in Build, under Sessions', 'e.g. 20 minutes, no kit, for hotel days']
+    : ['A new split', 'drafted by the coach and saved here in Build', 'e.g. 3 days a week, more upper body, keep my legs fresh for football'];
+  return `<button onclick="${one ? 'newSession()' : 'newDraft(false)'}"><b>Start empty</b><small>${one ? 'Pick its exercises yourself' : 'Build it day by day yourself'}</small></button>
+    <button onclick="pdCopyList('${k}')"><b>Copy a${one ? ' session' : ' split'}</b><small>Pick one of yours to start from</small></button>
+    <button class="coach" onclick="leaveDraft(() => askAbout(${esc(JSON.stringify(coach[0]))}, ${esc(JSON.stringify(coach[1]))}, ${esc(JSON.stringify(coach[2]))}))"><b>${STAR} Draft with the coach</b><small>Say what you want; it saves a draft here</small></button>`;
+}
+function pdMenu(k, open){
+  const m = document.getElementById('pd-new-' + k), b = document.querySelector(`[aria-controls="pd-new-${k}"]`); if(!m) return;
+  open = open ?? m.hidden;
+  if(open) m.innerHTML = pdChoices(k);
+  m.hidden = !open; b.setAttribute('aria-expanded', open);
+}
+function pdCopyList(k){
+  const one = k === 'session', m = document.getElementById('pd-new-' + k), word = { live:one ? 'On your home page' : 'Active', ready:'Ready', draft:'Draft' };
+  const order = ['live','ready','draft'], rows = DRAFTS.map((d, i) => [d, i]).filter(([d]) => isSession(d) === one).sort((a, b) => order.indexOf(stateOf(a[0])) - order.indexOf(stateOf(b[0])))
+    .map(([d, i]) => `<button onclick="pdCopy(${i})"><b>${esc(dName(d))}</b><small>${esc(word[stateOf(d)] || '')}</small></button>`).join('');
+  m.innerHTML = `<button class="pd-back" onclick="pdMenu('${k}', true)">${backIcon} Copy which ${one ? 'session' : 'split'}?</button>${rows || `<p class="pd-none">No ${one ? 'sessions' : 'splits'} to copy yet.</p>`}`;
+  m.querySelector('button:nth-child(2)')?.focus();
+}
+async function pdCopy(i){
+  const d = DRAFTS[i], plan = clone(bodyOf(d.plan));
+  if(isSession(d)){                                      // two sessions can both be on the home page: the copy gets its own day key
+    const old = dayOf(d), k = pdDayKey();
+    plan.kind = 'session'; plan.days = { [k]:(plan.days[old] || []).map(x => ({ ...x, id:k + x.id.slice(old.length) })) }; plan.day_order = [k]; plan.day_labels = {};
+  }
+  plan.name = `${dName(d)} (copy)`;
+  await createDraft(plan);
+}
+document.addEventListener('click', e => {                // a tap anywhere else closes an open menu
+  if(!e.composedPath().some(n => n.classList?.contains('pd-new'))) for(const k of ['split','session']) if(document.getElementById('pd-new-' + k)?.hidden === false) pdMenu(k, false);
+});
 function newSession(){
   const k = pdDayKey();
   return createDraft({ kind:'session', name:'', days:{ [k]:[] }, day_order:[k], day_labels:{}, stage_labels:clone(PLAN_META.stage_labels || STAGE_LABEL) });
 }
 async function editDraft(d, day){
+  pdTab = isSession(d) ? 'sessions' : 'splits';
   if(pd) await flushDraft();
   if(d.virtual){                                       // live, and edited for the first time: it gets a row of its own
     const plan = { ...d.plan, base:liveBody(d), ready:true, edited_at:new Date().toISOString() }; if(!isSession(d)) plan.live_copy = true;
@@ -353,7 +395,7 @@ const PENCIL = ICON('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 
       BIN = ICON('<polyline points="4 7 20 7"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>');
 const icoBtn = (icon, label, act, cls='') => `<button class="icon-btn ${cls}" aria-label="${esc(label)}" title="${esc(label.split(' ')[0])}" onclick="${act}">${icon}</button>`;
 // top line of a draft: back to the list, and Edit / View as icons
-const pdHead = m => `<div class="pd-head"><span class="backlink" onclick="showDrafts()">${backIcon} My splits</span><div class="pd-mode">${icoBtn(PENCIL, 'Edit', 'editDraft(pd, pdDay)', m==='edit'?'active':'')}${icoBtn(EYE, 'View', 'viewDraft(pd, pdDay)', m==='view'?'active':'')}</div></div>`;
+const pdHead = m => `<div class="pd-head"><span class="backlink" onclick="showDrafts()">${backIcon} Build</span><div class="pd-mode">${icoBtn(PENCIL, 'Edit', 'editDraft(pd, pdDay)', m==='edit'?'active':'')}${icoBtn(EYE, 'View', 'viewDraft(pd, pdDay)', m==='view'?'active':'')}</div></div>`;
 function pdSlots(){ return pd.plan.days[pdDay] || []; }
 // small picture: the photo, else my drawing, else the video's still, else a blank tile
 function exThumb(id){
@@ -708,6 +750,7 @@ function pdRemoveDay(){
 
 // ---------------------------------------------------------------- view: the draft on the real session cards, nothing logged
 async function viewDraft(d, day){
+  pdTab = isSession(d) ? 'sessions' : 'splits';
   if(pd) await flushDraft();
   pd = d; pdDay = day && d.plan.days[day] ? day : pdDays(d.plan)[0] || null; pdOpen = null; renderView();
 }
@@ -783,7 +826,7 @@ const updateLive = d => withLive(d, async () => {
 // an additional session off the home page: it waits under Ready
 const takeOff = d => withLive(d, async () => {
   const k = dayOf(d), name = pdLabel(PLAN_META,k);
-  if(!confirm(`Take ${name} off your home page?\n\nIt stays in My splits, so you can put it back.`)) return;
+  if(!confirm(`Take ${name} off your home page?\n\nIt stays in Build, under Sessions, so you can put it back.`)) return;
   if(!(await settle(d))) return;
   const p = { ...clone(d.plan), ...(d.virtual ? liveBody(d) : {}), edited_at:new Date().toISOString() }; delete p.base; delete p.published;
   p.ready = !missing(p, () => name, pdName).length;
