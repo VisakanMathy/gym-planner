@@ -6,6 +6,7 @@ Mobile web app that guides gym sessions one exercise at a time. Data (plan, sess
 - `index.html` + `app.js`: the app (static, served by GitHub Pages)
 - `plan-drafts.js`: My splits: build and edit splits in the app (`plans` rows with version `draft`). A split is a Draft until it's marked Ready; switching to a Ready one makes it Active (the next major version of the live plan), and edits to the active one go live with Update (a minor version).
 - `profile.js`: My profile: about me, activities, goals in my own words (drag to set priority; gym ones can track exercises from logged sets), injuries and improvements, home equipment. Rows edit in place; a new user lands here first.
+- `coming-up.js` + `schedule.js`: what's coming up, on Home and in the Plan tab (which was History). The app suggests this week and next (split sessions, usual sports, when I normally train) as `schedule` rows; I move or skip them, and finishing one ticks it off. Rules and their tests: `schedule.js`, `node tools/test_schedule.mjs`.
 - `split-sync.js`: what a split needs to be ready, and how edits to the active split are combined with the coach's changes. Tests: `node tools/test_split_sync.mjs`.
 - `db/pull_plan.py` brings the local `plan.json` in line, and the coach runs it before reading or editing the plan; `db/save_draft.py FILE "Name"` adds one from a plan file
 - `loads.js`: what an exercise's weight means for each kind of load (one dumbbell of a pair, the stack, added to bodyweight…); shared by the app and the coach (`bot/loads.py`)
@@ -22,6 +23,7 @@ Mobile web app that guides gym sessions one exercise at a time. Data (plan, sess
 - `bot/bot.py`: Telegram coach (@Vis_coach_bot). `run` (daemon, launchd `com.gymplanner.coach` via `tools/install_coach.sh`), `ask "…"` (dry), `nudge --dry-run`.
 - `bot/actions.py`: plan/profile ops; tip and weight fields auto-apply, the rest wait for a tap. `bot/nudge.py`: too-much/too-little rule checks. Tests: `.venv/bin/python -m unittest bot/test_bot.py`.
 - `bot/jobs.py`: what the app asks the coach for, through `coach_jobs` rows: current progressions (weight now → aim, from logged sets) and suggested warm-ups and cool-downs for a draft session, and alternates for the live plan (made on publish, refreshed when a main exercise's set/rep or current progression changes).
+- `bot/weekplan.py`: what's coming up, for the coach to read, and its suggested moves (they wait for a tap; the part of the day can be changed first).
 - `bot/issues.py`: fills in the coach's part of each injury and improvement (joints, muscles, what it means for the plan). Any change to a row empties that part in the database, which is the bot's cue to redo it.
 - What the coach reads of the profile, and how it must use it (goal order, seasons, injuries): `for_coach` in `db/user_profile.py`.
 - `bot/usage.py`: tokens used by each coach call and weekly review, by feature and by day (`.venv/bin/python bot/usage.py --days 7`).

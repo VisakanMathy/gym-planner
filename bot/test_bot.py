@@ -466,6 +466,58 @@ class AppChat(unittest.TestCase):
         self.assertEqual((self.committed, reviews), ([], []))
 
 
+class WeekPlan(unittest.TestCase):
+    ROWS = [{"id": "3f2a91bc-1", "day": "2026-12-25", "part": "morning", "type": "gym", "session_key": "lower", "title": "Lower", "slot": "2026-12-21|gym|lower", "source": "agent", "created_at": "2026-12-25T08:00:00+00:00"},
+            {"id": "77aa0011-2", "day": "2026-12-28", "part": "evening", "type": "football", "session_key": None, "title": "Football", "slot": "2026-12-28|football|Mon", "source": "agent", "created_at": "2026-12-25T08:00:00+00:00"}]
+    PLAN = {"days": {"lower": [], "full": []}, "split": {"days": ["lower"]}, "day_labels": {"lower": "Lower", "full": "Home"}}
+    OPS = [{"op": "schedule", "id": "3f2a91bc", "day": "2026-12-30", "part": "morning", "why": "heavy legs"}, {"op": "schedule", "id": "77aa0011", "skip": True},
+           {"op": "schedule", "add": "full", "day": "2026-12-31", "part": "lunch"}, {"op": "schedule", "add": "Swimming", "day": "2026-12-31", "part": "evening"}]
+
+    def fill(self, ops):
+        return actions.weekplan.fill(ops, self.ROWS, self.PLAN, [{"key": "swim", "name": "Swimming"}])
+
+    def test_shape(self):
+        ok = lambda **o: actions.weekplan.problem({"op": "schedule", **o}, dt.date(2026, 12, 25))
+        self.assertIsNone(ok(id="3f2a91bc", day="2026-12-30", part="morning"))
+        self.assertIsNone(ok(id="3f2a91bc", skip=True))
+        for bad in ({"id": "3f2a91bc", "day": "2026-12-30", "part": "11:15"}, {"id": "3f2a91bc", "day": "2026-12-24", "part": "lunch"}, {"id": "3f2a91bc", "day": "soon", "part": "lunch"},
+                    {"day": "2026-12-30", "part": "lunch"}, {"add": "swim", "skip": True}, {"id": "*", "day": "2026-12-30", "part": "lunch"}):
+            self.assertTrue(ok(**bad), bad)
+
+    def test_moves_wait_for_a_tap_and_say_what_changes(self):
+        ops, notes = self.fill(self.OPS + [{"op": "schedule", "id": "deadbeef", "skip": True}, {"op": "schedule", "add": "golf", "day": "2026-12-31", "part": "lunch"}])
+        self.assertEqual([actions.describe(o) for o in ops], ["Lower: Fri 25 Dec, morning → Wed 30 Dec, morning (heavy legs)", "Football: skip Mon 28 Dec, evening", "Home: Thu 31 Dec, lunch", "Swimming: Thu 31 Dec, evening"])
+        self.assertEqual(len(notes), 2)
+        self.assertFalse(actions.is_auto(ops[0]))
+
+    def test_only_the_part_of_the_day_comes_from_the_app(self):
+        ops, _ = self.fill(self.OPS)
+        got = actions.weekplan.with_parts(ops, {"0": "evening", "1": "lunch", "2": "midnight", "9": "lunch"})
+        self.assertEqual([o.get("part") for o in got], ["evening", None, "lunch", "evening"])
+        self.assertEqual(got[0]["day"], "2026-12-30")
+        self.assertEqual(actions.weekplan.with_parts(ops, "x"), ops)
+
+    def test_a_move_leaves_the_plan_alone(self):
+        ops, _ = self.fill(self.OPS)
+        real, saved = (actions.weekplan.save, actions.commit_plan), []
+        actions.weekplan.save, actions.commit_plan = saved.append, lambda *a, **k: self.fail("published")
+        try:
+            v = actions.commit(ops, "x")
+        finally:
+            actions.weekplan.save, actions.commit_plan = real
+        self.assertEqual((v, saved), (None, [ops]))
+        self.assertIn("week", actions.saved(v, ops))
+        self.assertIn("profile", actions.saved(None, [{"op": "profile"}]))
+
+    def test_done_and_old_split_rows_are_left_out(self):
+        did = [{"day": "2026-12-26", "type": "gym", "session_key": "lower", "created_at": "2026-12-26T10:00:00+00:00"}]
+        ids = lambda acts, plan=self.PLAN: [r["id"][:8] for r in actions.weekplan.still_open(self.ROWS, acts, plan)]
+        self.assertEqual(ids([]), ["3f2a91bc", "77aa0011"])
+        self.assertEqual(ids(did), ["77aa0011"])
+        self.assertEqual(ids([], {**self.PLAN, "split": {"days": ["full"]}}), ["77aa0011"])
+        self.assertIn("[3f2a91bc] Fri 25 Dec (2026-12-25), morning: Lower (gym lower)", actions.weekplan.lines(self.ROWS))
+
+
 class Summary(unittest.TestCase):
     """The short line a done session shows on the home page."""
     def setUp(self):

@@ -161,9 +161,49 @@
   .cal-nav:focus-visible, .cal-log:focus-visible, .cal-day:focus-visible, .cal-add:focus-visible { outline:2px solid var(--moss); outline-offset:1px; }
   .cal-dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:#4a5578; }
   .cal-dot.gym { background:var(--moss); } .cal-dot.run { background:var(--clay); }
-  .cal-key { display:flex; gap:14px; margin:10px 2px 14px; font-size:12px; color:var(--ink-soft); }
+  .cal-key { display:flex; flex-wrap:wrap; gap:6px 14px; margin:10px 2px 14px; font-size:12px; color:var(--ink-soft); }
   .cal-key .cal-dot, .history-date .cal-dot { width:9px; height:9px; margin-right:6px; }
-  .cal-title { font-size:15px; font-weight:600; margin:0 2px 8px; }
+  .cal-dot.plan { background:none; border:2px solid #4a5578; } .cal-dot.plan.gym { border-color:var(--moss); } .cal-dot.plan.run { border-color:var(--clay); }
+  .cal-day.sel .cal-dot.plan { background:#fff; }
+  /* coming up: on Home, in Plan, and the sheet that moves one */
+  .up-head { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:44px; margin:4px 2px 2px; }
+  .up-head h3 { font-size:16px; font-weight:600; margin:0; } .up-head span { font-size:13.5px; color:var(--ink-soft); }
+  .up-head button { min-height:44px; padding:0 2px; font-family:inherit; font-size:14px; font-weight:600; color:var(--moss); background:none; border:none; cursor:pointer; }
+  .slide + .up-head { margin-top:14px; }
+  .up-list { background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+  .up-list button { width:100%; min-height:58px; display:grid; grid-template-columns:70px minmax(0,1fr) auto 10px; gap:10px; align-items:center; padding:10px 12px; font-family:inherit; text-align:left; color:var(--ink); background:none; border:none; border-top:1px solid var(--line); cursor:pointer; }
+  .up-list button:first-child { border-top:none; }
+  .up-day { font-size:12.5px; line-height:1.35; color:var(--ink-soft); } .up-day b { display:block; font-size:13.5px; color:var(--ink); }
+  .up-what { font-size:15px; font-weight:600; overflow-wrap:anywhere; } .up-what small { display:block; margin-top:1px; font-size:12.5px; font-weight:400; color:var(--ink-soft); }
+  .up-what .cal-dot, .sess-when .cal-dot { width:9px; height:9px; margin-right:8px; }
+  .up-part { font-size:14px; } .up-go { color:var(--ink-mute); }
+  .sess-item { overflow:hidden; }
+  .sess-when { width:100%; min-height:44px; display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0; padding:0 12px; font-family:inherit; font-size:14px; color:var(--ink); background:var(--moss-soft); border:none; border-top:1px solid var(--line); cursor:pointer; }
+  .sess-when b { font-size:13.5px; font-weight:600; color:var(--moss); } .sess-when.off { color:var(--ink-soft); background:none; cursor:default; }
+  .sess-item.on .sess-when { background:#dbe5dc; }
+  .sess-item .sess-when + .pd-sum { padding-top:10px; }
+  .ask-coach { width:100%; min-height:48px; margin-top:12px; font-family:inherit; font-size:14.5px; font-weight:600; color:var(--coach); background:var(--coach-soft); border:1px solid #cfc4ea; border-radius:10px; cursor:pointer; }
+  #move { width:min(480px, 100vw); max-width:none; max-height:90vh; margin:auto auto 0; padding:14px 16px calc(18px + env(safe-area-inset-bottom)); border:none; border-radius:18px 18px 0 0; color:var(--ink); background:var(--paper); overflow-y:auto; overscroll-behavior:contain; }
+  #move::backdrop { background:rgba(31,36,32,.55); }
+  .mv-head { display:flex; align-items:center; justify-content:space-between; } .mv-head h2 { font-size:20px; font-weight:600; margin:0; }
+  .mv-x { width:44px; height:44px; font-size:22px; line-height:1; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:10px; cursor:pointer; }
+  .mv-why { margin:2px 0 0; font-size:14px; line-height:1.45; color:var(--ink-soft); }
+  #move h3 { margin:16px 0 7px; font-size:13px; font-weight:600; }
+  .mv-days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
+  .mv-parts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; }
+  .mv-days button, .mv-parts button { min-height:46px; padding:0; font-family:inherit; font-size:15px; font-weight:600; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:10px; cursor:pointer; }
+  .mv-days button { min-height:54px; } .mv-parts button { font-size:13px; } .mv-days small { display:block; font-size:11px; font-weight:500; color:var(--ink-soft); }
+  .mv-days [aria-pressed=true], .mv-parts [aria-pressed=true] { color:#fff; background:var(--ink); border-color:var(--ink); } .mv-days [aria-pressed=true] small { color:#fff; }
+  .mv-warn { margin:10px 0 0; padding:9px 11px; font-size:13.5px; line-height:1.4; color:#8a4524; background:var(--clay-soft); border-radius:10px; }
+  .mv-end { display:flex; gap:8px; margin-top:12px; } .mv-end button { flex:1; min-height:50px; font-family:inherit; font-size:15px; font-weight:600; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:10px; cursor:pointer; }
+  .mv-end .go { flex:2; color:#fff; background:var(--moss); border-color:var(--moss); }
+  .up-head button:focus-visible, .up-list button:focus-visible, .sess-when:focus-visible, .ask-coach:focus-visible, #move button:focus-visible { outline:2px solid var(--moss); outline-offset:-2px; }
+  .chat-quick { display:flex; flex-wrap:wrap; gap:7px; margin:0 0 8px; } .chat-quick button { min-height:44px; padding:0 14px; font-family:inherit; font-size:14px; font-weight:600; color:var(--coach); background:var(--card); border:1px solid #cfc4ea; border-radius:22px; cursor:pointer; }
+  .chat-offer.week { width:100%; max-width:none; } .chat-offer.week > b { color:var(--coach); font-size:14px; } .chat-offer.week ul { list-style:none; padding:0; }
+  .chat-offer.week li { padding:10px 0; font-size:14px; border-top:1px solid var(--line); } .chat-offer.week li:first-child { border-top:none; } .chat-offer.week s { color:var(--ink-soft); font-size:13px; }
+  .chat-offer.week small { display:block; margin-top:2px; font-size:13px; color:var(--ink-soft); }
+  .chat-offer.week .mv-parts { display:grid; gap:5px; margin-top:8px; } .chat-offer.week .mv-parts button { padding:0; font-size:12.5px; min-height:44px; color:var(--ink); border-color:var(--line); } .chat-offer.week .mv-parts [aria-pressed=true] { color:#fff; border-color:var(--ink); background:var(--ink); }
+  .chat-offer.week > div > button { flex:1; min-height:46px; }
   .cal-note { font-size:14px; color:var(--ink-soft); margin:0; padding:6px 2px; }
   .cal-add { font-family:inherit; font-size:14px; font-weight:600; color:var(--moss); background:none; border:none; padding:8px 4px; cursor:pointer; }
   .history-item { font-size:13px; padding:3px 0; display:flex; justify-content:space-between; gap:8px; }
@@ -341,10 +381,10 @@
   .chat-send { display:flex; gap:8px; align-items:flex-end; }
   .chat-send textarea { flex:1; min-width:0; font-family:inherit; font-size:16px; padding:9px 10px; border:1px solid var(--line); border-radius:10px; background:var(--paper); color:var(--ink); resize:none; }
   .chat-send button { font-family:inherit; font-size:15px; font-weight:600; min-height:44px; padding:0 16px; border-radius:10px; border:none; background:var(--moss); color:#fff; cursor:pointer; }
-  .home-bar { position:sticky; bottom:var(--tabh); display:flex; flex-direction:column; gap:8px; margin:14px -16px -40px; padding:12px 16px; background:var(--paper); border-top:1px solid var(--line); }
-  .home-bar button { width:100%; font-family:inherit; font-size:15px; font-weight:600; min-height:48px; padding:8px; border-radius:10px; cursor:pointer; color:var(--moss); background:var(--card); border:1px solid var(--moss); }
+  .home-bar { position:sticky; bottom:var(--tabh); z-index:1; display:flex; gap:8px; margin:14px -16px -40px; padding:12px 16px; background:var(--paper); border-top:1px solid var(--line); }
+  .home-bar button { flex:1; min-width:0; font-family:inherit; font-size:15px; font-weight:600; min-height:48px; padding:8px; border-radius:10px; cursor:pointer; color:var(--moss); background:var(--card); border:1px solid var(--moss); }
   .home-bar .extra-link { margin:0; padding:6px 0 2px; }
-  .home-bar .go { color:#fff; background:var(--moss); }
+  .home-bar .go { flex:2; color:#fff; background:var(--moss); }
   .pd-sum { padding:0 0 12px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.45; color:var(--ink-soft); }
   .sess-item .pd-sum { border:none; padding:0 12px 12px; }
   .pd-sum[hidden] { display:none; }
@@ -604,11 +644,12 @@
   <button id="btn-home" onclick="leaveDraft(goHome)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 9.5V20h5v-6h4v6h5V9.5"/></svg><span>Home</span></button>
   <button id="btn-drafts" onclick="showDrafts()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 12l-8.4 8.4a2.1 2.1 0 1 1-3-3L12 9"/><path d="M18 15l4-4"/><path d="M21.5 11.5l-1.9-1.9A2 2 0 0 1 19 8.2V7l-2.3-2.3a6 6 0 0 0-4.2-1.7L9 3l.9.8A6.2 6.2 0 0 1 12 8.4V10l2 2h1.2a2 2 0 0 1 1.4.6l1.9 1.9"/></svg><span>Build</span></button>
   <button id="btn-coach" onclick="leaveDraft(showCoach)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg><i hidden></i><span>Coach</span></button>
-  <button id="btn-history" onclick="leaveDraft(showHistory)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg><span>History</span></button>
+  <button id="btn-history" onclick="leaveDraft(showHistory)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>Plan</span></button>
   <button id="btn-profile" onclick="leaveDraft(showProfile)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg><span>Profile</span></button>
 </nav>
 <dialog id="how" aria-labelledby="how-name" onclick="if(event.target===this) closeHow()" oncancel="closeHow()"></dialog>
 <dialog id="ask" aria-labelledby="ask-title"></dialog>
+<dialog id="move" aria-labelledby="move-title" onclick="if(event.target===this) closeMove()"></dialog>
 <div class="toast" id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
@@ -617,6 +658,8 @@ const GYM_CONFIG = {"url": "https://gwwgluttupkbmtyjyfme.supabase.co", "key": "s
 </script>
 <script src="loads.js"></script>
 <script src="split-sync.js"></script>
+<script src="schedule.js"></script>
+<script src="coming-up.js"></script>
 <script src="plan-drafts.js"></script>
 <script src="profile.js"></script>
 <script src="app.js"></script>

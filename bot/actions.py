@@ -3,6 +3,7 @@
     {"op": "set", "slot": "upperH:dumbbell-chest-press", "field": "startW", "value": {"now": {"one_dumbbell_kg": 16}, "aim": {"one_dumbbell_kg": 18}}, "why": "..."}
     {"op": "swap", "slot": "lower:nordic-curl", "exercise": "lying-leg-curl", "why": "..."}
     {"op": "profile", "path": "activities.football.days", "value": ["Sat"], "why": "..."}
+    {"op": "schedule", ...}: move, skip or add something coming up (weekplan.py)
 
 Auto (applied straight away, agreed 2026-12-10): `set` on the card fields (prog, tips, cues, startW), i.e. weight/rep
 bumps under double progression and card advice. Everything else waits for Vis's tap.
@@ -13,7 +14,7 @@ import copy, datetime as dt, json, pathlib, re, shutil, subprocess, sys, threadi
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO / "db"), str(REPO / "bot")]
-import loads
+import loads, weekplan
 
 AUTO_FIELDS = {"prog", "tips", "cues", "startW"}
 LIST_FIELDS = {"cues", "tips"}                 # bullets on the card
@@ -68,6 +69,9 @@ def check_shape(op):
     elif kind == "profile":
         if not op.get("path") or "value" not in op:
             raise Bad("profile needs path and value")
+    elif kind == "schedule":
+        if weekplan.problem(op):
+            raise Bad(weekplan.problem(op))
     elif kind == "plan_draft":
         ses = op.get("sessions")
         if not str(op.get("name") or "").strip() or not isinstance(ses, list) or not ses:
@@ -135,8 +139,8 @@ def apply_ops(ops, plan, exercises, profile):
     ids = {e["id"]: e for e in exercises}
     for op in ops:
         check_shape(op)
-        if op["op"] == "plan_draft":
-            continue                            # goes to the app's My splits as a draft, never the live plan
+        if op["op"] in ("plan_draft", "schedule"):
+            continue                            # a draft goes to the app's My splits, a move to the schedule; neither touches the live plan
         if op["op"] == "set":
             s = find_slot(plan, op["slot"])
             s[op["field"]] = (progression(op["value"], ids.get(s["exercise"]) or {}) if op["field"] == "startW"
@@ -168,6 +172,8 @@ def describe(op):
         return f"{op['slot']} {op['field']}: {v[:160]}{why}"
     if op["op"] == "swap":
         return f"{op['slot']}: swap to {op['exercise']}{why}"
+    if op["op"] == "schedule":
+        return weekplan.describe(op)
     if op["op"] == "plan_draft":
         return f"draft split: {op['name']} ({len(op['sessions'])} sessions)"
     return f"profile {op['path']} = {json.dumps(op['value'], ensure_ascii=False)[:160]}{why}"
@@ -211,7 +217,25 @@ def publish(plan, note, repo):
 
 
 def commit(ops, note, *, dry=False, repo=REPO):
-    """Apply the ops. Returns the new plan version (the would-be one when dry), or None when only the profile changed."""
+    """Apply the ops. Returns the new plan version (the would-be one when dry), or None when only the profile or the week changed."""
+    week, ops = [o for o in ops if o.get("op") == "schedule"], [o for o in ops if o.get("op") != "schedule"]
+    version = commit_plan(ops, note, dry=dry, repo=repo) if ops else None
+    if week and not dry:
+        try:
+            weekplan.save(week)
+        except Exception as e:
+            raise RuntimeError(f"the other changes are saved, but the week isn't: {e}") if ops else e
+    return version
+
+
+def saved(version, ops):
+    """What to tell Vis once commit has worked."""
+    if version:
+        return f"✅ Done. Plan is now {version}."
+    return "✅ Done. Your week is updated." if any(o.get("op") == "schedule" for o in ops) else "✅ Done. Your profile is updated."
+
+
+def commit_plan(ops, note, *, dry, repo):
     import user_profile
     with LOCK:
         plan, exercises = load(repo)

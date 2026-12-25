@@ -126,6 +126,9 @@ create table if not exists schedule (
   proposal_id  uuid,
   created_at   timestamptz not null default now()
 );
+alter table schedule add column if not exists part text check (part in ('morning', 'lunch', 'afternoon', 'evening'));
+alter table schedule add column if not exists slot text;        -- what it was suggested for, e.g. 2026-12-21|gym|lower; null = added by the coach
+create unique index if not exists schedule_slot on schedule (user_id, slot);      -- so nothing is suggested twice
 create index if not exists schedule_day on schedule (user_id, day);
 
 -- The agent's weekly reviews and suggested changes; nothing applies until I accept.

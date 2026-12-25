@@ -14,7 +14,7 @@ import datetime as dt, json, os, pathlib, re, subprocess, sys, threading, time, 
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO / "db"), str(REPO / "bot")]
-import sb, actions, nudge, context, issues, jobs, loads, usage, user_profile
+import sb, actions, nudge, context, issues, jobs, loads, usage, user_profile, weekplan
 
 STATE = REPO / "coach" / "state"
 CLAUDE = pathlib.Path.home() / ".local" / "bin" / "claude"
@@ -58,6 +58,11 @@ Ops (slot ids from plan.json, exercise ids from exercises.json):
      with an object as the value, adds one. Resolved injuries: "flares":"not_any_more".)
   {"op":"plan_draft","name":"<split name>","goal":"<what doing every session gets Vis>","sessions":[{"name":"<optional>",
    "warmup":[...],"main":[{"exercise":"<exercise id>","detail":"3 x 6-10","weight":{"now":{"one_dumbbell_kg":16},"aim":{"one_dumbbell_kg":18}},"tip":"<progression note: RIR, when to move up>","tips":["<superset partner, side first…>"]}],"cooldown":[...]}]}
+  {"op":"schedule","id":"<id from COMING UP>","day":"YYYY-MM-DD","part":"morning|lunch|afternoon|evening","why":"<short>"}
+     (moves something planned; "skip":true instead of day and part leaves it out; "add":"<session key or activity key>"
+     instead of id plans something new. Always these four parts of the day, never clock times.)
+Use schedule ops when Vis wants to change when things happen: heavy legs, a busy day, football moved. Check the whole
+week still works (rest between leg days, legs clear of football), and send every move it needs in one go.
 Use plan_draft when Vis asks for a new split or a rebuild (new sessions, many swaps). For one additional session that sits
 alongside whatever split Vis is on (like Morning or Home), add "kind":"session" and send exactly one session; its name is the
 plan_draft name. It is saved straight to Drafts in the app's Build tab
@@ -239,7 +244,8 @@ def think(text, *, dry=False, live=None, extra=""):
 
 def apply_auto(ops, dry=False):
     auto, gated, errors = actions.split(ops)
-    notes = [f"(skipped a malformed change: {e})" for e in errors]
+    gated, gone = weekplan.fill(gated)
+    notes = [f"(skipped a malformed change: {e})" for e in errors] + gone
     drafts, gated = [o for o in gated if o["op"] == "plan_draft"], [o for o in gated if o["op"] != "plan_draft"]
     for o in drafts:                               # a draft changes nothing live, so it needs no button
         try:
@@ -299,7 +305,7 @@ def answer(kind, pid):
             v = actions.commit(ops, "approved: " + "; ".join(actions.describe(o) for o in ops))
         except Exception as e:
             return send(f"⚠️ Couldn't apply it: {e}")
-        send(f"✅ Done. Plan is now {v}; the app picks it up next time you open it." if v else "✅ Done. Your profile is updated.")
+        send(f"✅ Done. Plan is now {v}; the app picks it up next time you open it." if v else actions.saved(v, ops))
 
 
 def handle_text(text):
@@ -629,7 +635,7 @@ def review_approve(q):
     else:
         try:
             v = actions.commit(ops, "approved: " + "; ".join(actions.describe(o) for o in ops))
-            reply = f"✅ Done. Plan is now {v}." if v else "✅ Done. Your profile is updated."
+            reply = actions.saved(v, ops)
         except Exception as e:
             reply = f"⚠️ Couldn't apply it: {e}"
     remember("agent", reply, "app")
@@ -646,7 +652,7 @@ def chat_approve(job):
     out = (orig or {}).get("output") or {}
     if not out.get("ops") or out.get("decided"):
         return {"reply": "That suggestion has already been handled."}
-    ok, ops = bool(q.get("ok")), out["ops"]
+    ok, ops = bool(q.get("ok")), weekplan.with_parts(out["ops"], q.get("parts"))
     jobs.patch(orig, {"output": {**out, "decided": "yes" if ok else "no"}})
     remember("me", ("Yes to: " if ok else "No to: ") + "; ".join(actions.describe(o) for o in ops), "app")
     if not ok:
@@ -654,7 +660,7 @@ def chat_approve(job):
     else:
         try:
             v = actions.commit(ops, "approved: " + "; ".join(actions.describe(o) for o in ops))
-            reply = f"✅ Done. Plan is now {v}." if v else "✅ Done. Your profile is updated."
+            reply = actions.saved(v, ops)
         except Exception as e:
             reply = f"⚠️ Couldn't apply it: {e}"
     remember("agent", reply, "app")
