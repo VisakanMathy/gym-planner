@@ -72,6 +72,8 @@ def check_shape(op):
         ses = op.get("sessions")
         if not str(op.get("name") or "").strip() or not isinstance(ses, list) or not ses:
             raise Bad("plan_draft needs name and sessions")
+        if op.get("kind") == "session" and len(ses) != 1:
+            raise Bad("a plan_draft of kind session has exactly one session")
         for x in ses:
             if not isinstance(x, dict) or not x.get("main"):
                 raise Bad("every plan_draft session needs main exercises")
@@ -305,8 +307,9 @@ def draft_plan(op, exercises, live):
                     if was.get(f):
                         s[f] = copy.deepcopy(was[f])
                 days[k].append(s)
-    return {"name": op["name"].strip(), "goal": str(op.get("goal") or "").strip(), "days": days, "day_order": list(days),
-            "day_labels": labels, "stage_labels": live.get("stage_labels", {}),
+    one = op.get("kind") == "session"               # one additional session (like Morning), alongside any split
+    return {**({"kind": "session"} if one else {}), "name": op["name"].strip(), "goal": "" if one else str(op.get("goal") or "").strip(),
+            "days": days, "day_order": list(days), "day_labels": {} if one else labels, "stage_labels": live.get("stage_labels", {}),
             "edited_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")}
 
 
