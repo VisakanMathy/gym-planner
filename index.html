@@ -593,7 +593,8 @@
   .pf input, .pf select { width:100%; min-width:0; height:46px; padding:0 12px; border:1px solid var(--line); border-radius:8px; background:var(--paper); color:var(--ink); font-size:16px; font-weight:400; }
   .pf textarea { width:100%; min-width:0; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--paper); color:var(--ink); font-family:inherit; font-size:16px; font-weight:400; line-height:1.4; resize:vertical; }
   .pf input[type=month], .pf input[type=date] { -webkit-appearance:none; appearance:none; }
-  .pf-field { min-width:0; margin:4px 0 0; padding:0; border:none; display:flex; flex-direction:column; gap:8px; }
+  .pf-field { min-width:0; margin:4px 0 0; padding:0; border:none; }        /* not flex: Safari leaves the legend out when it places what follows a flex fieldset, so questions sat too close and the form ended in a gap */
+  .pf-field > * + * { margin-top:8px; }
   .pf-chips { display:flex; flex-wrap:wrap; gap:6px; }
   .pf-field legend + .pf-chips { margin-top:8px; }
   .pf-chips button { min-height:44px; padding:0 13px; border-radius:22px; font-size:14px; font-weight:500; border:1px solid var(--line); background:var(--card); color:var(--ink); }

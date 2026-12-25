@@ -143,8 +143,7 @@ function renderProfile(){
     root.innerHTML = `<div class="pf"><div class="pf-top"><h1 class="ex-name">${fresh ? 'Set up your profile' : 'My profile'}</h1><p>${fresh ? 'About me and one activity are enough to start.' : 'What the coach plans around.'}</p></div>
       ${pfCard('about', 'About me', pfAboutSum() || 'The basics, so advice fits you.', pfAbout, !pf.about.weight_kg && 'Start here')}
       ${pfCard('acts', 'Activities', pfActSum() || 'Any sport or exercise you do.', pfActs, !pf.acts.length && 'Add')}
-      ${pfCard('kit', 'Home equipment', pfKitSum() || 'Optional. The coach assumes you have a gym.', pfKit, !pf.kit.items?.length && 'Add')}
-      <button class="cc-big" onclick="showCoach()"><b>${CI.goals}Goals and injuries</b><small>${pf.goals.length || pf.issues.length ? 'Now in Coach' : 'Add them in Coach'}</small></button></div>`;
+      ${pfCard('kit', 'Home equipment', pfKitSum() || 'Optional. The coach assumes you have a gym.', pfKit, !pf.kit.items?.length && 'Add')}</div>`;
   }
   window.scrollTo(0, y);
   if(at) document.getElementById(at)?.focus({ preventScroll:true });
