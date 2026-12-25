@@ -1,85 +1,101 @@
-"""Everything the coach needs, built up front so it can answer in one pass instead of fetching files and data
-one tool call at a time. Stable parts first (rules, profile, plan), then this hour's data, then the question.
+"""What each kind of coach call is sent: the instructions it needs (texts.py), this user (message.py) and today's data. Everything else
+is a file it can open, for the calls that may. Nothing says who the user is.
 
-    .venv/bin/python bot/context.py            # print it (to check size and content)
+    .venv/bin/python bot/context.py [kind or topic]        # print it (to check size and content)
 """
-import datetime as dt, json, pathlib, re, sys
+import datetime as dt, pathlib, sys
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO / "db"), str(REPO / "bot")]
-KNOW = REPO / "coach" / "knowledge"
+import message, plans, sb, texts, topics, user_profile, weekplan
+
+# What goes with each job, on top of the rules, goals, injuries, activities and active split. Chat and reviews go by topic (message.EXTRA).
+JOBS = {"nudge": {"training", "recovery", "coming"}, "fit to time": {"training", "coming"}, "injury notes": set(), "progression": set(),
+        "routine": {"exercises"}, "alternates": {"exercises"}, "suggestions": {"training", "coming", "guides", "details"},
+        "weekly review": {"training", "recovery", "lifts", "coming", "tips", "details"}}
+TALKS = {"chat", "session review"}
+FORMS = {"goals": "form-goal", "injuries": "form-injury", "act": "apply"}
 
 
-def trim(md):
-    """Drop the evidence and source lists: the coach needs the rules, not the bibliography."""
-    return re.split(r"\n#+ (?:Evidence|Sources)\b", md)[0].strip()
-
-
-def plan_lines(plan=None):
-    plan = plan or json.loads((REPO / "plan.json").read_text())
-    out, sp = [], plan.get("split")
-    if sp:                                      # the sessions that belong together, all meant to be done each week
-        names = [plan.get("day_labels", {}).get(k, k) for k in sp["days"]]
-        out.append(f"Current split: {sp['name']} = {', '.join(names)}." + (f" Goal: {sp['goal']}" if sp.get("goal") else ""))
-        fixed = [plan.get("day_labels", {}).get(k, k) for k in plan["days"] if k not in sp["days"]]
-        if fixed:
-            out.append(f"Additional sessions, kept whatever the split: {', '.join(fixed)}.")
-    for day, slots in plan["days"].items():
-        mains = [s for s in slots if s.get("stage") == "main"]
-        if not mains:
-            continue
-        out.append(f"{plan.get('day_labels', {}).get(day, day)} ({day}):")
-        for s in mains:
-            bits = [s["id"], s.get("exercise", ""), s.get("detail") or ""]
-            if s.get("startW"):
-                bits.append("current progression: " + s["startW"])
-            out.append("- " + " | ".join(b for b in bits if b))
-    return "\n".join(out)
-
-
-def knowledge(today=None):
-    parts = [("RULEBOOK", trim((KNOW / "Gym_Agent_Rulebook.md").read_text()))]
-    for f in sorted(KNOW.glob("*_Guidelines.md")):
-        parts.append((f.stem.replace("_", " ").upper(), trim(f.read_text())))
-    import research
-    import user_profile
+def load(today):
+    """Everything about the user, read once for a call."""
+    import research, snapshot
     me = user_profile.load()
-    try:                                        # the guides Vis uses, without their sources: those stay in the file
-        for name, f in research.in_use(KNOW / "activities", me["activities"]):
-            parts.append((f"ACTIVITY GUIDE: {name.upper()} (coach/knowledge/activities/{f.name})", trim(f.read_text())))
+    p = user_profile.for_coach(me, today)
+    plan, ex = plans.live(), plans.exercises()
+    guides = {}
+    try:
+        guides = research.in_use(me["activities"])          # for_coach leaves the ids out
     except Exception as e:
         print("activity guides not read:", e, file=sys.stderr)
-    parts.append(("PROFILE", json.dumps(user_profile.for_coach(me, today), ensure_ascii=False, separators=(",", ":"))))
-    dec = REPO / "coach" / "decisions.md"
-    if dec.exists():
-        parts.append(("AGREED DECISIONS", dec.read_text().strip()))
-    parts.append(("LIVE PLAN, main lifts (slot id | exercise | Set/rep | current progression)", plan_lines()))
-    ex = json.loads((REPO / "exercises.json").read_text())
-    broad = {"chest", "back", "shoulders", "arms", "legs", "core"}     # covered by the exact muscles next to them
-
-    def about(e):
-        kind = "/".join(filter(None, (e.get("measure"), e.get("per") and "each " + e["per"], e.get("load"))))
-        exact = [x for x in e.get("groups") or [] if x not in broad] or e.get("groups") or []
-        return e["id"] + " [" + "; ".join(filter(None, (kind, ", ".join(exact)))) + "]"
-    parts.append(("EXERCISE IDS IN THE CATALOGUE [counted in / each side / load type; muscles]", "\n".join(about(e) for e in ex)))
-    return "\n\n".join(f"=== {t} ===\n{b}" for t, b in parts)
+    try:
+        coming = weekplan.lines(weekplan.rows(today))
+    except Exception as e:
+        print("coming up:", e, file=sys.stderr)
+        coming = ""
+    return {"p": p, "plan": plan, "ex": ex, "guides": guides, "coming": coming, "weeks": gym_weeks(today), "summary": snapshot.summary(snapshot.bundle(today))}
 
 
-def data(today=None):
-    import snapshot
-    import weekplan
-    return snapshot.summary(snapshot.bundle(today or dt.date.today())) + weekplan.coming_up(today) + weekplan.in_calendar()
+def gym_weeks(today, weeks=8):
+    """Gym sessions in each of the last weeks, to see when a lighter one is due."""
+    monday = today - dt.timedelta(days=today.weekday())
+    starts = [monday - dt.timedelta(weeks=n) for n in range(weeks - 1, -1, -1)]
+    s, r = sb.call("GET", sb.mine("activities", f"select=day&type=eq.gym&status=eq.done&day=gte.{starts[0]}"))
+    days = [dt.date.fromisoformat(a["day"]) for a in r] if s == 200 else []
+    return "GYM SESSIONS A WEEK (week starting): " + ", ".join(f"{d:%d %b} {sum(d <= x < d + dt.timedelta(days=7) for x in days)}" for d in starts) if days else ""
 
 
-def build(today=None):
-    import pull_plan
-    pull_plan.pull()                            # Vis can publish a plan from the app
-    return (knowledge(today) + "\n\n=== TRAINING DATA (from Garmin and the app, refreshed hourly) ===\n" + data(today)
-            + "\n\nEverything above is current. Answer from it; only read files or run "
-              "`.venv/bin/python db/snapshot.py` if you need something that isn't here.")
+def others(plan):
+    """The extra sessions beside the active split, and the drafts."""
+    s, rows = sb.call("GET", sb.mine("plans", "select=plan&version=eq.draft"))
+    drafts = [r["plan"] for r in rows or [] if (r.get("plan") or {}).get("days")] if s == 200 else []
+    return "\n\n".join(["Extra sessions:\n" + message.plan_lines(plan, True, False), *("Draft: " + message.plan_lines(d) for d in drafts)])
+
+
+def build(kind, text, topic="other", detail=None, session_detail=None, today=None, u=None, t=None):
+    """{system, message, files, said}: what one call is sent. system: the shared instructions, then this user. said: what they wrote lately. files: {name: text} it may open; none for the jobs that only fill something in."""
+    today, talks = today or dt.date.today(), kind in TALKS
+    u, t = u or load(today), t or texts.load(sb.call)
+    parts = message.extras(topic) | {"coming"} if talks else JOBS[kind]
+    p, plan, names = u["p"], u["plan"], {e["id"]: e.get("name") for e in u["ex"]}
+    clean = lambda x: message.scrub(x, p.get("about"))
+    train = lambda want, **k: message.training(u["summary"], plan, names, today, parts=want, **k) + (f"\n\n{u['weeks']}" if u.get("weeks") and "training" in want else "")
+    catalogue = message.exercises(u["ex"])
+    who = message.person(p, message.plan_lines(plan, "tips" in parts), p.get("agreed") or "", "details" in parts, u["guides"] if talks else None)
+    system = ["\n\n".join([t["coach"].strip(), *([t["chat"].strip()] if talks else [])]), who]
+    add, talk, about, files, said = [], "", "", {}, ""
+    if "exercises" in parts:
+        add.append("# Exercise list\n" + catalogue)
+    if "guides" in parts:
+        add += [f"# Guide: {k}\n{message.no_sources(v)}" for k, v in u["guides"].items()]
+    if talks:
+        beside = others(plan)
+        if "splits" in parts:
+            add.append("# Other splits\n" + beside)
+        if "drafting" in parts:
+            add.append(t["new-split"])
+        events = weekplan.in_calendar()
+        if events:
+            add.append("# In their calendar, not in the plan\n" + t["calendar"].strip() + "\n" + events)
+        if kind == "chat":
+            about, here, rest = topics.conversation(topic, detail, session_detail)
+            talk = message.talk(here, rest, today)
+            said = message.said(here, rest, today)
+            if form := FORMS.get(topic.split(":")[0]):
+                add.append(t[form].strip())
+        files = {"exercises.md": catalogue, "new-split.md": t["new-split"], "sources.md": t["sources"], "lifts.md": train({"lifts"}),
+                 "training.md": train({"training", "recovery"}, days=28, nights=7), "other-splits.md": beside,
+                 "activities.md": message.person({"activities": p.get("activities")}, "", guides=u["guides"]),
+                 **{f"guide-{k}.md": v for k, v in u["guides"].items()}}
+    more = {"days": 28, "nights": 7} if kind == "weekly review" else {}
+    told = message.now(text, train(parts, **more) if parts & {"training", "recovery", "lifts"} else "", u["coming"] if "coming" in parts else "",
+                       talk, about, "\n\n".join(add), said=kind == "chat")
+    return {"system": [clean(x) for x in system], "message": clean(told), "files": {k: clean(v) for k, v in files.items()}, "said": clean(said)}
 
 
 if __name__ == "__main__":
-    t = build()
-    print(t)
-    print(f"\n[{len(t)} chars, about {len(t) // 4} tokens]", file=sys.stderr)
+    k = sys.argv[1] if len(sys.argv) > 1 else "week"
+    with sb.acting(sb.owner()):
+        b = build(k, "(the task)") if k in JOBS else build("chat", "(your question)", k)
+    print(*b["system"], b["message"], sep="\n\n---\n\n")
+    print(f"\n[{sum(map(len, b['system']))} + {len(b['message'])} characters; files: {', '.join(b['files']) or 'none'}]", file=sys.stderr)

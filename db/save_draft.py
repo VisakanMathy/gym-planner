@@ -20,7 +20,7 @@ if len(args) > 2:
 plan["edited_at"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 print(args[1], {k: len(v) for k, v in plan["days"].items()})
 if "--dry-run" not in sys.argv:
-    s, r = sb.call("POST", "/rest/v1/plans", {"user_id": sb.user_id(), "version": "draft", "active": False, "created_by": "agent",
+    s, r = sb.call("POST", "/rest/v1/plans", {"user_id": sb.owner(), "version": "draft", "active": False, "created_by": "agent",
                                               "plan": plan}, prefer="return=representation")
     print("saved" if s < 300 else r, s, r[0]["id"] if s < 300 else "")
     sys.exit(s >= 300)

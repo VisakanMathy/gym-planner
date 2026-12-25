@@ -6,7 +6,7 @@ import re
 
 LINKS, BASIS, LEVELS = {"exercise", "type", "muscle"}, {"studies", "judgement"}, {"High", "Medium", "Low"}
 STRENGTH = {"strong", "moderate", "weak"}
-PERSONAL = r"\b(?:(?:your|my|their|the user's|Vis's) (?:goals?|plan|week|split|injur(?:y|ies))|block review|Session [A-Z0-9]|Vis)\b"
+PERSONAL = r"\b(?:(?:your|my|their|the user's) (?:goals?|plan|week|split|injur(?:y|ies))|block review|Session [A-Z0-9]|the user)\b"
 
 
 def own_words(plans, goals, activities, activity):

@@ -56,7 +56,8 @@ alter table activities drop constraint if exists activities_type_check;
 alter table activities drop constraint if exists activities_type_format;
 alter table activities add constraint activities_type_format check (type ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and length(type) <= 40);
 
--- The exercise catalogue: one row per exercise, with a stable id (a slug of the name, e.g. 'goblet-squat').
+-- The exercise catalogue is shared_exercises, the same for everyone, plus `exercises`, the ones a person has added, which only they see.
+-- Where both have the same id, the person's own is used. One row per exercise, with a stable id (a slug of the name, e.g. 'goblet-squat').
 -- Holds what an exercise IS (name, photos, video, default cues, muscle groups). How it's done on a given
 -- day (sets x reps, stage, progression, start weight, and any day-specific cues/target) stays in the plan slot,
 -- which points here by id. Renaming: change `name` and add the old one to `aliases`, so history still matches.
@@ -83,6 +84,32 @@ alter table exercises add column if not exists measure text check (measure in ('
 alter table exercises add column if not exists per text check (per in ('leg', 'arm', 'side', 'way'));                    -- "each leg"; null = both together
 alter table exercises add column if not exists load text check (load in ('hands', 'one', 'stack', 'plates', 'bar', 'body', 'band'));  -- null = nothing to add
 
+-- The app's own list (db/shared_exercises.json, loaded with db/shared_exercises.py). Everyone signed in can read it, nobody can change it from the app.
+-- An id is never reused or removed: people's plans and history point at it.
+create table if not exists shared_exercises (
+  id          text primary key check (id ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+  name        text not null,
+  target      text,
+  groups      text[] not null default '{}',
+  imgs        text[],
+  caps        text[],
+  cues        text[],
+  vid         text,
+  yt          text,
+  svgs        text[],
+  aliases     text[] not null default '{}',
+  measure     text not null check (measure in ('reps', 'sec', 'min')),
+  per         text check (per in ('leg', 'arm', 'side', 'way')),
+  load        text check (load in ('hands', 'one', 'stack', 'plates', 'bar', 'body', 'band')),
+  updated_at  timestamptz not null default now()
+);
+alter table shared_exercises enable row level security;
+drop policy if exists read_shared_exercises on shared_exercises;
+create policy read_shared_exercises on shared_exercises for select to authenticated using (true);
+revoke all on shared_exercises from public, anon, authenticated;
+grant select on shared_exercises to authenticated;
+grant all on shared_exercises to service_role;
+
 -- Every set of every gym exercise.
 create table if not exists sets (
   id            uuid primary key default gen_random_uuid(),
@@ -104,12 +131,7 @@ create index if not exists sets_activity on sets (activity_id);
 create index if not exists sets_exercise on sets (user_id, exercise, created_at desc);
 alter table sets add column if not exists exercise_id text;     -- for databases made before the catalogue
 create index if not exists sets_exercise_id on sets (user_id, exercise_id);
-do $$ begin
-  if not exists (select 1 from pg_constraint where conname = 'sets_exercise_fk') then
-    alter table sets add constraint sets_exercise_fk foreign key (user_id, exercise_id)
-      references exercises (user_id, id) on update cascade;
-  end if;
-end $$;
+alter table sets drop constraint if exists sets_exercise_fk;    -- it can be a shared exercise or one of my own; sets_fill_exercise makes sure it's one of them
 
 -- What's planned on which day (gym days and other sports).
 create table if not exists schedule (
@@ -160,12 +182,13 @@ create table if not exists messages (
   user_id     uuid not null default auth.uid() references auth.users on delete cascade,
   role        text not null check (role in ('me', 'agent')),
   text        text not null,
-  channel     text not null default 'telegram',
+  channel     text not null default 'app',         -- 'telegram' on old rows, from when the coach was there too
   created_at  timestamptz not null default now()
 );
 
--- Which conversation in the app's Coach tab a message belongs to: week (Telegram too), goals, goal:<id>, injuries, injury:<id>,
+-- Which conversation in the app's Coach tab a message belongs to: week (nudges and the weekly review too), goals, goal:<id>, injuries, injury:<id>,
 -- session:<activity id>, exercise:<id>, splits, split:<id or active>, other
+alter table messages alter column channel set default 'app';
 alter table messages add column if not exists topic text not null default 'week';
 create index if not exists messages_topic on messages (user_id, topic, created_at desc);
 -- session reviews from before topics go with their session
@@ -404,6 +427,62 @@ begin
 end $$;
 grant all on guides to service_role;
 
+-- The coach's instructions and reference texts, the same for every user. No policy and no grants: the app can't read this at all,
+-- only the secret key can. Each save is a new version, so an old one can be put back (bot/texts.py).
+create table if not exists coach_texts (
+  name        text not null,
+  version     integer not null default 1,
+  text        text not null,
+  created_at  timestamptz not null default now(),
+  primary key (name, version)
+);
+alter table coach_texts enable row level security;
+revoke all on coach_texts from public, anon, authenticated;
+grant all on coach_texts to service_role;
+
+-- What each AI call used and cost (bot/usage.py), for the daily limit and the bill. No user on research: a guide is for everyone.
+-- Locked like coach_texts.
+create table if not exists coach_usage (
+  id        bigint generated always as identity primary key,
+  user_id   uuid references auth.users on delete cascade,
+  at        timestamptz not null default now(),
+  kind      text not null,
+  model     text not null,
+  read      integer not null default 0,
+  stored    integer not null default 0,
+  reread    integer not null default 0,
+  written   integer not null default 0,
+  searches  integer not null default 0,
+  usd       numeric(10,6) not null default 0,
+  ok        boolean not null default true
+);
+create index if not exists coach_usage_day on coach_usage (user_id, at);
+alter table coach_usage enable row level security;
+revoke all on coach_usage from public, anon, authenticated;
+grant all on coach_usage to service_role;
+
+-- What the coach has to remember about someone between runs: sessions it has looked at, nudges it has sent. Locked like coach_texts.
+create table if not exists coach_state (
+  user_id   uuid not null references auth.users on delete cascade,
+  name      text not null,
+  data      jsonb not null,
+  primary key (user_id, name)
+);
+alter table coach_state enable row level security;
+revoke all on coach_state from public, anon, authenticated;
+grant all on coach_state to service_role;
+
+-- The coach's change to someone's live split, all or nothing. False when the live one is no longer what the change was made from.
+create or replace function coach_publish(who uuid, was jsonb, plan jsonb, version text, note text) returns boolean language plpgsql set search_path = '' as $$
+begin
+  update public.plans p set active = false where p.user_id = who and p.active and p.plan = was;
+  if not found then return false; end if;
+  insert into public.plans (user_id, version, plan, note, created_by, active) values (who, coach_publish.version, coach_publish.plan, coach_publish.note, 'import', true);
+  return true;
+end $$;
+revoke all on function coach_publish(uuid, jsonb, jsonb, text, text) from public, anon, authenticated;
+grant execute on function coach_publish(uuid, jsonb, jsonb, text, text) to service_role;
+
 -- keep updated_at current
 create or replace function touch_updated_at() returns trigger language plpgsql as $$
 begin new.updated_at := now(); return new; end $$;
@@ -437,15 +516,18 @@ create or replace function sets_fill_exercise() returns trigger language plpgsql
 declare s text := slugify(new.exercise);
 begin
   if new.exercise_id is null then
-    select e.id into new.exercise_id from exercises e
-     where e.user_id = new.user_id
-       and (e.id = s or lower(e.name) = lower(new.exercise)
+    select e.id into new.exercise_id from (
+        select id, name, aliases, true as own from exercises where user_id = new.user_id
+        union all select id, name, aliases, false from shared_exercises) e
+     where (e.id = s or lower(e.name) = lower(new.exercise)
             or lower(new.exercise) in (select lower(a) from unnest(e.aliases) a))
-     order by (e.id = s) desc, (lower(e.name) = lower(new.exercise)) desc limit 1;
+     order by (e.id = s) desc, (lower(e.name) = lower(new.exercise)) desc, e.own desc limit 1;
     new.exercise_id := coalesce(new.exercise_id, nullif(s, ''), 'exercise-' || left(md5(new.exercise), 8));
   end if;
-  insert into exercises (user_id, id, name, source) values (new.user_id, new.exercise_id, new.exercise, 'me')
-  on conflict do nothing;
+  if not exists (select 1 from shared_exercises where id = new.exercise_id) then      -- one I typed in: it joins my own
+    insert into exercises (user_id, id, name, source) values (new.user_id, new.exercise_id, new.exercise, 'me')
+    on conflict do nothing;
+  end if;
   return new;
 end $$;
 drop trigger if exists sets_fill_exercise on sets;

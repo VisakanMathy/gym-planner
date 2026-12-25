@@ -12,7 +12,7 @@
   worked out from the activities (load_7d ~ Garmin's acute load, load_28d ~ chronic). The personal API has no training
   readiness or training status, so those columns only hold history from before the switch (2026-11-15).
 - The key: ~/.garminconnect/personal-api.json, written by db/garmin_key.py from 1Password. Read-only, and it expires.
-- Telegram (through the coach bot): a message when the sync starts failing and when it recovers, and a week before the key
+- The app's Coach tab: a message when the sync starts failing and when it recovers, and a week before the key
   expires.
 """
 import collections, datetime as dt, json, os, pathlib, re, sys, traceback, urllib.parse, urllib.request
@@ -87,24 +87,12 @@ def days_between(a, b):
         a += dt.timedelta(days=1)
 
 
-# ---------------------------------------------------------------- Telegram (the coach bot, @Vis_coach_bot)
-def telegram(text):
-    token = sb.ENV.get("COACH_TELEGRAM_TOKEN")
-    chat = sb.ENV.get("TELEGRAM_CHAT_ID")
-    if not token or not chat:
-        print("no Telegram token/chat id; alert not sent:", text)
-        return
-    body = urllib.parse.urlencode({"chat_id": chat, "text": text}).encode()
-    try:
-        urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", body, timeout=20)
-    except Exception as e:
-        print("Telegram send failed:", e)
-        return
-    try:                                   # the app's coach chat shows everything sent on Telegram
-        sb.call("POST", "/rest/v1/messages", {"user_id": sb.user_id(), "role": "agent", "text": text[:8000], "channel": "telegram"},
-                prefer="return=minimal")
-    except Exception as e:
-        print("not saved to messages:", e)
+# ---------------------------------------------------------------- messages in the app's Coach tab
+def tell(text):
+    s, r = sb.call("POST", "/rest/v1/messages", {"user_id": sb.user_id(), "role": "agent", "text": text[:8000], "channel": "app"},
+                   prefer="return=minimal")
+    if s not in (200, 201):
+        raise RuntimeError(f"message not saved: {s} {r}")
 
 
 def read_state():
@@ -343,20 +331,27 @@ def main(state):
     if expires and not dry:
         left = (dt.date.fromisoformat(expires) - today).days
         if left <= 7 and state.get("expiry_warned") != expires:
-            telegram(f"🔑 The Garmin key for the gym app expires on {expires} ({left} days). " + NEW_KEY)
+            tell(f"🔑 The Garmin key for the gym app expires on {expires} ({left} days). " + NEW_KEY)
             state["expiry_warned"] = expires
     return f"{new} new activities, {merged} merged into app gym sessions, {len(rows)} days of metrics"
 
 
+def tell_owner(text):
+    with sb.acting(sb.owner()):
+        tell(text)
+
+
 if __name__ == "__main__":
+    sb.only_in_production("the Garmin sync")               # it would copy real recordings of the owner among made-up people
     st = read_state()
     stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
     dry = "--dry-run" in sys.argv
     try:
-        summary = main(st)
+        with sb.acting(sb.owner()):
+            summary = main(st)
         print(stamp, "ok:", summary)
         if st.get("failing") and not dry:
-            telegram("✅ Garmin sync is working again: " + summary)
+            tell_owner("✅ Garmin sync is working again: " + summary)
         if not dry:
             write_state({**st, "failing": False, "last_ok": stamp})
     except Exception as e:
@@ -365,7 +360,11 @@ if __name__ == "__main__":
         traceback.print_exc()
         if not st.get("failing") and not dry:
             hint = "" if isinstance(e, KeyProblem) else "\nLog: ~/Library/Logs/gym-garmin-sync.log"
-            telegram(f"⚠️ Garmin sync failed: {msg[:400]}{hint}")
+            try:
+                tell_owner(f"⚠️ Garmin sync failed: {msg[:400]}{hint}")
+            except Exception as e2:                # the log still has it, and the next failure tries again
+                print("not saved to messages:", e2)
+                st["untold"] = True
         if not dry:
-            write_state({**st, "failing": True, "last_error": msg[:500], "failed_at": stamp})
+            write_state({**st, "failing": not st.pop("untold", False), "last_error": msg[:500], "failed_at": stamp})
         sys.exit(1)

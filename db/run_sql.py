@@ -10,7 +10,7 @@ def connect():
     if sb.ENV.get("DATABASE_URL"):
         return psycopg.connect(sb.ENV["DATABASE_URL"], connect_timeout=10)
     ref = re.match(r"https://([a-z0-9]+)\.supabase\.co", sb.ENV["SUPABASE_URL"])[1]
-    return psycopg.connect(host="aws-0-eu-west-2.pooler.supabase.com", port=5432, user=f"postgres.{ref}",
+    return psycopg.connect(host=sb.ENV.get("SUPABASE_DB_HOST") or "aws-0-eu-west-2.pooler.supabase.com", port=5432, user=f"postgres.{ref}",
                            password=sb.ENV["SUPABASE_DB_PASSWORD"], dbname="postgres", connect_timeout=10)
 
 

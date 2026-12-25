@@ -3,7 +3,7 @@
     .venv/bin/python db/pull_plan.py      # prints what it did
 
 If the live plan differs, plan.json and exercises.json are backed up to original/ first, then plan.json is replaced
-and exercises typed in on the phone are added to exercises.json. The coach calls pull() before it reads or edits.
+and exercises typed in on the phone are added to exercises.json. Only for work on the owner's plan by hand: the coach reads the database (plans.py).
 """
 import datetime as dt, json, pathlib, shutil, sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -27,8 +27,12 @@ def pull(repo=None, call=None, uid=None):
     exercises = json.loads(ef.read_text())
     missing = used_ids(live) - {e["id"] for e in exercises}
     if missing:
-        s, rows = call("GET", sb.mine("exercises", f"select={','.join(FIELDS)}&id=in.({','.join(sorted(missing))})", uid))
-        if s != 200 or {x["id"] for x in rows} != missing:
+        some = f"id=in.({','.join(sorted(missing))})"
+        s, rows = call("GET", sb.mine("exercises", f"select={','.join(FIELDS)}&{some}", uid))
+        s2, shared = call("GET", f"/rest/v1/shared_exercises?select={','.join(f for f in FIELDS if f != 'source')}&{some}")
+        if s == s2 == 200:                                  # their own version of an exercise wins
+            rows = list({x["id"]: x for x in [*({**x, "source": "plan"} for x in shared), *rows]}.values())
+        if s != 200 or s2 != 200 or {x["id"] for x in rows} != missing:
             raise RuntimeError(f"live plan uses exercises that aren't in the catalogue: {sorted(missing)}")
         exercises += rows
     bak = repo / "original" / f"backup-{dt.datetime.now():%Y-%m-%d-%H%M%S}-before-pull"
@@ -42,4 +46,5 @@ def pull(repo=None, call=None, uid=None):
 
 
 if __name__ == "__main__":
-    print(pull() or "plan.json is already the live plan")
+    import sb
+    print(pull(uid=sb.owner()) or "plan.json is already the live plan")

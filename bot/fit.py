@@ -2,25 +2,11 @@
 stay and how many sets; for a run or anything else: what to do in that time. Kept on the planned row (schedule.fit), so the split
 itself never changes. Like the injury notes, nothing asks for it: the bot looks for rows whose limit has no fit yet, or an old one.
 """
-import datetime as dt, hashlib, json, pathlib, re, time
-import sb
+import datetime as dt, hashlib, json, re, time
+import plans, sb, texts
 
-REPO = pathlib.Path(__file__).resolve().parents[1]
 EVERY, TRIES = 8, 2
-_next, _failed = 0.0, {}
-
-TASK = """TASK: Vis has a set time for one planned session. Fit it to that time, for that day only. The split itself doesn't change.
-- The time covers everything: warm-up, rests, changing over, cool-down.
-- Keep the lifts the goals need most and the work that protects an injury. Cut sets from less important lifts first, then whole exercises.
-  Keep a short warm-up that prepares the lifts that stay. Keep the exercises in their order.
-- More time than it needs: keep the whole session. You may add one set to a lift where it helps.
-- A run, ride, swim or sport: say what to do in the time, with the warm-up in it. Keep the purpose the session had. Never go over the
-  mileage, spacing or injury limits just because there's more time.
-"""
-GYM = """Reply with only this JSON, every exercise that stays, by its slot id. "sets" only where the amount starts with a number of sets:
-{"keep":[{"slot":"lower:goblet-squat","sets":3}],"note":"<one or two short sentences to Vis: what you kept and why, up to 200 characters>"}"""
-OTHER = 'Reply with only this JSON: {"note":"<what to do in that time, one to three short sentences, with the numbers, up to 280 characters>"}'
-
+_next, _failed = {}, {}                       # when to look again, for each person; what failed when
 
 def sets_of(detail):
     m = re.match(r"\s*(\d+)\s*(?:x|rounds)\b", detail or "")
@@ -84,7 +70,7 @@ def parse(reply, slots):
 
 def ask(row, slots, scale):
     day = f"{dt.date.fromisoformat(row['day']):%a %d %b}, {row.get('part') or ''}"
-    out = [TASK, GYM if slots else OTHER, f"\nSESSION: {row['title']} on {day}. TIME: {row['mins']} minutes."]
+    out = [texts.text("fit"), texts.text("fit-gym" if slots else "fit-other"), f"\nSESSION: {row['title']} on {day}. TIME: {row['mins']} minutes."]
     if row.get("details"):
         out.append(f"Planned as: {row['details']}")
     if slots:
@@ -93,11 +79,11 @@ def ask(row, slots, scale):
     return "\n".join(out)
 
 
-def fit(row, slots, usual, coach, context):
+def fit(row, slots, usual, coach):
     """The coach's version, sent back once if it doesn't fit the time."""
     scale, extra = pace(slots, usual), ""
     for _ in range(TRIES):
-        reply = coach(f"{context}\n\n{ask(row, slots, scale)}{extra}", kind="fit to time")
+        reply = coach(f"{ask(row, slots, scale)}{extra}", kind="fit to time")
         try:
             keep, note = parse(reply, slots)
         except (ValueError, AttributeError, TypeError) as e:
@@ -110,29 +96,27 @@ def fit(row, slots, usual, coach, context):
     raise ValueError("it didn't fit the time")
 
 
-def work(coach, context, log=print):
+def work(coach, log=print):
     """Fit one session, if any needs it. True when something was done."""
-    global _next
-    if time.time() < _next:
+    if time.time() < _next.get(sb.user_id(), 0):
         return False
-    _next = time.time() + EVERY
+    _next[sb.user_id()] = time.time() + EVERY
     s, rows = sb.call("GET", sb.mine("schedule", f"select=*&status=eq.planned&mins=not.is.null&day=gte.{dt.date.today()}&order=day&limit=30"))
     if s != 200:
         raise RuntimeError(f"Supabase {s}: {rows}")
-    plan = lambda: json.loads((REPO / "plan.json").read_text())
-    if not due(rows, plan()):
+    if not rows:
         return False
-    ctx = context()                                      # also brings plan.json in line with the live plan
-    todo = [r for r in due(rows, plan()) if time.time() - _failed.get((r["id"], r["mins"]), 0) > 600]
+    live = plans.live()
+    todo = [r for r in due(rows, live) if time.time() - _failed.get((r["id"], r["mins"]), 0) > 600]
     if not todo:
         return False
-    row, live = todo[0], plan()
+    row = todo[0]
     slots = slots_for(row, live)
     q = f"&session_key=eq.{row['session_key']}" if row["type"] == "gym" else ""
     s, did = sb.call("GET", sb.mine("activities", f"select=duration_min,data&status=eq.done&type=eq.{row['type']}{q}&duration_min=not.is.null&order=day.desc&limit=8"))
     took = sorted(float(a["duration_min"]) for a in did if not (a.get("data") or {}).get("fit")) if s == 200 else []
     try:
-        got = fit(row, slots, took[len(took) // 2] if took else None, coach, ctx)
+        got = fit(row, slots, took[len(took) // 2] if took else None, coach)
     except Exception as e:
         log("fit to time failed:", e)
         _failed[(row["id"], row["mins"])] = time.time()

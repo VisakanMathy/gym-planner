@@ -30,7 +30,7 @@ function applySched(got){
   })().catch(() => { schedAt = 0; });
 }
 async function loadSched(){ applySched(await fetchSched()); }
-// Train was opened a while after loading: the coach may have moved something on Telegram, or it's a new day
+// Train was opened a while after loading: the coach may have moved something, or it's a new day
 async function refreshHome(){
   if(!SCHED && schedAt || Date.now() - schedAt < 60000) return;
   const was = JSON.stringify(SCHED); await loadSched();

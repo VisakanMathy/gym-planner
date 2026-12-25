@@ -135,5 +135,5 @@ def summary(data, lift_sessions=2):
 if __name__ == "__main__":
     if "--sync" in sys.argv:
         subprocess.run([sys.executable, str(REPO / "db" / "garmin_sync.py")], cwd=REPO, timeout=300, capture_output=True)
-    data = bundle(dt.date.today())
+    data = bundle(dt.date.today(), sb.owner())
     print(summary(data) if "--summary" in sys.argv else json.dumps(data, indent=1, default=str, ensure_ascii=False))

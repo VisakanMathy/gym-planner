@@ -5,7 +5,7 @@
 Run it once now and again whenever you make a new key (Garmin Connect web > Personal API Key; pick 365 days and
 save it in 1Password, replacing the old one). The 1Password item is GARMIN_KEY_OP_REF in .env; the key goes in its
 `credential` field and the expiry in `expires`. The launchd job can't use Touch ID, so it reads this file, which only
-you can read. The key is read-only and expires; the sync warns on Telegram a week before it does.
+you can read. The key is read-only and expires; the sync warns in the app a week before it does.
 """
 import datetime as dt, json, os, pathlib, subprocess, sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))

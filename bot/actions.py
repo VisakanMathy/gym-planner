@@ -6,20 +6,18 @@
     {"op": "schedule", ...}: move, skip or add something coming up (weekplan.py)
 
 Auto (applied straight away, agreed 2026-12-10): `set` on the card fields (prog, tips, cues, startW), i.e. weight/rep
-bumps under double progression and card advice. Everything else waits for Vis's tap.
-Plan ops write plan.json (backup first) and publish the next plan version through db/import_plan.py, which also uploads
-the catalogue. Profile ops change the profile in the database (db/user_profile.py) and publish nothing.
+bumps under double progression and card advice. Everything else waits for the user's tap.
+Plan ops publish the next version of the person's split (db/plans.py). Profile ops change the profile (db/user_profile.py) and publish nothing.
 """
-import copy, datetime as dt, json, pathlib, re, shutil, subprocess, sys, threading, uuid
+import copy, datetime as dt, json, pathlib, re, sys, threading, uuid
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO / "db"), str(REPO / "bot")]
-import loads, weekplan
+import loads, plans, weekplan
 
 AUTO_FIELDS = {"prog", "tips", "cues", "startW"}
 LIST_FIELDS = {"cues", "tips"}                 # bullets on the card
 GATED_FIELDS = {"detail", "rest", "log", "stage"}
-DECISIONS = REPO / "coach" / "decisions.md"
 
 
 class Bad(ValueError):
@@ -35,7 +33,7 @@ def is_auto(op):
 
 
 def own_order(op):
-    """Only Vis sets the order of the goals: a new goal goes to the bottom, whatever place it was given."""
+    """Only the user sets the order of the goals: a new goal goes to the bottom, whatever place it was given."""
     if isinstance(op, dict) and op.get("op") == "profile" and op.get("path") == "goals" and isinstance(op.get("value"), dict):
         return {**op, "value": {k: v for k, v in op["value"].items() if k != "position"}}
     return op
@@ -78,7 +76,7 @@ def check_shape(op):
         if not op.get("path") or "value" not in op:
             raise Bad("profile needs path and value")
         if re.match(r"goals\..*\bposition$", str(op["path"])):
-            raise Bad("only Vis changes the order of the goals, by dragging them in the app")
+            raise Bad("only the user changes the order of the goals, by dragging them in the app")
     elif kind == "schedule":
         if weekplan.problem(op):
             raise Bad(weekplan.problem(op))
@@ -190,47 +188,13 @@ def describe(op):
     return f"profile {op['path']} = {json.dumps(op['value'], ensure_ascii=False)[:160]}{why}"
 
 
-def next_version(active):
-    m = re.match(r"v(\d+)\.(\d+)\.(\d+)", active or "")
-    v = tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
-    return "v3.6.0" if v < (3, 6, 0) else f"v{v[0]}.{v[1]}.{v[2] + 1}"
+LOCK = threading.RLock()        # chat and the other jobs run side by side; only one may publish at a time
 
 
-def active_version():
-    import sb
-    s, r = sb.call("GET", sb.mine("plans", "select=version&active=is.true"))
-    return r[0]["version"] if s == 200 and r else None
-
-
-LOCK = threading.RLock()        # Telegram changes and app jobs run side by side; only one may publish at a time
-
-
-def load(repo):
-    import pull_plan
-    pull_plan.pull(repo)                        # start from what is live: Vis may have published a draft from the app
-    return [json.loads((repo / f).read_text()) for f in ("plan.json", "exercises.json")]
-
-
-def publish(plan, note, repo):
-    """Back up, write the files and make them the next live version. Files go back if that fails."""
-    version = next_version(active_version())
-    bak = repo / "original" / f"backup-{dt.datetime.now():%Y-%m-%d-%H%M%S}-coach"
-    bak.mkdir(parents=True, exist_ok=True)
-    for f in ("plan.json", "exercises.json"):
-        shutil.copy(repo / f, bak / f)
-    (repo / "plan.json").write_text(json.dumps(plan, indent=1, ensure_ascii=False) + "\n")
-    r = subprocess.run([sys.executable, str(repo / "db" / "import_plan.py"), version, note[:300]],
-                       cwd=repo, capture_output=True, text=True, timeout=120)
-    if r.returncode != 0:
-        shutil.copy(bak / "plan.json", repo / "plan.json")
-        raise RuntimeError(f"publish failed, files restored: {(r.stderr or r.stdout)[-300:]}")
-    return version
-
-
-def commit(ops, note, *, dry=False, repo=REPO):
+def commit(ops, note, *, dry=False):
     """Apply the ops. Returns the new plan version (the would-be one when dry), or None when only the profile or the week changed."""
     week, ops = [o for o in ops if o.get("op") == "schedule"], [o for o in ops if o.get("op") != "schedule"]
-    version = commit_plan(ops, note, dry=dry, repo=repo) if ops else None
+    version = commit_plan(ops, note, dry=dry) if ops else None
     if week and not dry:
         try:
             weekplan.save(week)
@@ -240,16 +204,16 @@ def commit(ops, note, *, dry=False, repo=REPO):
 
 
 def saved(version, ops):
-    """What to tell Vis once commit has worked."""
+    """What to tell the user once commit has worked."""
     if version:
         return f"✅ Done. Plan is now {version}."
     return "✅ Done. Your week is updated." if any(o.get("op") == "schedule" for o in ops) else "✅ Done. Your profile is updated."
 
 
-def commit_plan(ops, note, *, dry, repo):
+def commit_plan(ops, note, *, dry):
     import user_profile
     with LOCK:
-        plan, exercises = load(repo)
+        plan, exercises = plans.live(), plans.exercises()
         about_me = any(o.get("op") == "profile" for o in ops)
         profile = user_profile.load() if about_me else {}
         new_plan, new_profile = apply_ops(ops, plan, exercises, profile)
@@ -260,14 +224,13 @@ def commit_plan(ops, note, *, dry, repo):
                 raise Bad(str(e))
         replan = any(o.get("op") != "profile" for o in ops)
         if dry:
-            return next_version(active_version()) if replan else None
+            return plans.next_version(plans.version()) if replan else None
         if about_me:
             user_profile.save(profile, new_profile)
         try:
-            version = publish(new_plan, note, repo) if replan else None
+            version = plans.publish(new_plan, plan, note) if replan else None
         except Exception as e:
             raise RuntimeError(f"the profile change is saved, but the plan change isn't: {e}") if about_me else e
-    log_decisions([f"{version or 'profile'} by coach: {describe(op)}" for op in ops])
     keep, new = stale_alternates(ops)
     ask_alternates(keep, keep=True)
     ask_alternates(new, keep=False)
@@ -303,15 +266,16 @@ def put_alternates(plan, found):
     return n
 
 
-def save_alternates(found, repo=REPO):
+def save_alternates(found):
     with LOCK:
-        plan, _ = load(repo)
+        plan = plans.live()
+        was = copy.deepcopy(plan)
         n = put_alternates(plan, found)
-        return (publish(plan, f"coach: alternates for {n} exercises", repo) if n else None), n
+        return (plans.publish(plan, was, f"coach: alternates for {n} exercises") if n else None), n
 
 
 def draft_plan(op, exercises, live):
-    """A plan_draft op as a draft split in the app's format (the same shape as plan.json)."""
+    """A plan_draft op as a draft split in the app's format (the same shape as the live one)."""
     names, types = {e["id"]: e["name"] for e in exercises}, {e["id"]: e for e in exercises}
     slots = {(s["stage"], s["exercise"]): s for ss in live["days"].values() for s in ss}
     days, labels = {}, {}
@@ -348,22 +312,11 @@ def draft_plan(op, exercises, live):
             "edited_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")}
 
 
-def save_draft(op, repo=REPO):
+def save_draft(op):
     """Put the coach's draft into the app (tagged as the coach's: created_by agent). The live plan isn't touched."""
-    import pull_plan, sb
-    pull_plan.pull(repo)
-    plan = draft_plan(op, json.loads((repo / "exercises.json").read_text()), json.loads((repo / "plan.json").read_text()))
+    import sb
+    plan = draft_plan(op, plans.exercises(), plans.live())
     s, r = sb.call("POST", "/rest/v1/plans", {"user_id": sb.user_id(), "version": "draft", "active": False, "created_by": "agent",
                                               "plan": plan}, prefer="return=minimal")
     if s >= 300:
         raise RuntimeError(f"{s} {r}")
-    log_decisions([f"coach saved a draft split to the app: {plan['name']}"])
-
-
-def log_decisions(lines, path=DECISIONS):
-    """Dated lines go above the 'Open questions' section, newest at the bottom of the log."""
-    text = path.read_text() if path.exists() else "# Coach decisions\n\n"
-    add = "".join(f"- {dt.date.today()}: {l}\n" for l in lines)
-    cut = text.find("\n## Open questions")
-    text = text.rstrip("\n") + "\n" + add if cut < 0 else text[:cut].rstrip("\n") + "\n" + add + text[cut:]
-    path.write_text(text)

@@ -565,7 +565,7 @@ async function askProg(scope, i){
 }
 function pollJobs(){ clearTimeout(pdPollId); if(jobsOpen().length) pdPollId = setTimeout(checkJobs, 4000); }
 async function checkJobs(){
-  const { data, error } = await db.from('coach_jobs').select('id,kind,status,input,output,error,created_at').in('status',['pending','working','done','failed']).order('created_at');
+  const { data, error } = await db.from('coach_jobs').select('id,kind,status,input,output,error,created_at').in('kind',['progression','routine','alternates']).in('status',['pending','working','done','failed']).order('created_at');      // chat and research look after their own
   if(error) return pollJobs();
   const was = new Map(pdJobs.map(j => [j.id, j.status]));
   if(pdJobs.some(j => j.kind === 'alternates' && !data.some(x => x.id === j.id))) await refreshPlan();      // the bot closed it itself: they're in the live plan
@@ -807,14 +807,15 @@ async function askAlts(inputs){                         // the coach writes them
 // Ready → Active, or a ready session onto the Train page
 const useDraft = d => withLive(d, async () => {
   if(gaps(d).length){ if(await askDemote(d)){ pd = null; listDrafts(); } else editDraft(d); return; }
+  if(isSession(d) && !SPLIT) return toast('Make a split first. Additional sessions go beside it', true);
   const one = isSession(d), name = dName(d), act = DRAFTS.find(x => !isSession(x) && !x.virtual && isLive(x)), was = SPLIT ? SPLIT.days : pdDays(PLAN_META);
   const stay = pdDays(PLAN_META).filter(k => !was.includes(k) && !d.plan.days[k]);
   if(!confirm((one ? [`Add ${name} to your Train page?`, 'Your split stays as it is.']
-    : [`Switch to “${name}”?`, `Sessions: ${names(d.plan, pdDays(d.plan))}.`, `“${SPLIT?.name || 'My plan'}” (${names(PLAN_META, was)}) goes back to Ready with the weights you've reached, so you can switch back.`,
+    : [`Switch to “${name}”?`, `Sessions: ${names(d.plan, pdDays(d.plan))}.`, was.length ? `“${SPLIT?.name || 'My plan'}” (${names(PLAN_META, was)}) goes back to Ready with the weights you've reached, so you can switch back.` : '',
        act && pending(act) ? 'Your edits to it that aren\'t applied yet are kept as a separate draft.' : '',
        stay.length ? `Your additional sessions stay: ${names(PLAN_META, stay)}.` : '']).filter(Boolean).join('\n\n'))) return;
   const plan = one ? withSession(clone(d.plan)) : withExtras(clone(d.plan), d.id);
-  await goLive(plan, one ? `Added ${name} to the Train page` : `Switched to “${name}”`, !one, one ? null : () => keepLiveSplit());
+  await goLive(plan, one ? `Added ${name} to the Train page` : `Switched to “${name}”`, !one, one || !was.length ? null : () => keepLiveSplit());      // a first split has nothing to keep
   await matchLive(d, plan);
   const alts = await askAlts([one ? { split:name, session:dayOf(d) } : { split:name }]);
   pd = null; await loadAll(); toast(`${name} is ${one ? 'on your Train page' : 'now your split'}.${alts}`);

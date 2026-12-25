@@ -15,7 +15,7 @@
 <p>Last updated 25 December 2026</p>
 <p>Gym planner is a personal training planner. You need an account to use it. It has no adverts or tracking, and your data is never sold.</p>
 <h2>What it keeps</h2>
-<p>Your sign-in email, your Google name and picture address if you sign in with Google, and what you put in or connect: your training plan, workouts, activities, goals, injuries and messages with the coach. If Garmin is connected, that includes your activities, sleep, heart rate and recovery figures. It's stored with Supabase, and each account can only read its own data.</p>
+<p>Your sign-in email, your Google name and picture address if you sign in with Google, and what you put in or connect: your training plan, workouts, activities, goals, injuries and messages with the coach. It also keeps a count of how much you use the coach, for the daily limit. If Garmin is connected, that includes your activities, sleep, heart rate and recovery figures. It's stored with Supabase, and each account can only read its own data.</p>
 <h2>If you sign in with Google</h2>
 <p>Google tells the app your name, email address and picture, and Supabase keeps them with your account. They're only used to sign you in. The app doesn't get your password, and signing in gives it no access to your calendar.</p>
 <h2>If you connect Google Calendar</h2>
@@ -29,9 +29,8 @@
 <h2>Who else handles it</h2>
 <ul>
 <li><b>Supabase</b> stores the data and runs the calendar connection.</li>
-<li><b>Anthropic</b> provides the AI model behind the coach. To answer you, the coach is given your training data. That includes sessions you moved or added in the Training calendar, and the names and times of events there that aren't in your plan yet.</li>
+<li><b>Anthropic</b> provides the AI models behind the coach, through its paid service for developers. To answer you, the coach is given your training data and what you've written to it, without your name or email address. Anthropic can keep these for up to 30 days, and doesn't train its models on them. The developer's own account can use their personal Claude plan instead; nobody else's does. If a question needs a web search, Anthropic runs that too. That includes sessions you moved or added in the Training calendar, and the names and times of events there that aren't in your plan yet.</li>
 <li><b>Garmin</b> is where activity and recovery data comes from, if it's connected. Nothing is sent to Garmin.</li>
-<li><b>Telegram</b> carries your messages, if you talk to the coach there.</li>
 <li><b>GitHub</b> hosts the app's pages.</li>
 <li><b>The developer's computer</b> runs the coach and the Garmin sync, so it handles this data too and keeps working copies.</li>
 </ul>

@@ -6,6 +6,7 @@ set -e
 LABEL=com.gymplanner.garmin-sync
 PLIST=$HOME/Library/LaunchAgents/$LABEL.plist
 REPO=${0:A:h:h}
+[[ $1 == remove ]] || (cd $REPO/db && $REPO/.venv/bin/python -c 'import sb; sb.only_in_production("the always-on job")')      # before the running one is touched
 launchctl bootout gui/$(id -u)/$LABEL 2>/dev/null || true
 if [[ $1 == remove ]]; then rm -f $PLIST; echo "removed"; exit 0; fi
 cat > $PLIST <<PL

@@ -1,0 +1,2792 @@
+[
+ {
+  "id": "90-90-hip-switches",
+  "aliases": [],
+  "name": "90/90 hip switches",
+  "target": "Hip mobility",
+  "imgs": null,
+  "caps": [
+   "One side",
+   "Switch"
+  ],
+  "cues": [
+   "Rotate the knees side to side",
+   "Loosens tight hips",
+   "Slow and controlled"
+  ],
+  "vid": "90 90 hip switch mobility",
+  "yt": "qq_Z7sAmVrA",
+  "svgs": null,
+  "groups": [
+   "hips",
+   "mobility"
+  ],
+  "measure": "reps",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "arm-circles",
+  "aliases": [],
+  "name": "Arm circles",
+  "target": "Shoulder prep",
+  "imgs": [
+   "Arm_Circles/0.jpg",
+   "Arm_Circles/1.jpg"
+  ],
+  "caps": [
+   "Forward",
+   "Backward"
+  ],
+  "cues": [
+   "Small to big circles",
+   "Both directions"
+  ],
+  "vid": "arm circles warm up",
+  "yt": "UVMEnIaY8aU",
+  "svgs": null,
+  "groups": [
+   "shoulders",
+   "mobility"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": null
+ },
+ {
+  "id": "band-pull-apart-light",
+  "aliases": [],
+  "name": "Band pull-apart (light)",
+  "target": "Shoulder & upper-back prep",
+  "imgs": [
+   "Band_Pull_Apart/0.jpg",
+   "Band_Pull_Apart/1.jpg"
+  ],
+  "caps": [
+   "Together",
+   "Pulled apart"
+  ],
+  "cues": [
+   "Light band, arms straight",
+   "Squeeze shoulder blades together"
+  ],
+  "vid": "band pull apart exercise",
+  "yt": "bYsgk9SrJ48",
+  "svgs": null,
+  "groups": [
+   "back",
+   "shoulders",
+   "mobility",
+   "upper-back",
+   "traps",
+   "rear-shoulders"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "band"
+ },
+ {
+  "id": "banded-external-rotation",
+  "aliases": [],
+  "name": "Banded external rotation",
+  "target": "Rotator cuff prep",
+  "imgs": [
+   "External_Rotation_with_Band/0.jpg",
+   "External_Rotation_with_Band/1.jpg"
+  ],
+  "caps": [
+   "Hand in",
+   "Rotated out"
+  ],
+  "cues": [
+   "Light band, elbow pinned to your side at 90°",
+   "Rotate the hand out, slow back in",
+   "Protects the shoulder in overhead and throwing sports"
+  ],
+  "vid": "banded external rotation shoulder",
+  "yt": "ybNV36DoRfY",
+  "svgs": null,
+  "groups": [
+   "shoulders",
+   "mobility",
+   "rotator-cuff"
+  ],
+  "measure": "reps",
+  "per": "arm",
+  "load": "band"
+ },
+ {
+  "id": "banded-glute-bridge",
+  "aliases": [],
+  "name": "Banded glute bridge",
+  "target": "Glutes (band)",
+  "imgs": [
+   "Hip_Lift_with_Band/0.jpg",
+   "Hip_Lift_with_Band/1.jpg"
+  ],
+  "caps": [
+   "Down",
+   "Bridged up"
+  ],
+  "cues": [
+   "Band across the hips, held to the floor each side",
+   "Drive the hips up against the band",
+   "Squeeze the glutes at the top"
+  ],
+  "vid": "banded glute bridge form",
+  "yt": "2_Z61SwEuWw",
+  "svgs": null,
+  "groups": [
+   "glutes"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "band"
+ },
+ {
+  "id": "banded-single-leg-deadlift",
+  "aliases": [],
+  "name": "Banded single-leg deadlift",
+  "target": "Hamstrings & glutes (band)",
+  "imgs": null,
+  "caps": [
+   "Standing tall",
+   "Hinged"
+  ],
+  "cues": [
+   "Stand on the band with the working-side foot, hold the ends",
+   "Hinge at the hip, flat back",
+   "Band pulls you down — control the hinge"
+  ],
+  "vid": "banded single leg deadlift form",
+  "yt": "9ZLtSCjjlnw",
+  "svgs": [
+   "<svg viewBox=\"0 0 520 347\" xmlns=\"http://www.w3.org/2000/svg\" style=\"width:100%;aspect-ratio:3/2;background:#f6f4ee;display:block\"><rect x=\"40\" y=\"300\" width=\"440\" height=\"14\" rx=\"7\" fill=\"#d8cfba\"/><path d=\"M248 298 L230 165\" stroke=\"#7d8a99\" stroke-width=\"5\" stroke-linecap=\"round\" fill=\"none\"/><path d=\"M248 298 L270 165\" stroke=\"#7d8a99\" stroke-width=\"5\" stroke-linecap=\"round\" fill=\"none\"/><ellipse cx=\"248\" cy=\"298\" rx=\"14\" ry=\"5\" fill=\"#7d8a99\" opacity=\"0.55\"/><circle cx=\"250\" cy=\"70\" r=\"18\" fill=\"#3f5647\"/><line x1=\"250\" y1=\"88\" x2=\"250\" y2=\"180\" stroke=\"#3f5647\" stroke-width=\"12\" stroke-linecap=\"round\"/><line x1=\"250\" y1=\"105\" x2=\"230\" y2=\"165\" stroke=\"#3f5647\" stroke-width=\"8\" stroke-linecap=\"round\"/><line x1=\"250\" y1=\"105\" x2=\"270\" y2=\"165\" stroke=\"#3f5647\" stroke-width=\"8\" stroke-linecap=\"round\"/><line x1=\"250\" y1=\"180\" x2=\"248\" y2=\"300\" stroke=\"#3f5647\" stroke-width=\"11\" stroke-linecap=\"round\"/><line x1=\"250\" y1=\"180\" x2=\"275\" y2=\"235\" stroke=\"#b06a4f\" stroke-width=\"10\" stroke-linecap=\"round\"/><line x1=\"275\" y1=\"235\" x2=\"270\" y2=\"285\" stroke=\"#b06a4f\" stroke-width=\"9\" stroke-linecap=\"round\"/></svg>",
+   "<svg viewBox=\"0 0 520 347\" xmlns=\"http://www.w3.org/2000/svg\" style=\"width:100%;aspect-ratio:3/2;background:#f6f4ee;display:block\"><rect x=\"40\" y=\"300\" width=\"440\" height=\"14\" rx=\"7\" fill=\"#d8cfba\"/><path d=\"M250 298 L150 240\" stroke=\"#7d8a99\" stroke-width=\"5\" stroke-linecap=\"round\" fill=\"none\"/><path d=\"M250 298 L160 240\" stroke=\"#7d8a99\" stroke-width=\"5\" stroke-linecap=\"round\" fill=\"none\"/><ellipse cx=\"250\" cy=\"298\" rx=\"14\" ry=\"5\" fill=\"#7d8a99\" opacity=\"0.55\"/><line x1=\"250\" y1=\"300\" x2=\"255\" y2=\"205\" stroke=\"#3f5647\" stroke-width=\"11\" stroke-linecap=\"round\"/><line x1=\"255\" y1=\"205\" x2=\"150\" y2=\"180\" stroke=\"#3f5647\" stroke-width=\"12\" stroke-linecap=\"round\"/><circle cx=\"132\" cy=\"178\" r=\"17\" fill=\"#3f5647\"/><line x1=\"158\" y1=\"182\" x2=\"150\" y2=\"240\" stroke=\"#3f5647\" stroke-width=\"8\" stroke-linecap=\"round\"/><line x1=\"165\" y1=\"184\" x2=\"160\" y2=\"240\" stroke=\"#3f5647\" stroke-width=\"7\" stroke-linecap=\"round\" opacity=\"0.5\"/><line x1=\"255\" y1=\"205\" x2=\"370\" y2=\"150\" stroke=\"#b06a4f\" stroke-width=\"10\" stroke-linecap=\"round\"/><circle cx=\"374\" cy=\"149\" r=\"5\" fill=\"#b06a4f\"/></svg>"
+  ],
+  "groups": [
+   "glutes",
+   "legs",
+   "hamstrings"
+  ],
+  "measure": "reps",
+  "per": "leg",
+  "load": "band"
+ },
+ {
+  "id": "banded-squat",
+  "aliases": [],
+  "name": "Banded squat",
+  "target": "Legs & glutes (band)",
+  "imgs": [
+   "Squats_-_With_Bands/0.jpg",
+   "Squats_-_With_Bands/1.jpg"
+  ],
+  "caps": [
+   "Standing",
+   "Squatted"
+  ],
+  "cues": [
+   "Stand on the band, hold the ends at your shoulders",
+   "Resistance builds as you stand up",
+   "Keeps it a home move but adds real load"
+  ],
+  "vid": "banded squat resistance band form",
+  "yt": "duP-UZsfOaQ",
+  "svgs": null,
+  "groups": [
+   "glutes",
+   "legs",
+   "quads"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "band"
+ },
+ {
+  "id": "barbell-back-squat",
+  "aliases": [
+   "back squat",
+   "barbell squat"
+  ],
+  "name": "Barbell back squat",
+  "target": "Quads + glutes",
+  "imgs": [
+   "Barbell_Squat/0.jpg",
+   "Barbell_Squat/1.jpg"
+  ],
+  "caps": [
+   "Standing",
+   "Squatted"
+  ],
+  "cues": [
+   "Bar on your upper back, not your neck; hands just outside your shoulders",
+   "Big breath and brace, then sit down between your hips",
+   "Knees track over your toes; drive up through the whole foot",
+   "Squat in a rack with the safety arms set just below your bottom position"
+  ],
+  "vid": "barbell back squat form beginner",
+  "yt": "aOzrA4FgnM0",
+  "svgs": null,
+  "groups": [
+   "legs",
+   "glutes",
+   "quads"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "bar"
+ },
+ {
+  "id": "bird-dog",
+  "aliases": [],
+  "name": "Bird dog",
+  "target": "Core & spinal stability",
+  "imgs": null,
+  "caps": [
+   "All fours",
+   "Arm + leg extended"
+  ],
+  "cues": [
+   "Opposite arm and leg",
+   "Keep the hips level — no rotating",
+   "Move slow, no wobble"
+  ],
+  "vid": "bird dog exercise",
+  "yt": "Y_NGGmPH8zA",
+  "svgs": [
+   "<svg viewBox=\"0 0 520 347\" xmlns=\"http://www.w3.org/2000/svg\" style=\"width:100%;aspect-ratio:3/2;background:#f6f4ee;display:block\"><rect x=\"40\" y=\"292\" width=\"440\" height=\"16\" rx=\"8\" fill=\"#d8cfba\"/><line x1=\"180\" y1=\"170\" x2=\"330\" y2=\"170\" stroke=\"#3f5647\" stroke-width=\"12\" stroke-linecap=\"round\"/><circle cx=\"170\" cy=\"165\" r=\"16\" fill=\"#3f5647\"/><line x1=\"195\" y1=\"172\" x2=\"200\" y2=\"292\" stroke=\"#3f5647\" stroke-width=\"10\" stroke-linecap=\"round\"/><line x1=\"320\" y1=\"172\" x2=\"320\" y2=\"292\" stroke=\"#3f5647\" stroke-width=\"10\" stroke-linecap=\"round\"/><line x1=\"205\" y1=\"174\" x2=\"215\" y2=\"292\" stroke=\"#3f5647\" stroke-width=\"7\" stroke-linecap=\"round\" opacity=\"0.45\"/><line x1=\"330\" y1=\"174\" x2=\"335\" y2=\"292\" stroke=\"#3f5647\" stroke-width=\"7\" stroke-linecap=\"round\" opacity=\"0.45\"/></svg>",
+   "<svg viewBox=\"0 0 520 347\" xmlns=\"http://www.w3.org/2000/svg\" style=\"width:100%;aspect-ratio:3/2;background:#f6f4ee;display:block\"><rect x=\"40\" y=\"292\" width=\"440\" height=\"16\" rx=\"8\" fill=\"#d8cfba\"/><line x1=\"180\" y1=\"170\" x2=\"330\" y2=\"170\" stroke=\"#3f5647\" stroke-width=\"12\" stroke-linecap=\"round\"/><circle cx=\"170\" cy=\"165\" r=\"16\" fill=\"#3f5647\"/><line x1=\"200\" y1=\"172\" x2=\"205\" y2=\"292\" stroke=\"#3f5647\" stroke-width=\"10\" stroke-linecap=\"round\"/><line x1=\"315\" y1=\"172\" x2=\"315\" y2=\"292\" stroke=\"#3f5647\" stroke-width=\"10\" stroke-linecap=\"round\"/><line x1=\"185\" y1=\"170\" x2=\"90\" y2=\"150\" stroke=\"#b06a4f\" stroke-width=\"11\" stroke-linecap=\"round\"/><line x1=\"330\" y1=\"170\" x2=\"425\" y2=\"150\" stroke=\"#b06a4f\" stroke-width=\"11\" stroke-linecap=\"round\"/><circle cx=\"90\" cy=\"150\" r=\"5\" fill=\"#b06a4f\"/><circle cx=\"425\" cy=\"150\" r=\"5\" fill=\"#b06a4f\"/></svg>"
+  ],
+  "groups": [
+   "core",
+   "glutes",
+   "rotation"
+  ],
+  "measure": "reps",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "bodyweight-hip-hinge",
+  "aliases": [],
+  "name": "Bodyweight hip hinge",
+  "target": "Hinge rehearsal",
+  "imgs": [
+   "Good_Morning/0.jpg",
+   "Good_Morning/1.jpg"
+  ],
+  "caps": [
+   "Standing",
+   "Hinged"
+  ],
+  "cues": [
+   "Hands on hips, push the hips back",
+   "Flat back, feel the hamstrings",
+   "Rehearse the deadlift pattern unloaded"
+  ],
+  "vid": "bodyweight hip hinge pattern",
+  "yt": "2W_gXhut5S8",
+  "svgs": null,
+  "groups": [
+   "hamstrings",
+   "hips",
+   "mobility"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": null
+ },
+ {
+  "id": "bodyweight-squat",
+  "aliases": [],
+  "name": "Bodyweight squat",
+  "target": "Squat rehearsal",
+  "imgs": [
+   "Bodyweight_Squat/0.jpg",
+   "Bodyweight_Squat/1.jpg"
+  ],
+  "caps": [
+   "Standing",
+   "Squatted"
+  ],
+  "cues": [
+   "Rehearse the squat with no weight",
+   "Full depth, smooth and controlled",
+   "Groove the pattern before loading"
+  ],
+  "vid": "bodyweight squat form",
+  "yt": "P-yaD24bUE8",
+  "svgs": null,
+  "groups": [
+   "legs",
+   "mobility",
+   "quads"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "body"
+ },
+ {
+  "id": "box-squat",
+  "aliases": [],
+  "name": "Box squat",
+  "target": "Quads + glutes",
+  "imgs": [
+   "Box_Squat/0.jpg",
+   "Box_Squat/1.jpg"
+  ],
+  "caps": [
+   "Standing",
+   "Sitting to box"
+  ],
+  "cues": [
+   "Sit to the box, stand tall",
+   "Controlled, no flopping down"
+  ],
+  "vid": "box squat form",
+  "yt": "rMEPHwNhQfo",
+  "svgs": null,
+  "groups": [
+   "glutes",
+   "legs",
+   "quads"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "one"
+ },
+ {
+  "id": "box-squat-bodyweight",
+  "aliases": [],
+  "name": "Box squat (bodyweight)",
+  "target": "Squat rehearsal",
+  "imgs": [
+   "Box_Squat/0.jpg",
+   "Box_Squat/1.jpg"
+  ],
+  "caps": [
+   "Standing",
+   "Sitting to box"
+  ],
+  "cues": [
+   "Sit to the box and stand",
+   "Controlled tempo"
+  ],
+  "vid": "box squat form",
+  "yt": "7LpLZOdz68A",
+  "svgs": null,
+  "groups": [
+   "legs",
+   "mobility",
+   "quads"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "body"
+ },
+ {
+  "id": "brisk-treadmill-walk",
+  "aliases": [],
+  "name": "Brisk treadmill walk",
+  "target": "Whole-body warm-up",
+  "imgs": [
+   "Walking_Treadmill/0.jpg",
+   "Walking_Treadmill/1.jpg"
+  ],
+  "caps": [
+   "Warm up",
+   "Keep moving"
+  ],
+  "cues": [
+   "Brisk walk 3 min",
+   "Loosen up, swing the arms"
+  ],
+  "vid": "treadmill walking warm up",
+  "yt": "-qdUF0w_SBU",
+  "svgs": null,
+  "groups": [
+   "mobility"
+  ],
+  "measure": "min",
+  "per": null,
+  "load": null
+ },
+ {
+  "id": "bulgarian-split-squat",
+  "aliases": [
+   "bss",
+   "rear-foot elevated split squat"
+  ],
+  "name": "Bulgarian split squat",
+  "target": "Legs (single-leg strength) + glutes",
+  "imgs": [
+   "Split_Squat_with_Dumbbells/0.jpg",
+   "Split_Squat_with_Dumbbells/1.jpg"
+  ],
+  "caps": [
+   "Back foot on bench",
+   "Lowered"
+  ],
+  "cues": [
+   "Back foot laces-down on a bench at knee height; front foot about a long stride ahead",
+   "Drop straight down until the back knee is just off the floor: the front leg does the work",
+   "Slight forward lean = more glute, upright = more quad. Front knee can travel over the toes",
+   "Push through the whole front foot; do every rep on the weaker leg first and match the other to it"
+  ],
+  "vid": "dumbbell bulgarian split squat form",
+  "yt": "iwV9rTHKrOg",
+  "svgs": null,
+  "groups": [
+   "legs",
+   "glutes",
+   "quads"
+  ],
+  "measure": "reps",
+  "per": "leg",
+  "load": "hands"
+ },
+ {
+  "id": "cable-external-rotation",
+  "aliases": [],
+  "name": "Cable external rotation",
+  "target": "Rotator cuff prep",
+  "imgs": [
+   "External_Rotation_with_Cable/0.jpg",
+   "External_Rotation_with_Cable/1.jpg"
+  ],
+  "caps": [
+   "Hand in",
+   "Rotated out"
+  ],
+  "cues": [
+   "Lightest plate, elbow at your side",
+   "Rotate out slowly — this is prep, not a lift"
+  ],
+  "vid": "cable external rotation shoulder",
+  "yt": "GxDF2AYsI1Q",
+  "svgs": null,
+  "groups": [
+   "shoulders",
+   "mobility",
+   "rotator-cuff"
+  ],
+  "measure": "reps",
+  "per": "arm",
+  "load": "stack"
+ },
+ {
+  "id": "cable-hip-adduction",
+  "aliases": [],
+  "name": "Cable hip adduction",
+  "target": "Adductors (groin)",
+  "imgs": [
+   "Cable_Hip_Adduction/0.jpg",
+   "Cable_Hip_Adduction/1.jpg"
+  ],
+  "caps": [
+   "Leg out",
+   "Pulled across"
+  ],
+  "cues": [
+   "Ankle cuff on the inside leg",
+   "Sweep the leg across in front of the standing leg",
+   "Slow back out — control the stretch"
+  ],
+  "vid": "cable hip adduction form",
+  "yt": "P1pLE1jmnI0",
+  "svgs": null,
+  "groups": [
+   "hips"
+  ],
+  "measure": "reps",
+  "per": "leg",
+  "load": "stack"
+ },
+ {
+  "id": "cable-wood-chop",
+  "aliases": [],
+  "name": "Cable wood chop",
+  "target": "Core (rotation)",
+  "imgs": [
+   "Standing_Cable_Wood_Chop/0.jpg",
+   "Standing_Cable_Wood_Chop/1.jpg"
+  ],
+  "caps": [
+   "High start",
+   "Chopped across"
+  ],
+  "cues": [
+   "Pull high to low across your body",
+   "Turn through the hips and upper back together",
+   "Control it back — no yanking"
+  ],
+  "vid": "cable wood chop form",
+  "yt": "ZDt4MCvjMAA",
+  "svgs": null,
+  "groups": [
+   "core",
+   "obliques",
+   "rotation"
+  ],
+  "measure": "reps",
+  "per": "side",
+  "load": "stack"
+ },
+ {
+  "id": "calf-stretch-wall",
+  "aliases": [],
+  "name": "Calf stretch (wall)",
+  "target": "Calf release",
+  "imgs": [
+   "Standing_Gastrocnemius_Calf_Stretch/0.jpg",
+   "Standing_Gastrocnemius_Calf_Stretch/1.jpg"
+  ],
+  "caps": [
+   "Set up",
+   "Stretch"
+  ],
+  "cues": [
+   "Drop the heel and lean forward (wall or a step)",
+   "Feel the stretch down the calf",
+   "Great for runners"
+  ],
+  "vid": "standing calf stretch wall",
+  "yt": "mafo7o7OnFo",
+  "svgs": null,
+  "groups": [
+   "calves",
+   "mobility"
+  ],
+  "measure": "sec",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "cat-cow",
+  "aliases": [],
+  "name": "Cat-cow",
+  "target": "Spine mobility",
+  "imgs": [
+   "Cat_Stretch/0.jpg",
+   "Cat_Stretch/1.jpg"
+  ],
+  "caps": [
+   "Round up (cat)",
+   "Drop and lift (cow)"
+  ],
+  "cues": [
+   "Move slowly with your breath",
+   "Flow between the two positions"
+  ],
+  "vid": "cat cow exercise",
+  "yt": "1Y0YjXS9sKI",
+  "svgs": null,
+  "groups": [
+   "mobility"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": null
+ },
+ {
+  "id": "chest-shoulder-stretch",
+  "aliases": [],
+  "name": "Chest & shoulder stretch",
+  "target": "Chest release",
+  "imgs": [
+   "Chest_And_Front_Of_Shoulder_Stretch/0.jpg",
+   "Chest_And_Front_Of_Shoulder_Stretch/1.jpg"
+  ],
+  "caps": [
+   "Set up",
+   "Stretch"
+  ],
+  "cues": [
+   "Forearm on a wall or doorway, turn away",
+   "Opens the chest after pressing",
+   "Gentle, breathe"
+  ],
+  "vid": "doorway chest stretch",
+  "yt": "B9uY01NoqBg",
+  "svgs": null,
+  "groups": [
+   "chest",
+   "shoulders",
+   "mobility"
+  ],
+  "measure": "sec",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "child-s-pose",
+  "aliases": [],
+  "name": "Child's pose",
+  "target": "Spine & hip release",
+  "imgs": [
+   "Childs_Pose/0.jpg",
+   "Childs_Pose/1.jpg"
+  ],
+  "caps": [
+   "Kneeling",
+   "Reaching forward"
+  ],
+  "cues": [
+   "Hips back, walk the hands forward",
+   "Slow breaths"
+  ],
+  "vid": "childs pose stretch",
+  "yt": "kH12QrSGedM",
+  "svgs": null,
+  "groups": [
+   "shoulders",
+   "hips",
+   "mobility"
+  ],
+  "measure": "sec",
+  "per": null,
+  "load": null
+ },
+ {
+  "id": "close-grip-pulldown",
+  "aliases": [],
+  "name": "Close-grip pulldown",
+  "target": "Back (lats)",
+  "imgs": [
+   "Close-Grip_Front_Lat_Pulldown/0.jpg",
+   "Close-Grip_Front_Lat_Pulldown/1.jpg"
+  ],
+  "caps": [
+   "Reach up",
+   "Pulled down"
+  ],
+  "cues": [
+   "Narrow grip",
+   "Pull to your upper chest"
+  ],
+  "vid": "close grip lat pulldown",
+  "yt": "IjoFCmLX7z0",
+  "svgs": null,
+  "groups": [
+   "back",
+   "arms",
+   "lats",
+   "biceps"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "stack"
+ },
+ {
+  "id": "copenhagen-side-plank",
+  "aliases": [],
+  "name": "Copenhagen side plank",
+  "target": "Adductors (groin) + lateral core",
+  "imgs": null,
+  "caps": [
+   "Hips down",
+   "Hips up, legs together"
+  ],
+  "cues": [
+   "Forearm under the shoulder, top ankle on a box (about 12 inch)",
+   "Lift the hips and bring the bottom leg up to meet it",
+   "Straight line head to feet: hold and breathe"
+  ],
+  "vid": "copenhagen plank short lever beginner",
+  "yt": "aDsaGBnvDQo",
+  "svgs": [
+   "<svg viewBox=\"0 0 520 347\" xmlns=\"http://www.w3.org/2000/svg\" style=\"width:100%;aspect-ratio:3/2;background:#f6f4ee;display:block\"><rect x=\"40\" y=\"300\" width=\"440\" height=\"14\" rx=\"7\" fill=\"#d8cfba\"/><rect x=\"390\" y=\"208\" width=\"100\" height=\"14\" rx=\"4\" fill=\"#c9bfa8\"/><rect x=\"400\" y=\"222\" width=\"8\" height=\"78\" fill=\"#c9bfa8\"/><rect x=\"472\" y=\"222\" width=\"8\" height=\"78\" fill=\"#c9bfa8\"/><circle cx=\"112\" cy=\"222\" r=\"17\" fill=\"#3f5647\"/><line x1=\"135\" y1=\"240\" x2=\"128\" y2=\"294\" stroke=\"#3f5647\" stroke-width=\"9\" stroke-linecap=\"round\"/><line x1=\"128\" y1=\"294\" x2=\"185\" y2=\"296\" stroke=\"#3f5647\" stroke-width=\"9\" stroke-linecap=\"round\"/><line x1=\"135\" y1=\"240\" x2=\"272\" y2=\"282\" stroke=\"#3f5647\" stroke-width=\"13\" stroke-linecap=\"round\"/><line x1=\"272\" y1=\"282\" x2=\"440\" y2=\"205\" stroke=\"#3f5647\" stroke-width=\"11\" stroke-linecap=\"round\"/><line x1=\"272\" y1=\"284\" x2=\"350\" y2=\"298\" stroke=\"#b06a4f\" stroke-width=\"10\" stroke-linecap=\"round\"/></svg>",
+   "<svg viewBox=\"0 0 520 347\" xmlns=\"http://www.w3.org/2000/svg\" style=\"width:100%;aspect-ratio:3/2;background:#f6f4ee;display:block\"><rect x=\"40\" y=\"300\" width=\"440\" height=\"14\" rx=\"7\" fill=\"#d8cfba\"/><rect x=\"390\" y=\"208\" width=\"100\" height=\"14\" rx=\"4\" fill=\"#c9bfa8\"/><rect x=\"400\" y=\"222\" width=\"8\" height=\"78\" fill=\"#c9bfa8\"/><rect x=\"472\" y=\"222\" width=\"8\" height=\"78\" fill=\"#c9bfa8\"/><circle cx=\"112\" cy=\"222\" r=\"17\" fill=\"#3f5647\"/><line x1=\"135\" y1=\"240\" x2=\"128\" y2=\"294\" stroke=\"#3f5647\" stroke-width=\"9\" stroke-linecap=\"round\"/><line x1=\"128\" y1=\"294\" x2=\"185\" y2=\"296\" stroke=\"#3f5647\" stroke-width=\"9\" stroke-linecap=\"round\"/><line x1=\"135\" y1=\"240\" x2=\"282\" y2=\"226\" stroke=\"#3f5647\" stroke-width=\"13\" stroke-linecap=\"round\"/><line x1=\"282\" y1=\"226\" x2=\"440\" y2=\"205\" stroke=\"#3f5647\" stroke-width=\"11\" stroke-linecap=\"round\"/><line x1=\"282\" y1=\"232\" x2=\"420\" y2=\"230\" stroke=\"#b06a4f\" stroke-width=\"10\" stroke-linecap=\"round\"/><circle cx=\"420\" cy=\"230\" r=\"5\" fill=\"#b06a4f\"/></svg>"
+  ],
+  "groups": [
+   "core",
+   "hips",
+   "obliques"
+  ],
+  "measure": "sec",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "cross-body-shoulder-stretch",
+  "aliases": [],
+  "name": "Cross-body shoulder stretch",
+  "target": "Shoulder release",
+  "imgs": [
+   "Shoulder_Stretch/0.jpg",
+   "Shoulder_Stretch/1.jpg"
+  ],
+  "caps": [
+   "Reach across",
+   "Hold"
+  ],
+  "cues": [
+   "Pull the arm across your chest",
+   "Feel it in the back of the shoulder"
+  ],
+  "vid": "cross body shoulder stretch",
+  "yt": "aIq0fLi8iak",
+  "svgs": null,
+  "groups": [
+   "shoulders",
+   "mobility"
+  ],
+  "measure": "sec",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "dead-bug",
+  "aliases": [],
+  "name": "Dead bug",
+  "target": "Core (deep abs)",
+  "imgs": [
+   "Dead_Bug/0.jpg",
+   "Dead_Bug/1.jpg"
+  ],
+  "caps": [
+   "Start",
+   "Extended"
+  ],
+  "cues": [
+   "Lower opposite arm and leg",
+   "Keep your lower back pressed down",
+   "Slow and controlled"
+  ],
+  "vid": "dead bug exercise form",
+  "yt": "GbSC02oU3To",
+  "svgs": null,
+  "groups": [
+   "core",
+   "abs"
+  ],
+  "measure": "reps",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "dead-hang",
+  "aliases": [],
+  "name": "Dead hang",
+  "target": "Grip + lat & shoulder decompression",
+  "imgs": [
+   "Pullups/0.jpg"
+  ],
+  "caps": [
+   "Hanging"
+  ],
+  "cues": [
+   "Grab the bar shoulder-width, arms straight",
+   "Let the body hang, shoulders gently pulled down",
+   "Breathe and relax everything below the shoulders"
+  ],
+  "vid": "dead hang grip beginner",
+  "yt": "0HBhuaD_S7M",
+  "svgs": null,
+  "groups": [
+   "back",
+   "shoulders",
+   "arms",
+   "lats",
+   "grip"
+  ],
+  "measure": "sec",
+  "per": null,
+  "load": null
+ },
+ {
+  "id": "double-dumbbell-front-squat",
+  "aliases": [
+   "dumbbell front squat"
+  ],
+  "name": "Double dumbbell front squat",
+  "target": "Quads + glutes",
+  "imgs": [
+   "Front_Squats_With_Two_Kettlebells/0.jpg",
+   "Front_Squats_With_Two_Kettlebells/1.jpg"
+  ],
+  "caps": [
+   "Standing",
+   "Squatted"
+  ],
+  "cues": [
+   "One dumbbell on each shoulder, elbows high and forward",
+   "Brace before you sit: the weight sits further forward than the goblet",
+   "Sit down between your hips, chest tall, full depth"
+  ],
+  "vid": "dumbbell front squat two dumbbells form",
+  "yt": "YF3FAHS2j1M",
+  "svgs": null,
+  "groups": [
+   "legs",
+   "glutes",
+   "quads"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "hands"
+ },
+ {
+  "id": "dumbbell-bicep-curl",
+  "aliases": [],
+  "name": "Dumbbell bicep curl",
+  "target": "Biceps",
+  "imgs": [
+   "Dumbbell_Bicep_Curl/0.jpg",
+   "Dumbbell_Bicep_Curl/1.jpg"
+  ],
+  "caps": [
+   "Arms down",
+   "Curled up"
+  ],
+  "cues": [
+   "Elbows tucked at your sides",
+   "Curl up, lower slowly",
+   "No swinging"
+  ],
+  "vid": "dumbbell bicep curl form",
+  "yt": "XE_pHwbst04",
+  "svgs": null,
+  "groups": [
+   "arms",
+   "biceps"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "hands"
+ },
+ {
+  "id": "dumbbell-chest-press",
+  "aliases": [],
+  "name": "Dumbbell chest press",
+  "target": "Chest, shoulders & triceps",
+  "imgs": [
+   "Dumbbell_Bench_Press/0.jpg",
+   "Dumbbell_Bench_Press/1.jpg"
+  ],
+  "caps": [
+   "Lowered",
+   "Arms up"
+  ],
+  "cues": [
+   "Lower to mid-chest",
+   "Press up and slightly together",
+   "Shoulders back and down"
+  ],
+  "vid": "dumbbell chest press form",
+  "yt": "VmB1G1K7v94",
+  "svgs": null,
+  "groups": [
+   "chest",
+   "shoulders",
+   "arms",
+   "triceps",
+   "mid-chest",
+   "front-shoulders"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "hands"
+ },
+ {
+  "id": "dumbbell-hip-thrust",
+  "aliases": [],
+  "name": "Dumbbell hip thrust",
+  "target": "Glutes (direct)",
+  "imgs": [
+   "Barbell_Hip_Thrust/0.jpg",
+   "Barbell_Hip_Thrust/1.jpg"
+  ],
+  "caps": [
+   "Down",
+   "Thrust up"
+  ],
+  "cues": [
+   "Bench edge just below your shoulder blades, dumbbell across the hips (pad or towel)",
+   "Chin tucked, eyes forward, ribs down: don't look at the ceiling",
+   "Shins vertical at the top. Quads burning: feet further away. Hamstrings cramping: feet closer",
+   "Push through your heels (toes can lift slightly); drive the hips up, not the knees forward",
+   "Tuck the pelvis and squeeze the glutes to finish. Stop at hip height, no arching",
+   "If your lower back takes over, end the set there"
+  ],
+  "vid": "dumbbell hip thrust form",
+  "yt": "nIkB9vckPHU",
+  "svgs": null,
+  "groups": [
+   "glutes",
+   "hips"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "one"
+ },
+ {
+  "id": "dumbbell-lunges-both-hands",
+  "aliases": [],
+  "name": "Dumbbell lunges (both hands)",
+  "target": "Legs (single-leg strength)",
+  "imgs": [
+   "Dumbbell_Lunges/0.jpg",
+   "Dumbbell_Lunges/1.jpg"
+  ],
+  "caps": [
+   "Standing",
+   "Lunge down"
+  ],
+  "cues": [
+   "Dumbbell in each hand",
+   "Step and lower under control"
+  ],
+  "vid": "dumbbell lunge form",
+  "yt": "D7KaRcUTQeE",
+  "svgs": null,
+  "groups": [
+   "legs",
+   "quads"
+  ],
+  "measure": "reps",
+  "per": "leg",
+  "load": "hands"
+ },
+ {
+  "id": "dynamic-chest-stretch",
+  "aliases": [],
+  "name": "Dynamic chest stretch",
+  "target": "Chest release",
+  "imgs": [
+   "Chest_And_Front_Of_Shoulder_Stretch/0.jpg",
+   "Chest_And_Front_Of_Shoulder_Stretch/1.jpg"
+  ],
+  "caps": [
+   "Open",
+   "Cross"
+  ],
+  "cues": [
+   "Swing the arms open and across",
+   "Loosen the chest"
+  ],
+  "vid": "dynamic chest stretch",
+  "yt": "urICkMgMrjk",
+  "svgs": null,
+  "groups": [
+   "chest",
+   "mobility"
+  ],
+  "measure": "sec",
+  "per": null,
+  "load": null
+ },
+ {
+  "id": "easy-cardio",
+  "aliases": [],
+  "name": "Easy cardio",
+  "target": "Whole-body warm-up",
+  "imgs": null,
+  "caps": [
+   "Warm up"
+  ],
+  "cues": [
+   "Bike, row or brisk walk",
+   "Raise your temperature, loosen the shoulders"
+  ],
+  "vid": "easy cardio warm up",
+  "yt": "jhPqTyejY_0",
+  "svgs": null,
+  "groups": [
+   "mobility"
+  ],
+  "measure": "min",
+  "per": null,
+  "load": null
+ },
+ {
+  "id": "farmer-s-hold",
+  "aliases": [],
+  "name": "Farmer's hold",
+  "target": "Grip & posture",
+  "imgs": [
+   "Farmers_Walk/0.jpg",
+   "Farmers_Walk/1.jpg"
+  ],
+  "caps": [
+   "Pick up",
+   "Stand tall"
+  ],
+  "cues": [
+   "Heaviest dumbbells you can hold with good posture",
+   "Stand tall, shoulders down, squeeze the handles"
+  ],
+  "vid": "farmers hold grip",
+  "yt": "i5-dNml3x30",
+  "svgs": null,
+  "groups": [
+   "arms",
+   "grip",
+   "traps"
+  ],
+  "measure": "sec",
+  "per": null,
+  "load": "hands"
+ },
+ {
+  "id": "glute-bridge",
+  "aliases": [],
+  "name": "Glute bridge",
+  "target": "Glute activation",
+  "imgs": [
+   "Butt_Lift_Bridge/0.jpg",
+   "Butt_Lift_Bridge/1.jpg"
+  ],
+  "caps": [
+   "Down",
+   "Bridged up"
+  ],
+  "cues": [
+   "Drive hips up, squeeze glutes",
+   "Hold a beat at the top"
+  ],
+  "vid": "glute bridge exercise",
+  "yt": "XLXGydU5DdU",
+  "svgs": null,
+  "groups": [
+   "core",
+   "glutes"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "body"
+ },
+ {
+  "id": "glute-piriformis-stretch",
+  "aliases": [],
+  "name": "Glute / piriformis stretch",
+  "target": "Glute release",
+  "imgs": [
+   "Lying_Glute/0.jpg",
+   "Lying_Glute/1.jpg"
+  ],
+  "caps": [
+   "Lying",
+   "Knee across"
+  ],
+  "cues": [
+   "Pull the knee across your body",
+   "Ease into it, no forcing"
+  ],
+  "vid": "lying glute stretch piriformis",
+  "yt": "ntUXh7qiyr0",
+  "svgs": null,
+  "groups": [
+   "glutes",
+   "mobility"
+  ],
+  "measure": "sec",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "goblet-squat",
+  "aliases": [],
+  "name": "Goblet squat",
+  "target": "Quads + glutes & hamstrings",
+  "imgs": [
+   "Goblet_Squat/0.jpg",
+   "Goblet_Squat/1.jpg"
+  ],
+  "caps": [
+   "Standing",
+   "Bottom of squat"
+  ],
+  "cues": [
+   "Hold weight at your chest",
+   "Sit down between your hips, chest tall",
+   "Go as deep as you can with a flat back"
+  ],
+  "vid": "goblet squat form",
+  "yt": "gCESNsDsbqk",
+  "svgs": null,
+  "groups": [
+   "glutes",
+   "legs",
+   "hamstrings",
+   "quads"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "one"
+ },
+ {
+  "id": "good-morning",
+  "aliases": [],
+  "name": "Good morning",
+  "target": "Hamstrings & lower back",
+  "imgs": [
+   "Good_Morning/0.jpg",
+   "Good_Morning/1.jpg"
+  ],
+  "caps": [
+   "Standing",
+   "Hinged"
+  ],
+  "cues": [
+   "Hug one dumbbell to your chest",
+   "Hinge at the hips, flat back"
+  ],
+  "vid": "good morning exercise form",
+  "yt": "nczH_7m1TnI",
+  "svgs": null,
+  "groups": [
+   "back",
+   "hamstrings",
+   "lower-back"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "one"
+ },
+ {
+  "id": "groiners",
+  "aliases": [],
+  "name": "Groiners",
+  "target": "Adductors & hip mobility",
+  "imgs": [
+   "Groiners/0.jpg",
+   "Groiners/1.jpg"
+  ],
+  "caps": [
+   "Push-up position",
+   "Foot to hand"
+  ],
+  "cues": [
+   "Start in a push-up position",
+   "Step one foot outside the same-side hand",
+   "Sink the hips, then switch"
+  ],
+  "vid": "groiner stretch exercise",
+  "yt": "RSMWpaY_iaQ",
+  "svgs": null,
+  "groups": [
+   "hips",
+   "mobility"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": null
+ },
+ {
+  "id": "hamstring-stretch",
+  "aliases": [],
+  "name": "Hamstring stretch",
+  "target": "Hamstring release",
+  "imgs": [
+   "Hamstring_Stretch/0.jpg",
+   "Hamstring_Stretch/1.jpg"
+  ],
+  "caps": [
+   "Set up",
+   "Stretch"
+  ],
+  "cues": [
+   "Hinge forward with a flat back",
+   "Gentle stretch down the back of the leg",
+   "Ease in, don’t bounce"
+  ],
+  "vid": "standing hamstring stretch",
+  "yt": "LVY692zJK0A",
+  "svgs": null,
+  "groups": [
+   "hamstrings",
+   "mobility"
+  ],
+  "measure": "sec",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "hip-flexor-stretch",
+  "aliases": [],
+  "name": "Hip flexor stretch",
+  "target": "Hip flexor release",
+  "imgs": [
+   "Kneeling_Hip_Flexor/0.jpg",
+   "Kneeling_Hip_Flexor/1.jpg"
+  ],
+  "caps": [
+   "Kneeling",
+   "Stretch"
+  ],
+  "cues": [
+   "Tuck the hips under",
+   "Feel the front of the hip open"
+  ],
+  "vid": "kneeling hip flexor stretch",
+  "yt": "iZ1eZBY4fwM",
+  "svgs": null,
+  "groups": [
+   "hips",
+   "mobility"
+  ],
+  "measure": "sec",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "incline-dumbbell-press",
+  "aliases": [],
+  "name": "Incline dumbbell press",
+  "target": "Upper chest & shoulders",
+  "imgs": [
+   "Incline_Dumbbell_Press/0.jpg",
+   "Incline_Dumbbell_Press/1.jpg"
+  ],
+  "caps": [
+   "Arms up",
+   "Lowered"
+  ],
+  "cues": [
+   "Bench at a slight incline",
+   "Press up over your eyes"
+  ],
+  "vid": "incline dumbbell press form",
+  "yt": "IP4oeKh1Sd4",
+  "svgs": null,
+  "groups": [
+   "chest",
+   "shoulders",
+   "upper-chest",
+   "front-shoulders"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "hands"
+ },
+ {
+  "id": "incline-push-up",
+  "aliases": [
+   "incline pushup"
+  ],
+  "name": "Incline push-up",
+  "target": "Chest, shoulders & triceps",
+  "imgs": [
+   "Incline_Push-Up/0.jpg",
+   "Incline_Push-Up/1.jpg"
+  ],
+  "caps": [
+   "Down",
+   "Up"
+  ],
+  "cues": [
+   "Hands on a bench, worktop or step",
+   "Straight line head to heels",
+   "Chest to the edge, then press away"
+  ],
+  "vid": "incline push up",
+  "yt": "yAbg3_pJKvw",
+  "svgs": null,
+  "groups": [
+   "chest",
+   "triceps",
+   "shoulders",
+   "lower-chest",
+   "front-shoulders"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "body"
+ },
+ {
+  "id": "knee-across-body",
+  "aliases": [],
+  "name": "Knee across body",
+  "target": "Glute & lower-back release",
+  "imgs": [
+   "Knee_Across_The_Body/0.jpg",
+   "Knee_Across_The_Body/1.jpg"
+  ],
+  "caps": [
+   "Lying",
+   "Rotated"
+  ],
+  "cues": [
+   "Let the knee fall across",
+   "Relax the shoulders down"
+  ],
+  "vid": "knee across body stretch",
+  "yt": "g-InCusPxvI",
+  "svgs": null,
+  "groups": [
+   "back",
+   "glutes",
+   "mobility",
+   "lower-back"
+  ],
+  "measure": "sec",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "kneeling-hip-flexor-stretch",
+  "aliases": [],
+  "name": "Kneeling hip flexor stretch",
+  "target": "Hip flexor release",
+  "imgs": [
+   "Kneeling_Hip_Flexor/0.jpg",
+   "Kneeling_Hip_Flexor/1.jpg"
+  ],
+  "caps": [
+   "Kneeling",
+   "Stretch"
+  ],
+  "cues": [
+   "Tuck your hips under",
+   "Feel the stretch at the front of the hip"
+  ],
+  "vid": "kneeling hip flexor stretch",
+  "yt": "34SlL-PPCWQ",
+  "svgs": null,
+  "groups": [
+   "hips",
+   "mobility"
+  ],
+  "measure": "sec",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "knees-to-chest",
+  "aliases": [],
+  "name": "Knees to chest",
+  "target": "Lower-back release",
+  "imgs": [
+   "Hug_Knees_To_Chest/0.jpg",
+   "Hug_Knees_To_Chest/1.jpg"
+  ],
+  "caps": [
+   "Lying",
+   "Hugging knees"
+  ],
+  "cues": [
+   "Hug both knees in",
+   "Gently rock if it feels good"
+  ],
+  "vid": "knees to chest stretch",
+  "yt": "o8gAyDUh2bs",
+  "svgs": null,
+  "groups": [
+   "back",
+   "mobility",
+   "lower-back"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": null
+ },
+ {
+  "id": "lat-pulldown",
+  "aliases": [],
+  "name": "Lat pulldown",
+  "target": "Back (lats / width)",
+  "imgs": [
+   "Wide-Grip_Lat_Pulldown/0.jpg",
+   "Wide-Grip_Lat_Pulldown/1.jpg"
+  ],
+  "caps": [
+   "Reach up",
+   "Pulled down"
+  ],
+  "cues": [
+   "Thighs locked under the pad, grip just outside your shoulders",
+   "Small lean back (about 15°), chest up, no swinging",
+   "Pull the bar to your upper chest: elbows down to your ribs",
+   "2 sec back up, arms fully straight at the top"
+  ],
+  "vid": "lat pulldown proper form",
+  "yt": "43hWj8mfYGY",
+  "svgs": null,
+  "groups": [
+   "back",
+   "lats"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "stack"
+ },
+ {
+  "id": "lat-stretch",
+  "aliases": [],
+  "name": "Lat stretch",
+  "target": "Lat & side release",
+  "imgs": [
+   "Standing_Lateral_Stretch/0.jpg",
+   "Standing_Lateral_Stretch/1.jpg"
+  ],
+  "caps": [
+   "Reach up",
+   "Stretch to side"
+  ],
+  "cues": [
+   "Reach one arm overhead and lean away",
+   "Feel the stretch down your side"
+  ],
+  "vid": "overhead lat side stretch",
+  "yt": "Vko-SJok-fk",
+  "svgs": null,
+  "groups": [
+   "back",
+   "mobility",
+   "lats"
+  ],
+  "measure": "sec",
+  "per": null,
+  "load": null
+ },
+ {
+  "id": "lateral-line-hops",
+  "aliases": [],
+  "name": "Lateral line hops",
+  "target": "Ankles & side-to-side spring",
+  "imgs": [
+   "Lateral_Cone_Hops/0.jpg",
+   "Lateral_Cone_Hops/1.jpg"
+  ],
+  "caps": [
+   "Set",
+   "Hop across"
+  ],
+  "cues": [
+   "Two feet, hop side to side over a line",
+   "Quick, light contacts",
+   "Great prep for football and tennis"
+  ],
+  "vid": "lateral line hops plyometric",
+  "yt": "MuPAc9YTg-8",
+  "svgs": null,
+  "groups": [
+   "calves"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": null
+ },
+ {
+  "id": "lateral-lunge",
+  "aliases": [],
+  "name": "Lateral lunge",
+  "target": "Adductors & side-to-side movement",
+  "imgs": null,
+  "caps": [
+   "Wide stance",
+   "Sit into one hip"
+  ],
+  "cues": [
+   "Wide stance, toes forward",
+   "Sit back into one hip, other leg straight",
+   "Feel the inner thigh of the straight leg — prep for cutting and lateral steps"
+  ],
+  "vid": "lateral lunge bodyweight form",
+  "yt": "Q7JTNzJViLM",
+  "svgs": [
+   "<svg viewBox=\"0 0 520 347\" xmlns=\"http://www.w3.org/2000/svg\" style=\"width:100%;aspect-ratio:3/2;background:#f6f4ee;display:block\"><rect x=\"40\" y=\"300\" width=\"440\" height=\"14\" rx=\"7\" fill=\"#d8cfba\"/><circle cx=\"260\" cy=\"70\" r=\"18\" fill=\"#3f5647\"/><line x1=\"260\" y1=\"88\" x2=\"260\" y2=\"180\" stroke=\"#3f5647\" stroke-width=\"12\" stroke-linecap=\"round\"/><line x1=\"260\" y1=\"108\" x2=\"240\" y2=\"145\" stroke=\"#3f5647\" stroke-width=\"8\" stroke-linecap=\"round\"/><line x1=\"260\" y1=\"108\" x2=\"280\" y2=\"145\" stroke=\"#3f5647\" stroke-width=\"8\" stroke-linecap=\"round\"/><line x1=\"240\" y1=\"145\" x2=\"280\" y2=\"145\" stroke=\"#3f5647\" stroke-width=\"8\" stroke-linecap=\"round\"/><line x1=\"260\" y1=\"180\" x2=\"185\" y2=\"298\" stroke=\"#3f5647\" stroke-width=\"11\" stroke-linecap=\"round\"/><line x1=\"260\" y1=\"180\" x2=\"335\" y2=\"298\" stroke=\"#b06a4f\" stroke-width=\"11\" stroke-linecap=\"round\"/></svg>",
+   "<svg viewBox=\"0 0 520 347\" xmlns=\"http://www.w3.org/2000/svg\" style=\"width:100%;aspect-ratio:3/2;background:#f6f4ee;display:block\"><rect x=\"40\" y=\"300\" width=\"440\" height=\"14\" rx=\"7\" fill=\"#d8cfba\"/><circle cx=\"300\" cy=\"112\" r=\"18\" fill=\"#3f5647\"/><line x1=\"303\" y1=\"130\" x2=\"318\" y2=\"214\" stroke=\"#3f5647\" stroke-width=\"12\" stroke-linecap=\"round\"/><line x1=\"306\" y1=\"150\" x2=\"280\" y2=\"180\" stroke=\"#3f5647\" stroke-width=\"8\" stroke-linecap=\"round\"/><line x1=\"306\" y1=\"150\" x2=\"320\" y2=\"182\" stroke=\"#3f5647\" stroke-width=\"8\" stroke-linecap=\"round\"/><line x1=\"280\" y1=\"180\" x2=\"320\" y2=\"182\" stroke=\"#3f5647\" stroke-width=\"8\" stroke-linecap=\"round\"/><line x1=\"318\" y1=\"214\" x2=\"185\" y2=\"298\" stroke=\"#3f5647\" stroke-width=\"11\" stroke-linecap=\"round\"/><line x1=\"318\" y1=\"214\" x2=\"362\" y2=\"250\" stroke=\"#b06a4f\" stroke-width=\"11\" stroke-linecap=\"round\"/><line x1=\"362\" y1=\"250\" x2=\"345\" y2=\"298\" stroke=\"#b06a4f\" stroke-width=\"10\" stroke-linecap=\"round\"/></svg>"
+  ],
+  "groups": [
+   "legs",
+   "hips",
+   "quads"
+  ],
+  "measure": "reps",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "leg-press",
+  "aliases": [],
+  "name": "Leg press",
+  "target": "Quads + glutes",
+  "imgs": [
+   "Leg_Press/0.jpg",
+   "Leg_Press/1.jpg"
+  ],
+  "caps": [
+   "Start",
+   "Pressed"
+  ],
+  "cues": [
+   "Feet shoulder-width",
+   "Full controlled range"
+  ],
+  "vid": "leg press machine form",
+  "yt": "p5dCqF7wWUw",
+  "svgs": null,
+  "groups": [
+   "glutes",
+   "legs",
+   "quads"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "plates"
+ },
+ {
+  "id": "lying-leg-curl-slow-lowering",
+  "aliases": [],
+  "name": "Lying leg curl (slow lowering)",
+  "target": "Hamstrings (eccentric)",
+  "imgs": [
+   "Lying_Leg_Curls/0.jpg",
+   "Lying_Leg_Curls/1.jpg"
+  ],
+  "caps": [
+   "Legs straight",
+   "Curled"
+  ],
+  "cues": [
+   "Curl up in 1 sec",
+   "Lower over 3-4 sec",
+   "Hips stay pressed into the pad"
+  ],
+  "vid": "lying leg curl slow eccentric",
+  "yt": "QjNFk4F5dAs",
+  "svgs": null,
+  "groups": [
+   "legs",
+   "hamstrings"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "stack"
+ },
+ {
+  "id": "machine-bicep-curl",
+  "aliases": [],
+  "name": "Machine bicep curl",
+  "target": "Biceps",
+  "imgs": [
+   "Machine_Bicep_Curl/0.jpg",
+   "Machine_Bicep_Curl/1.jpg"
+  ],
+  "caps": [
+   "Extended",
+   "Curled"
+  ],
+  "cues": [
+   "Fixed path, easy to control",
+   "Squeeze at the top"
+  ],
+  "vid": "machine bicep curl form",
+  "yt": "kfE9Plm8Hks",
+  "svgs": null,
+  "groups": [
+   "arms",
+   "biceps"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "stack"
+ },
+ {
+  "id": "mcgill-curl-up",
+  "aliases": [
+   "curl-up",
+   "mcgill curl up"
+  ],
+  "name": "McGill curl-up",
+  "target": "Abs (spine-friendly)",
+  "imgs": [
+   "Crunches/0.jpg",
+   "Crunches/1.jpg"
+  ],
+  "caps": [
+   "Down",
+   "Curled up"
+  ],
+  "cues": [
+   "One knee bent, other leg straight; hands flat under your lower back",
+   "Brace, then lift head and shoulders a few cm as one block: no chin tuck, no low-back flex",
+   "Hold 8-10 sec, breathing; switch the bent leg halfway"
+  ],
+  "vid": "mcgill curl up",
+  "yt": "vLpHJ1Cxj6k",
+  "svgs": null,
+  "groups": [
+   "core",
+   "abs"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "body"
+ },
+ {
+  "id": "nordic-curl",
+  "aliases": [],
+  "name": "Nordic curl",
+  "target": "Hamstrings (eccentric)",
+  "imgs": [
+   "Natural_Glute_Ham_Raise/0.jpg",
+   "Natural_Glute_Ham_Raise/1.jpg"
+  ],
+  "caps": [
+   "Kneeling tall",
+   "Lowering forward"
+  ],
+  "cues": [
+   "Hips straight — knees to shoulders in one line",
+   "Lower slowly, fight it all the way down",
+   "Catch with your hands, push back up, repeat"
+  ],
+  "vid": "nordic hamstring curl beginner",
+  "yt": "3-4pKUhkzoQ",
+  "svgs": null,
+  "groups": [
+   "hamstrings"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "body"
+ },
+ {
+  "id": "one-arm-dumbbell-row",
+  "aliases": [],
+  "name": "One-arm dumbbell row",
+  "target": "Back (lats & mid-back)",
+  "imgs": [
+   "One-Arm_Dumbbell_Row/0.jpg",
+   "One-Arm_Dumbbell_Row/1.jpg"
+  ],
+  "caps": [
+   "Arm extended",
+   "Rowed up"
+  ],
+  "cues": [
+   "Hand and knee on a bench",
+   "Pull the dumbbell to your hip",
+   "Squeeze the shoulder blade back"
+  ],
+  "vid": "one arm dumbbell row form",
+  "yt": "dFzUjzfih7k",
+  "svgs": null,
+  "groups": [
+   "back",
+   "lats",
+   "upper-back"
+  ],
+  "measure": "reps",
+  "per": "side",
+  "load": "one"
+ },
+ {
+  "id": "open-books",
+  "aliases": [],
+  "name": "Open books",
+  "target": "Thoracic rotation",
+  "imgs": null,
+  "caps": [
+   "Knees stacked",
+   "Top arm open"
+  ],
+  "cues": [
+   "Lie on your side, knees bent and stacked, arms together in front",
+   "Open the top arm across and let your chest follow it",
+   "Knees stay together — the turn comes from the upper back"
+  ],
+  "vid": "open book thoracic rotation stretch",
+  "yt": "rDviWORCWEw",
+  "svgs": [
+   "<svg viewBox=\"0 0 520 347\" xmlns=\"http://www.w3.org/2000/svg\" style=\"width:100%;aspect-ratio:3/2;background:#f6f4ee;display:block\"><rect x=\"40\" y=\"300\" width=\"440\" height=\"14\" rx=\"7\" fill=\"#d8cfba\"/><circle cx=\"118\" cy=\"272\" r=\"17\" fill=\"#3f5647\"/><line x1=\"140\" y1=\"280\" x2=\"290\" y2=\"286\" stroke=\"#3f5647\" stroke-width=\"13\" stroke-linecap=\"round\"/><line x1=\"290\" y1=\"286\" x2=\"350\" y2=\"238\" stroke=\"#3f5647\" stroke-width=\"11\" stroke-linecap=\"round\"/><line x1=\"350\" y1=\"238\" x2=\"420\" y2=\"288\" stroke=\"#3f5647\" stroke-width=\"10\" stroke-linecap=\"round\"/><line x1=\"158\" y1=\"282\" x2=\"240\" y2=\"236\" stroke=\"#3f5647\" stroke-width=\"8\" stroke-linecap=\"round\" opacity=\"0.55\"/><line x1=\"160\" y1=\"278\" x2=\"244\" y2=\"228\" stroke=\"#b06a4f\" stroke-width=\"9\" stroke-linecap=\"round\"/><circle cx=\"244\" cy=\"228\" r=\"5\" fill=\"#b06a4f\"/></svg>",
+   "<svg viewBox=\"0 0 520 347\" xmlns=\"http://www.w3.org/2000/svg\" style=\"width:100%;aspect-ratio:3/2;background:#f6f4ee;display:block\"><rect x=\"40\" y=\"300\" width=\"440\" height=\"14\" rx=\"7\" fill=\"#d8cfba\"/><circle cx=\"118\" cy=\"272\" r=\"17\" fill=\"#3f5647\"/><line x1=\"140\" y1=\"280\" x2=\"290\" y2=\"286\" stroke=\"#3f5647\" stroke-width=\"13\" stroke-linecap=\"round\"/><line x1=\"290\" y1=\"286\" x2=\"350\" y2=\"238\" stroke=\"#3f5647\" stroke-width=\"11\" stroke-linecap=\"round\"/><line x1=\"350\" y1=\"238\" x2=\"420\" y2=\"288\" stroke=\"#3f5647\" stroke-width=\"10\" stroke-linecap=\"round\"/><line x1=\"158\" y1=\"282\" x2=\"240\" y2=\"236\" stroke=\"#3f5647\" stroke-width=\"8\" stroke-linecap=\"round\" opacity=\"0.55\"/><path d=\"M244 222 A 95 95 0 0 0 72 214\" stroke=\"#b06a4f\" stroke-width=\"3\" stroke-dasharray=\"6 7\" fill=\"none\" opacity=\"0.6\"/><line x1=\"160\" y1=\"276\" x2=\"72\" y2=\"214\" stroke=\"#b06a4f\" stroke-width=\"9\" stroke-linecap=\"round\"/><circle cx=\"72\" cy=\"214\" r=\"5\" fill=\"#b06a4f\"/></svg>"
+  ],
+  "groups": [
+   "mobility"
+  ],
+  "measure": "reps",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "pallof-press",
+  "aliases": [],
+  "name": "Pallof press",
+  "target": "Core (anti-rotation)",
+  "imgs": [
+   "Pallof_Press/0.jpg",
+   "Pallof_Press/1.jpg"
+  ],
+  "caps": [
+   "Hands at chest",
+   "Pressed out"
+  ],
+  "cues": [
+   "Side-on to the cable, handle at your chest",
+   "Press straight out and hold 2 sec — don't let it turn you",
+   "Ribs down, glutes tight, hips square"
+  ],
+  "vid": "pallof press cable form",
+  "yt": "ma2OjgP5XDc",
+  "svgs": null,
+  "groups": [
+   "core",
+   "rotation"
+  ],
+  "measure": "reps",
+  "per": "side",
+  "load": "stack"
+ },
+ {
+  "id": "plank",
+  "aliases": [],
+  "name": "Plank",
+  "target": "Core (whole)",
+  "imgs": [
+   "Plank/0.jpg",
+   "Plank/1.jpg"
+  ],
+  "caps": [
+   "Set up",
+   "Holding"
+  ],
+  "cues": [
+   "Straight line, squeeze everything",
+   "Build the hold time slowly"
+  ],
+  "vid": "forearm plank form",
+  "yt": "3QZlgJ40LfU",
+  "svgs": null,
+  "groups": [
+   "core",
+   "abs"
+  ],
+  "measure": "sec",
+  "per": null,
+  "load": null
+ },
+ {
+  "id": "pogo-hops",
+  "aliases": [],
+  "name": "Pogo hops",
+  "target": "Ankle stiffness & spring",
+  "imgs": [
+   "Rope_Jumping/0.jpg",
+   "Rope_Jumping/1.jpg"
+  ],
+  "caps": [
+   "Feet down",
+   "Bounce"
+  ],
+  "cues": [
+   "Small, quick bounces off the balls of your feet",
+   "Stiff ankles, knees barely bend — like skipping without a rope",
+   "Stay springy, not tired; stop if your calves or Achilles feel tight"
+  ],
+  "vid": "pogo hops running plyometric",
+  "yt": "j0nl5dWuqN4",
+  "svgs": null,
+  "groups": [
+   "calves"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": null
+ },
+ {
+  "id": "push-ups",
+  "aliases": [],
+  "name": "Push-ups",
+  "target": "Chest & core",
+  "imgs": [
+   "Pushups/0.jpg",
+   "Pushups/1.jpg"
+  ],
+  "caps": [
+   "Top",
+   "Lowered"
+  ],
+  "cues": [
+   "Straight line head to heels",
+   "Incline on a bench if needed"
+  ],
+  "vid": "push up proper form",
+  "yt": "IODxDxX7oi4",
+  "svgs": null,
+  "groups": [
+   "chest",
+   "core",
+   "mid-chest"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "body"
+ },
+ {
+  "id": "romanian-deadlift",
+  "aliases": [],
+  "name": "Romanian deadlift",
+  "target": "Hamstrings & glutes",
+  "imgs": [
+   "Romanian_Deadlift/0.jpg",
+   "Romanian_Deadlift/1.jpg"
+  ],
+  "caps": [
+   "Standing",
+   "Hinged forward"
+  ],
+  "cues": [
+   "Softer knee bend than stiff-leg",
+   "Push hips back, feel the hamstrings",
+   "Flat back throughout"
+  ],
+  "vid": "romanian deadlift dumbbell form",
+  "yt": "hQgFixeXdZo",
+  "svgs": null,
+  "groups": [
+   "glutes",
+   "hamstrings"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "hands"
+ },
+ {
+  "id": "rowing-machine",
+  "aliases": [],
+  "name": "Rowing machine",
+  "target": "Whole-body + back warm-up",
+  "imgs": [
+   "Rowing_Stationary/0.jpg",
+   "Rowing_Stationary/1.jpg"
+  ],
+  "caps": [
+   "Warm up",
+   "Keep moving"
+  ],
+  "cues": [
+   "Row easy for 3 min",
+   "Great for warming the back"
+  ],
+  "vid": "rowing machine warm up",
+  "yt": "4zWu1yuJ0_g",
+  "svgs": null,
+  "groups": [
+   "back",
+   "mobility"
+  ],
+  "measure": "min",
+  "per": null,
+  "load": null
+ },
+ {
+  "id": "seated-cable-row",
+  "aliases": [],
+  "name": "Seated cable row",
+  "target": "Back (mid-back)",
+  "imgs": [
+   "Seated_Cable_Rows/0.jpg",
+   "Seated_Cable_Rows/1.jpg"
+  ],
+  "caps": [
+   "Reach",
+   "Pull to torso"
+  ],
+  "cues": [
+   "Sit tall, pull to your stomach",
+   "Squeeze and control back out"
+  ],
+  "vid": "seated cable row form",
+  "yt": "vwHG9Jfu4sw",
+  "svgs": null,
+  "groups": [
+   "back",
+   "upper-back",
+   "traps",
+   "rear-shoulders"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "stack"
+ },
+ {
+  "id": "seated-cable-shoulder-press",
+  "aliases": [],
+  "name": "Seated cable shoulder press",
+  "target": "Shoulders",
+  "imgs": [
+   "Seated_Cable_Shoulder_Press/0.jpg",
+   "Seated_Cable_Shoulder_Press/1.jpg"
+  ],
+  "caps": [
+   "At shoulders",
+   "Pressed up"
+  ],
+  "cues": [
+   "Steady machine path",
+   "Press without shrugging"
+  ],
+  "vid": "seated cable shoulder press",
+  "yt": "wxe9JDl67Yg",
+  "svgs": null,
+  "groups": [
+   "shoulders",
+   "front-shoulders"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "stack"
+ },
+ {
+  "id": "seated-calf-raise",
+  "aliases": [],
+  "name": "Seated calf raise",
+  "target": "Calves (lower / soleus)",
+  "imgs": [
+   "Seated_Calf_Raise/0.jpg",
+   "Seated_Calf_Raise/1.jpg"
+  ],
+  "caps": [
+   "Heels down",
+   "Pressed up"
+  ],
+  "cues": [
+   "Bent knee targets the deeper calf",
+   "Slow up, slow down"
+  ],
+  "vid": "seated calf raise form",
+  "yt": "pz66Bw6HJ4s",
+  "svgs": null,
+  "groups": [
+   "calves"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "plates"
+ },
+ {
+  "id": "seated-calf-stretch",
+  "aliases": [],
+  "name": "Seated calf stretch",
+  "target": "Calf release",
+  "imgs": [
+   "Seated_Calf_Stretch/0.jpg",
+   "Seated_Calf_Stretch/1.jpg"
+  ],
+  "caps": [
+   "Seated",
+   "Stretch"
+  ],
+  "cues": [
+   "Pull the toes toward you",
+   "Gentle hold"
+  ],
+  "vid": "seated calf stretch",
+  "yt": "6ifswsHkwlA",
+  "svgs": null,
+  "groups": [
+   "calves",
+   "mobility"
+  ],
+  "measure": "sec",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "seated-dumbbell-shoulder-press",
+  "aliases": [],
+  "name": "Seated dumbbell shoulder press",
+  "target": "Shoulders & triceps",
+  "imgs": [
+   "Dumbbell_Shoulder_Press/0.jpg",
+   "Dumbbell_Shoulder_Press/1.jpg"
+  ],
+  "caps": [
+   "At shoulders",
+   "Pressed up"
+  ],
+  "cues": [
+   "Sit tall, back supported",
+   "Press up without shrugging",
+   "Dumbbells travel slightly together at the top"
+  ],
+  "vid": "seated dumbbell shoulder press form",
+  "yt": "rO_iEImwHyo",
+  "svgs": null,
+  "groups": [
+   "shoulders",
+   "arms",
+   "triceps",
+   "front-shoulders"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "hands"
+ },
+ {
+  "id": "seated-hamstring-stretch",
+  "aliases": [],
+  "name": "Seated hamstring stretch",
+  "target": "Hamstring release",
+  "imgs": [
+   "Hamstring_Stretch/0.jpg",
+   "Hamstring_Stretch/1.jpg"
+  ],
+  "caps": [
+   "Seated",
+   "Reaching"
+  ],
+  "cues": [
+   "Reach toward your foot",
+   "Relax into it"
+  ],
+  "vid": "seated hamstring stretch",
+  "yt": "u55F2jOzBVI",
+  "svgs": null,
+  "groups": [
+   "hamstrings",
+   "mobility"
+  ],
+  "measure": "sec",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "seated-triceps-press",
+  "aliases": [],
+  "name": "Seated triceps press",
+  "target": "Triceps",
+  "imgs": [
+   "Seated_Triceps_Press/0.jpg",
+   "Seated_Triceps_Press/1.jpg"
+  ],
+  "caps": [
+   "Behind head",
+   "Pressed up"
+  ],
+  "cues": [
+   "Dumbbell behind your head",
+   "Extend up, keep elbows in"
+  ],
+  "vid": "seated overhead triceps extension",
+  "yt": "YbX7Wd8jQ-Q",
+  "svgs": null,
+  "groups": [
+   "arms",
+   "triceps"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "one"
+ },
+ {
+  "id": "side-lateral-raise",
+  "aliases": [],
+  "name": "Side lateral raise",
+  "target": "Side shoulders",
+  "imgs": [
+   "Side_Lateral_Raise/0.jpg",
+   "Side_Lateral_Raise/1.jpg"
+  ],
+  "caps": [
+   "Arms down",
+   "Raised to sides"
+  ],
+  "cues": [
+   "Light weight, raise to shoulder height",
+   "Lead with the elbows, no swinging"
+  ],
+  "vid": "side lateral raise form",
+  "yt": "XPPfnSEATJA",
+  "svgs": null,
+  "groups": [
+   "shoulders",
+   "side-shoulders"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "hands"
+ },
+ {
+  "id": "side-plank",
+  "aliases": [],
+  "name": "Side plank",
+  "target": "Core (obliques & lateral stability)",
+  "imgs": [
+   "Side_Bridge/0.jpg",
+   "Side_Bridge/1.jpg"
+  ],
+  "caps": [
+   "Set up",
+   "Holding"
+  ],
+  "cues": [
+   "Body in a straight line",
+   "Hips up, hold steady",
+   "Breathe through the hold"
+  ],
+  "vid": "side plank form",
+  "yt": "Oe9Tp9SvTCE",
+  "svgs": null,
+  "groups": [
+   "core",
+   "obliques"
+  ],
+  "measure": "sec",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "side-plank-hip-dips",
+  "aliases": [],
+  "name": "Side plank hip dips",
+  "target": "Obliques (lateral)",
+  "imgs": [
+   "Side_Bridge/0.jpg",
+   "Side_Bridge/1.jpg"
+  ],
+  "caps": [
+   "Side plank",
+   "Dip & lift"
+  ],
+  "cues": [
+   "Hold the side plank position",
+   "Lower the hip toward the floor and lift back up",
+   "Slow and controlled"
+  ],
+  "vid": "side plank hip dips",
+  "yt": "BWQRVB4LyFI",
+  "svgs": null,
+  "groups": [
+   "core",
+   "hips",
+   "obliques"
+  ],
+  "measure": "reps",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "single-leg-balance",
+  "aliases": [],
+  "name": "Single-leg balance",
+  "target": "Ankle & foot stability",
+  "imgs": null,
+  "caps": [
+   "Set up",
+   "Balancing"
+  ],
+  "cues": [
+   "Stand on one leg, tall and quiet",
+   "Soft knee, steady foot",
+   "Wakes up the ankles before you run"
+  ],
+  "vid": "single leg balance exercise",
+  "yt": "7SF7AYh2_Yw",
+  "svgs": null,
+  "groups": [
+   "legs",
+   "calves"
+  ],
+  "measure": "sec",
+  "per": "leg",
+  "load": null
+ },
+ {
+  "id": "single-leg-balance-eyes-closed",
+  "aliases": [],
+  "name": "Single-leg balance (eyes closed)",
+  "target": "Ankle & foot stability",
+  "imgs": null,
+  "caps": [
+   "Set up",
+   "Balancing"
+  ],
+  "cues": [
+   "Same, but close your eyes",
+   "Much harder — near something steady"
+  ],
+  "vid": "single leg balance eyes closed",
+  "yt": "4HtOeds_vyw",
+  "svgs": null,
+  "groups": [
+   "legs",
+   "calves"
+  ],
+  "measure": "sec",
+  "per": "leg",
+  "load": null
+ },
+ {
+  "id": "single-leg-balance-reach",
+  "aliases": [],
+  "name": "Single-leg balance reach",
+  "target": "Balance & ankle stability",
+  "imgs": null,
+  "caps": [
+   "Balancing",
+   "Reaching"
+  ],
+  "cues": [
+   "Balance on one leg",
+   "Reach the other foot forward, side, back",
+   "Stay tall and quiet"
+  ],
+  "vid": "single leg balance reach",
+  "yt": "X-qbRTmMfEc",
+  "svgs": null,
+  "groups": [
+   "legs",
+   "calves"
+  ],
+  "measure": "reps",
+  "per": "leg",
+  "load": null
+ },
+ {
+  "id": "single-leg-calf-raise",
+  "aliases": [],
+  "name": "Single-leg calf raise",
+  "target": "Calves (single-leg)",
+  "imgs": [
+   "Standing_Calf_Raises/0.jpg",
+   "Standing_Calf_Raises/1.jpg"
+  ],
+  "caps": [
+   "Heel down",
+   "On toe"
+  ],
+  "cues": [
+   "One leg at a time, dumbbell in the same-side hand, other hand on something for balance",
+   "Full range: deep stretch at the bottom, pause a beat on your toes",
+   "Finish each set with 5-10 bottom-half pulses in the stretch"
+  ],
+  "vid": "single leg calf raise",
+  "yt": "ElcvJ0kjt6c",
+  "svgs": null,
+  "groups": [
+   "legs",
+   "calves"
+  ],
+  "measure": "reps",
+  "per": "leg",
+  "load": "one"
+ },
+ {
+  "id": "single-leg-deadlift",
+  "aliases": [],
+  "name": "Single-leg deadlift",
+  "target": "Balance, glutes & hamstrings",
+  "imgs": null,
+  "caps": [
+   "Standing tall",
+   "Hinged, leg back"
+  ],
+  "cues": [
+   "Stand on one leg, soft knee",
+   "Hinge forward, free leg reaches straight back",
+   "Flat back — form a T, then stand tall"
+  ],
+  "vid": "single leg deadlift bodyweight form",
+  "yt": "DPFnfAUCvTA",
+  "svgs": [
+   "<svg viewBox=\"0 0 520 347\" xmlns=\"http://www.w3.org/2000/svg\" style=\"width:100%;aspect-ratio:3/2;background:#f6f4ee;display:block\"><rect x=\"40\" y=\"300\" width=\"440\" height=\"14\" rx=\"7\" fill=\"#d8cfba\"/><circle cx=\"250\" cy=\"70\" r=\"18\" fill=\"#3f5647\"/><line x1=\"250\" y1=\"88\" x2=\"250\" y2=\"180\" stroke=\"#3f5647\" stroke-width=\"12\" stroke-linecap=\"round\"/><line x1=\"250\" y1=\"105\" x2=\"230\" y2=\"165\" stroke=\"#3f5647\" stroke-width=\"8\" stroke-linecap=\"round\"/><line x1=\"250\" y1=\"105\" x2=\"270\" y2=\"165\" stroke=\"#3f5647\" stroke-width=\"8\" stroke-linecap=\"round\"/><line x1=\"250\" y1=\"180\" x2=\"248\" y2=\"300\" stroke=\"#3f5647\" stroke-width=\"11\" stroke-linecap=\"round\"/><line x1=\"250\" y1=\"180\" x2=\"275\" y2=\"235\" stroke=\"#b06a4f\" stroke-width=\"10\" stroke-linecap=\"round\"/><line x1=\"275\" y1=\"235\" x2=\"270\" y2=\"285\" stroke=\"#b06a4f\" stroke-width=\"9\" stroke-linecap=\"round\"/></svg>",
+   "<svg viewBox=\"0 0 520 347\" xmlns=\"http://www.w3.org/2000/svg\" style=\"width:100%;aspect-ratio:3/2;background:#f6f4ee;display:block\"><rect x=\"40\" y=\"300\" width=\"440\" height=\"14\" rx=\"7\" fill=\"#d8cfba\"/><line x1=\"250\" y1=\"300\" x2=\"255\" y2=\"205\" stroke=\"#3f5647\" stroke-width=\"11\" stroke-linecap=\"round\"/><line x1=\"255\" y1=\"205\" x2=\"150\" y2=\"180\" stroke=\"#3f5647\" stroke-width=\"12\" stroke-linecap=\"round\"/><circle cx=\"132\" cy=\"178\" r=\"17\" fill=\"#3f5647\"/><line x1=\"158\" y1=\"182\" x2=\"150\" y2=\"240\" stroke=\"#3f5647\" stroke-width=\"8\" stroke-linecap=\"round\"/><line x1=\"165\" y1=\"184\" x2=\"160\" y2=\"240\" stroke=\"#3f5647\" stroke-width=\"7\" stroke-linecap=\"round\" opacity=\"0.5\"/><line x1=\"255\" y1=\"205\" x2=\"370\" y2=\"150\" stroke=\"#b06a4f\" stroke-width=\"10\" stroke-linecap=\"round\"/><circle cx=\"374\" cy=\"149\" r=\"5\" fill=\"#b06a4f\"/></svg>"
+  ],
+  "groups": [
+   "glutes",
+   "legs",
+   "hamstrings"
+  ],
+  "measure": "reps",
+  "per": "leg",
+  "load": "body"
+ },
+ {
+  "id": "single-leg-glute-bridge",
+  "aliases": [],
+  "name": "Single-leg glute bridge",
+  "target": "Glute activation",
+  "imgs": [
+   "Single_Leg_Glute_Bridge/0.jpg",
+   "Single_Leg_Glute_Bridge/1.jpg"
+  ],
+  "caps": [
+   "Down",
+   "Up, one leg"
+  ],
+  "cues": [
+   "One foot down, drive up",
+   "Keep hips level"
+  ],
+  "vid": "single leg glute bridge",
+  "yt": "sVfp4LN9niA",
+  "svgs": null,
+  "groups": [
+   "glutes",
+   "legs",
+   "hamstrings"
+  ],
+  "measure": "reps",
+  "per": "leg",
+  "load": "body"
+ },
+ {
+  "id": "sit-up",
+  "aliases": [
+   "situp",
+   "sit ups"
+  ],
+  "name": "Sit-up",
+  "target": "Abs & hip flexors",
+  "imgs": [
+   "3_4_Sit-Up/0.jpg",
+   "3_4_Sit-Up/1.jpg"
+  ],
+  "caps": [
+   "Down",
+   "Up"
+  ],
+  "cues": [
+   "Mat or folded towel under your tailbone",
+   "Knees bent, feet flat; arms crossed on your chest",
+   "Curl up smoothly and lower slowly: no yanking on your neck"
+  ],
+  "vid": "sit up proper form",
+  "yt": "pCX65Mtc_Kk",
+  "svgs": null,
+  "groups": [
+   "core",
+   "abs"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "body"
+ },
+ {
+  "id": "spinal-stretch",
+  "aliases": [],
+  "name": "Spinal stretch",
+  "target": "Spine mobility",
+  "imgs": [
+   "Spinal_Stretch/0.jpg",
+   "Spinal_Stretch/1.jpg"
+  ],
+  "caps": [
+   "Start",
+   "Stretch"
+  ],
+  "cues": [
+   "Gentle rotation through the spine",
+   "Slow with the breath"
+  ],
+  "vid": "seated spinal twist stretch",
+  "yt": "4faLXO2bLFU",
+  "svgs": null,
+  "groups": [
+   "mobility"
+  ],
+  "measure": "reps",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "split-squat",
+  "aliases": [],
+  "name": "Split squat",
+  "target": "Legs (single-leg strength)",
+  "imgs": [
+   "Split_Squats/0.jpg",
+   "Split_Squats/1.jpg"
+  ],
+  "caps": [
+   "Split stance",
+   "Lowered"
+  ],
+  "cues": [
+   "Stay on the spot, drop straight down",
+   "Hold something for balance if needed"
+  ],
+  "vid": "split squat form",
+  "yt": "hXpGSa5HYqY",
+  "svgs": null,
+  "groups": [
+   "legs",
+   "quads"
+  ],
+  "measure": "reps",
+  "per": "leg",
+  "load": "hands"
+ },
+ {
+  "id": "split-squat-bodyweight",
+  "aliases": [],
+  "name": "Split squat (bodyweight)",
+  "target": "Legs (single-leg)",
+  "imgs": [
+   "Split_Squats/0.jpg",
+   "Split_Squats/1.jpg"
+  ],
+  "caps": [
+   "Split stance",
+   "Lowered"
+  ],
+  "cues": [
+   "One foot forward, drop straight down",
+   "Hold a wall or chair for balance"
+  ],
+  "vid": "bodyweight split squat form",
+  "yt": "Py2Qeg-D5T0",
+  "svgs": null,
+  "groups": [
+   "legs",
+   "quads"
+  ],
+  "measure": "reps",
+  "per": "leg",
+  "load": "body"
+ },
+ {
+  "id": "squat-with-pause",
+  "aliases": [],
+  "name": "Squat with pause",
+  "target": "Legs & control",
+  "imgs": [
+   "Bodyweight_Squat/0.jpg",
+   "Bodyweight_Squat/1.jpg"
+  ],
+  "caps": [
+   "Standing",
+   "Paused at bottom"
+  ],
+  "cues": [
+   "Hold 2-3 sec at the bottom",
+   "Stand up smooth",
+   "Harder with zero kit"
+  ],
+  "vid": "pause squat bodyweight",
+  "yt": "i1GLD_-nMLM",
+  "svgs": null,
+  "groups": [
+   "legs",
+   "quads"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "body"
+ },
+ {
+  "id": "standing-calf-raise-both",
+  "aliases": [],
+  "name": "Standing calf raise (both)",
+  "target": "Calves (upper / gastroc)",
+  "imgs": [
+   "Standing_Calf_Raises/0.jpg",
+   "Standing_Calf_Raises/1.jpg"
+  ],
+  "caps": [
+   "Heels down",
+   "On toes"
+  ],
+  "cues": [
+   "Rise onto your toes",
+   "Hold the top for a beat"
+  ],
+  "vid": "standing calf raise form",
+  "yt": "Og5Sle5DEkc",
+  "svgs": null,
+  "groups": [
+   "calves"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "hands"
+ },
+ {
+  "id": "standing-hip-circles",
+  "aliases": [],
+  "name": "Standing hip circles",
+  "target": "Hip mobility",
+  "imgs": [
+   "Standing_Hip_Circles/0.jpg",
+   "Standing_Hip_Circles/1.jpg"
+  ],
+  "caps": [
+   "One way",
+   "Other way"
+  ],
+  "cues": [
+   "Big slow circles",
+   "Loosen the whole torso"
+  ],
+  "vid": "standing hip circles mobility",
+  "yt": "yFi1FDOFXq0",
+  "svgs": null,
+  "groups": [
+   "hips",
+   "mobility"
+  ],
+  "measure": "reps",
+  "per": "way",
+  "load": null
+ },
+ {
+  "id": "standing-hip-flexor-stretch",
+  "aliases": [],
+  "name": "Standing hip flexor stretch",
+  "target": "Hip flexor release",
+  "imgs": [
+   "Standing_Hip_Flexors/0.jpg",
+   "Standing_Hip_Flexors/1.jpg"
+  ],
+  "caps": [
+   "Standing",
+   "Stretch"
+  ],
+  "cues": [
+   "Step into a lunge, tuck hips",
+   "Gentle, breathe into it"
+  ],
+  "vid": "standing hip flexor stretch",
+  "yt": "ljCDEb_MIto",
+  "svgs": null,
+  "groups": [
+   "hips",
+   "mobility"
+  ],
+  "measure": "sec",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "stationary-bike",
+  "aliases": [],
+  "name": "Stationary bike",
+  "target": "Whole-body warm-up",
+  "imgs": [
+   "Bicycling_Stationary/0.jpg",
+   "Bicycling_Stationary/1.jpg"
+  ],
+  "caps": [
+   "Warm up",
+   "Keep moving"
+  ],
+  "cues": [
+   "Bike for 3 min",
+   "Easy build, not a sprint"
+  ],
+  "vid": "stationary bike warm up",
+  "yt": "jhPqTyejY_0",
+  "svgs": null,
+  "groups": [
+   "mobility"
+  ],
+  "measure": "min",
+  "per": null,
+  "load": null
+ },
+ {
+  "id": "stiff-leg-dumbbell-deadlift",
+  "aliases": [],
+  "name": "Stiff-leg dumbbell deadlift",
+  "target": "Hamstrings & glutes",
+  "imgs": [
+   "Stiff-Legged_Dumbbell_Deadlift/0.jpg",
+   "Stiff-Legged_Dumbbell_Deadlift/1.jpg"
+  ],
+  "caps": [
+   "Standing",
+   "Hinged forward"
+  ],
+  "cues": [
+   "Legs almost straight, soft knees",
+   "Push hips back, flat back throughout",
+   "Big hamstring stretch — stop when your back would round",
+   "Grip going before your hamstrings? Use lifting straps"
+  ],
+  "vid": "stiff leg dumbbell deadlift form",
+  "yt": "cYKYGwcg0U8",
+  "svgs": null,
+  "groups": [
+   "glutes",
+   "legs",
+   "hamstrings"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "hands"
+ },
+ {
+  "id": "suitcase-reverse-lunge",
+  "aliases": [],
+  "name": "Suitcase reverse lunge",
+  "target": "Legs (single-leg strength) + anti-rotation core",
+  "imgs": [
+   "Dumbbell_Rear_Lunge/0.jpg",
+   "Dumbbell_Rear_Lunge/1.jpg"
+  ],
+  "caps": [
+   "Standing",
+   "Step back & down"
+  ],
+  "cues": [
+   "Weight in the hand on the side of the rear leg",
+   "Step back and drop straight down",
+   "Torso tall — resist twisting toward the weight"
+  ],
+  "vid": "suitcase reverse lunge form",
+  "yt": "kBnphf6Miy0",
+  "svgs": null,
+  "groups": [
+   "core",
+   "legs",
+   "quads",
+   "rotation"
+  ],
+  "measure": "reps",
+  "per": "leg",
+  "load": "one"
+ },
+ {
+  "id": "triceps-pushdown",
+  "aliases": [],
+  "name": "Triceps pushdown",
+  "target": "Triceps",
+  "imgs": [
+   "Triceps_Pushdown/0.jpg",
+   "Triceps_Pushdown/1.jpg"
+  ],
+  "caps": [
+   "Top",
+   "Pushed down"
+  ],
+  "cues": [
+   "Elbows pinned at your sides",
+   "Push down until your arms are straight",
+   "Control it back up: no leaning over the bar",
+   "Staggered stance, slight lean from the hips, ribs down. Bracing a bit is normal; if your whole body is fighting the stack, it's too heavy"
+  ],
+  "vid": "triceps pushdown form",
+  "yt": "-zLyUAo1gMw",
+  "svgs": null,
+  "groups": [
+   "arms",
+   "triceps"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "stack"
+ },
+ {
+  "id": "triceps-shoulder-stretch",
+  "aliases": [],
+  "name": "Triceps / shoulder stretch",
+  "target": "Upper-body release",
+  "imgs": [
+   "Tricep_Side_Stretch/0.jpg",
+   "Tricep_Side_Stretch/1.jpg"
+  ],
+  "caps": [
+   "Reach",
+   "Stretch"
+  ],
+  "cues": [
+   "Reach the arm overhead and behind",
+   "Gentle, no forcing"
+  ],
+  "vid": "triceps stretch overhead",
+  "yt": "_IOHtPSYGbk",
+  "svgs": null,
+  "groups": [
+   "shoulders",
+   "arms",
+   "mobility",
+   "triceps"
+  ],
+  "measure": "sec",
+  "per": "side",
+  "load": null
+ },
+ {
+  "id": "two-dumbbell-row",
+  "aliases": [],
+  "name": "Two-dumbbell row",
+  "target": "Back (lats & mid-back)",
+  "imgs": [
+   "Bent_Over_Two-Dumbbell_Row/0.jpg",
+   "Bent_Over_Two-Dumbbell_Row/1.jpg"
+  ],
+  "caps": [
+   "Hanging",
+   "Rowed up"
+  ],
+  "cues": [
+   "Hinge forward, flat back",
+   "Row both to your hips"
+  ],
+  "vid": "bent over dumbbell row form",
+  "yt": "6gvmcqr226U",
+  "svgs": null,
+  "groups": [
+   "back",
+   "lats",
+   "upper-back",
+   "traps",
+   "rear-shoulders"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "hands"
+ },
+ {
+  "id": "walking-lunges",
+  "aliases": [],
+  "name": "Walking lunges",
+  "target": "Legs (single-leg strength)",
+  "imgs": [
+   "Bodyweight_Walking_Lunge/0.jpg",
+   "Bodyweight_Walking_Lunge/1.jpg"
+  ],
+  "caps": [
+   "Step forward",
+   "Lunge down"
+  ],
+  "cues": [
+   "Long step, knee tracks over foot",
+   "Torso tall, control the descent"
+  ],
+  "vid": "walking lunge form",
+  "yt": "mAgbXQdd4LM",
+  "svgs": null,
+  "groups": [
+   "legs",
+   "quads"
+  ],
+  "measure": "reps",
+  "per": "leg",
+  "load": "hands"
+ },
+ {
+  "id": "weighted-glute-bridge",
+  "aliases": [],
+  "name": "Weighted glute bridge",
+  "target": "Glutes (direct)",
+  "imgs": [
+   "Barbell_Glute_Bridge/0.jpg",
+   "Barbell_Glute_Bridge/1.jpg"
+  ],
+  "caps": [
+   "Down",
+   "Bridged up"
+  ],
+  "cues": [
+   "On the floor, dumbbell across the hips",
+   "Drive up and squeeze",
+   "Easier setup than the bench version"
+  ],
+  "vid": "weighted glute bridge form",
+  "yt": "cruqsnAyU6A",
+  "svgs": null,
+  "groups": [
+   "glutes"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "one"
+ }
+]

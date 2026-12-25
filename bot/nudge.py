@@ -1,4 +1,4 @@
-"""Rule checks after each activity: did Vis do a bit too much or too little? No model here; the bot only asks the
+"""Rule checks after each activity: did the user do a bit too much or too little? No model here; the bot only asks the
 coach to word a nudge when a rule fires. Rules come from coach/knowledge (rulebook + running/football guidelines).
 
 findings(activities, sets, today, ..., profile) is pure so it can be tested on fixtures; fetch() reads Supabase.

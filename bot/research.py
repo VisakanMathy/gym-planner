@@ -1,67 +1,21 @@
-"""Researches an activity and writes its guide, following coach/research/guide-rules.md. Only the activity, the level and the
+"""Researches an activity and writes its guide, following the guide-rules text (texts.py). Only the activity, the level and the
 exercise list go in: nothing about the user. The model is one function (`model`), so another can take its place. Whatever it
 writes is checked in code (guides.py, and each source's title against the published record) and sent back until it's right.
 """
-import difflib, json, os, pathlib, re, subprocess, tempfile, threading, time, urllib.parse, urllib.request, uuid
-import guides, jobs, sb
+import difflib, json, re, time, urllib.parse, urllib.request, uuid
+import guides, jobs, llm, plans, sb, texts
 
-REPO = pathlib.Path(__file__).resolve().parents[1]
-CLAUDE = pathlib.Path.home() / ".local" / "bin" / "claude"
-RULES = REPO / "coach" / "research" / "guide-rules.md"
+WEB = [{"type": "web_search_20260318", "name": "web_search", "max_uses": 20}, {"type": "web_fetch_20260318", "name": "web_fetch", "max_uses": 30}]
 LEVELS = {"new": "new to it", "casual": "casual", "regular": "regular", "competitive": "competitive"}
 TRIES = 3
-REVIEW = """Check this activity guide against its own sources. Someone else wrote it. Open each source's link (if a page is blocked, find
-its abstract on PubMed or Europe PMC) and compare every point marked "studies" with what the paper says.
-
-Report a problem only when it matters:
-- the paper doesn't support the point, or says something different
-- a number is wrong
-- the evidence is called stronger than it is: strong = several good trials or a review of them in people like these; moderate = one
-  good-sized trial, or a review with limits; weak = one small study, mixed results, or very different people
-- an injury sounds worse than the paper says
-
-Reply with only a JSON list, empty if all is well: [{"where":"<e.g. changes 2>","problem":"<what is wrong and what the paper says>"}]
-
-GUIDE
-"""
-
-
 class Stopped(Exception):
     """Withdrawn in the app."""
 
 
 def model(prompt, on_step, timeout=900):
     """One run of a model that can search the web and open pages. on_step(kind, text): search, open or write."""
-    env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
-    cmd = [str(CLAUDE), "-p", "--model", "sonnet", "--setting-sources", "project", "--no-session-persistence",
-           "--system-prompt", "You research training evidence carefully and report only what you have opened and checked.",
-           "--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch", "--output-format", "stream-json", "--verbose"]
-    with tempfile.TemporaryDirectory() as empty:            # an empty folder: no project or personal files within reach
-        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env, cwd=empty)
-        killer = threading.Timer(timeout, p.kill)
-        killer.start()
-        try:
-            p.stdin.write(prompt)
-            p.stdin.close()
-            for line in p.stdout:
-                try:
-                    e = json.loads(line)
-                except ValueError:
-                    continue
-                if e.get("type") == "assistant":
-                    for b in e["message"].get("content") or []:
-                        x = b.get("input") or {}
-                        if b.get("type") == "tool_use" and (x.get("query") or x.get("url")):
-                            on_step("search" if x.get("query") else "open", x.get("query") or x["url"])
-                elif e.get("type") == "result":
-                    if e.get("is_error"):
-                        raise RuntimeError(str(e.get("result"))[:300])
-                    return e["result"]
-            raise RuntimeError("the research stopped before it finished")
-        finally:
-            killer.cancel()
-            p.kill()
-            p.wait()
+    return llm.run("research", llm.CAREFUL, ["You research training evidence carefully and report only what you have opened and checked."], prompt, tools=WEB,
+                   on_step=on_step, timeout=timeout, max_tokens=64000, user=False)[0]
 
 
 def parse(text):
@@ -96,7 +50,7 @@ def wrong_titles(g, look=published_title, wait=0.4):
 def unfair(g, run, on_step):
     """What a second reader finds when it compares the guide with its sources."""
     on_step("check", "A second reader is comparing each point with its source")
-    text = run(REVIEW + json.dumps({k: g.get(k) for k in ("activity", "level", "changes", "points", "injuries", "sources")}, ensure_ascii=False), on_step)
+    text = run(texts.text("guide-check") + "\n" + json.dumps({k: g.get(k) for k in ("activity", "level", "changes", "points", "injuries", "sources")}, ensure_ascii=False), on_step)
     found = json.loads(text[text.index("["):text.rindex("]") + 1])
     return [f'{x["where"]}: {x["problem"]}' for x in found if isinstance(x, dict) and x.get("where") and x.get("problem")]
 
@@ -104,7 +58,7 @@ def unfair(g, run, on_step):
 def write_guide(activity, level, exercises, own=(), on_step=lambda kind, text: None, run=model, look=published_title):
     """The finished guide. Raises if it still breaks the rules after TRIES."""
     listed = "\n".join(f'{e["id"]} | {e["name"]} | {", ".join(e.get("groups") or [])}' for e in exercises)
-    ask = f"{RULES.read_text()}\n\n# This guide\n\nActivity: {activity}\nLevel: {LEVELS[level]}\n\nExercise list (id | name | muscle groups):\n{listed}\n"
+    ask = f"{texts.text("guide-rules")}\n\n# This guide\n\nActivity: {activity}\nLevel: {LEVELS[level]}\n\nExercise list (id | name | muscle groups):\n{listed}\n"
     todo, prompt, read = [], ask, False
     for n in range(TRIES + 1):                              # one more for what the second reader finds
         text = run(prompt, on_step)
@@ -177,7 +131,7 @@ def work(log=print, write=write_guide, tell=None):
         own = guides.own_words([p["plan"] for p in get(sb.mine("plans", "select=plan&or=(active.is.true,version.eq.draft)"))],
                                get(sb.mine("profile_goals", "select=goal")), get(sb.mine("profile_activities", "select=key,name")), a["key"])
         step, steps = progress(job)
-        g = write(a["name"], a["level"], get(sb.mine("exercises", "select=id,name,groups&order=id")), own, step)
+        g = write(a["name"], a["level"], plans.shared_exercises(), own, step)
         row = save(a["key"], a["level"], g, steps)
         jobs.patch(job, {"status": "done", "output": {"guide": row["id"]}})
         if tell:                                            # lights the dot in the app, and starts that activity's conversation
@@ -202,18 +156,8 @@ def as_text(name, row):
                       *(f'{s["n"]}. [{s["authors"]} {s["year"]}: {s["title"]}]({s["url"]}). {s["who"]}. {s["found"]}' for s in row["sources"]), ""])
 
 
-def in_use(folder, activities):
-    """Writes the guides I use to coach/knowledge/activities/ and gives back (name, path) for each; the ones I dropped go."""
+def in_use(activities):
+    """{activity key: the guide as text} for the ones this user chose in the app."""
     chosen = {a["guide_id"]: a for a in activities if a.get("guide_id") and a["status"] != "inactive"}
     rows = get(f"/rest/v1/guides?select=*&id=in.({','.join(chosen)})") if chosen else []
-    folder.mkdir(parents=True, exist_ok=True)
-    out = []
-    for r in rows:
-        a = chosen[r["id"]]
-        f = folder / f"{a['key']}.md"
-        f.write_text(as_text(a["name"], r))
-        out.append((a["name"], f))
-    for f in folder.glob("*.md"):
-        if f not in [p for _, p in out]:
-            f.unlink()
-    return out
+    return {chosen[r["id"]]["key"]: as_text(chosen[r["id"]]["name"], r) for r in rows}

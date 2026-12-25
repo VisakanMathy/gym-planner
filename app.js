@@ -20,7 +20,7 @@ let cur = null;
 let SPLIT = null;         // the live plan's split: { name, goal, days:[session keys] }, sessions that belong together
 let doneThisWeek = {};    // session key -> the day I last did it, this week (Mon-Sun)
 let lastSets = {};        // exercise id -> {day, name, sets:[{weight_kg,reps,seconds}]}
-let EXERCISES = {};       // the catalogue: exercise id -> row from the exercises table
+let EXERCISES = {};       // the catalogue: exercise id -> row from shared_exercises, or from exercises for my own
 let idx=0, dir=1, loaded=false, view='workout';
 let videoView = false;
 
@@ -84,7 +84,7 @@ async function signOut(){ await db.auth.signOut(); loaded=false; showLogin(); }
 
 // ---------------------------------------------------------------- load + save
 async function loadAll(){
-  const [{ data:plans, error:e1 }, { data:open, error:e2 }, { data:sets, error:e3 }, { data:exs, error:e4 }, { data:week, error:e5 }, { data:acts, error:e6 }, { data:goals, error:e7 }, sched] = await Promise.all([
+  const [{ data:plans, error:e1 }, { data:open, error:e2 }, { data:sets, error:e3 }, { data:exs, error:e4 }, { data:week, error:e5 }, { data:acts, error:e6 }, { data:goals, error:e7 }, { data:shared, error:e8 }, sched] = await Promise.all([
     db.from('plans').select('id,version,plan').eq('active', true).limit(1),
     db.from('activities').select('id,day,session_key,started_at,data').eq('type','gym').eq('status','in_progress').order('started_at',{ascending:false}).limit(1),
     db.from('last_sets').select('exercise_id,exercise,weight_kg,reps,seconds,set_no,day'),
@@ -92,14 +92,14 @@ async function loadAll(){
     db.from('activities').select('session_key,day').eq('type','gym').eq('status','done').gte('day', mondayISO()),
     db.from('profile_activities').select('id,key,name,status,often,days,months').order('created_at').order('id'),
     db.from('profile_goals').select('activity_id,goal,due').order('position').order('id'),
+    db.from('shared_exercises').select('id,name,target,groups,imgs,caps,cues,vid,yt,svgs,aliases,measure,per,load').order('id').limit(1000),
     fetchSched(), loadFlags(),
   ]);
-  const err = e1||e2||e3||e4||e5||e6||e7;
+  const err = e1||e2||e3||e4||e5||e6||e7||e8;
   if(err){ document.getElementById('root').innerHTML = `<div class="empty">Couldn't load your data.<br>${esc(err.message)}</div>`; return; }
   MY_ACTS = ['active','occasional','wanted','thinking','inactive'].flatMap(s => withGoals(acts, goals).filter(a => a.status === s));      // in my life first (occasional, thinking: older rows)
-  EXERCISES = {}; for(const e of exs) EXERCISES[e.id] = e;
-  if(!plans.length){ PLAN_META = { days:{} }; PLAN = {}; return showProfile(); }      // a new user: the profile comes before a plan
-  PLAN_ID = plans[0].id; PLAN_META = plans[0].plan; PLAN = hydrate(PLAN_META.days);
+  EXERCISES = {}; for(const e of [...shared, ...exs]) EXERCISES[e.id] = e;      // everyone's, then mine: my own version of one wins
+  PLAN_ID = plans[0]?.id || null; PLAN_META = plans[0]?.plan || { days:{}, day_order:[], day_labels:{} }; PLAN = hydrate(PLAN_META.days);      // no split yet: an empty one
   SPLIT = PLAN_META.split || null;
   doneThisWeek = {}; for(const a of week) if(a.session_key && a.day > (doneThisWeek[a.session_key]||'')) doneThisWeek[a.session_key] = a.day;
   if(PLAN_META.stage_labels) STAGE_LABEL = PLAN_META.stage_labels;
@@ -122,7 +122,7 @@ async function loadAll(){
   }
   for(const k in lastSets) lastSets[k].sets.sort((a,b)=>a.set_no-b.set_no);
   applySched(sched);
-  loaded = true; goHome();
+  loaded = true; plans.length || cur || acts.length || goals.length || sets.length ? goHome() : showProfile();      // someone new starts with their profile
 }
 // Plan slots point at the catalogue: { id, stage, detail, log, prog, tips, startW, exercise, ...day-specific overrides,
 // alts:[{ exercise, ...overrides }] }. Rebuild the full card the rest of the app uses: catalogue fields first,
@@ -242,7 +242,7 @@ function shortReview(t){
   for(const s of first.split(/(?<=[.!?])\s+/)){ if(out && out.length + s.length > 200) break; out = (out + ' ' + s).trim(); }
   return out;
 }
-// A change a session review suggested: answered in the Coach tab (Telegram has the same buttons; the first answer counts)
+// A change a session review suggested: answered in the Coach tab
 async function reviewDecide(activity, ok){
   const { error } = await db.from('coach_jobs').insert({ kind:'approve', input:{ activity, ok, topic:'session:' + activity } });
   if(error) return toast(error.message, true);
@@ -270,7 +270,9 @@ function showStart(){
       ${SPLIT.goal ? `<p class="ex-detail">${esc(SPLIT.goal)}</p>` : ''}
       <div class="week-bar" aria-hidden="true">${mine.map(d => `<i class="${doneThisWeek[d] ? 'on' : ''}"></i>`).join('')}</div>
       <p class="week-text">${done === mine.length ? `All ${done} sessions done this week` : `${done} of ${mine.length} sessions done this week`}</p>`
-      : `<h2 class="ex-name">Start a session</h2>`}
+      : order.length ? `<h2 class="ex-name">Start a session</h2>`
+      : `<h2 class="ex-name">Make your first split</h2><p class="ex-detail">A split is the set of sessions you repeat each week. Build it yourself or have the coach draft it, or just start and pick exercises as you go.</p>
+        <button class="small-btn" onclick="showDrafts()">Make a split</button>`}
       <div class="pick-list">${mine.map(row).join('')}${SPLIT ? '' : custom}</div>
     </div>
     ${homeComing()}

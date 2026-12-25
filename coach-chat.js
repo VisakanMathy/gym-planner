@@ -1,5 +1,5 @@
 // The Coach tab: a home page (my week, goals, injuries, sessions, exercises, splits), and a separate conversation for each.
-// Every message has a topic (messages.topic): 'week' (Telegram lands here too), 'goals', 'goal:<id>', 'injuries', 'injury:<id>',
+// Every message has a topic (messages.topic): 'week' (nudges and the weekly review land here too), 'goals', 'goal:<id>', 'injuries', 'injury:<id>',
 // 'act:<activity row id>', 'session:<activity id>', 'exercise:<id>', 'splits', 'split:<id>', or 'other'. The coach reads the conversation it's in, plus a little of the rest
 // (bot/topics.py). Goals and injuries are edited here, by hand, with the forms in profile.js; only I set the order of my goals.
 // A message leaves a coach_jobs row (kind 'chat') that the coach on my Mac answers (bot.py, app_chat): the reply fills in as
@@ -86,7 +86,7 @@ function coachBody(){
   }
   if(page === 'acts') return wrap(actsPage());
   if(page === 'act') return wrap(actPage(coachAt.id)) + askBar('act:' + coachAt.id, `Ask about ${(pf.acts.find(a => a.id === coachAt.id)?.name || 'this').toLowerCase()}`);
-  if(page === 'recent') return wrap(coachHead('Conversations', 'Newest first', home) + ccRow(CI.week, 'My week', 'Planning, and everything from Telegram', talk('week'), { on:true, hot:isNew('week') }) + recentTopics().map(recentRow).join(''));
+  if(page === 'recent') return wrap(coachHead('Conversations', 'Newest first', home) + ccRow(CI.week, 'My week', 'Planning, nudges and your weekly review', talk('week'), { on:true, hot:isNew('week') }) + recentTopics().map(recentRow).join(''));
   if(page === 'sessions') return wrap(coachHead('Sessions', "The coach's reviews, and your replies", home) + (coachActs.map(a => {
     const t = 'session:' + a.id, rv = a.data?.review || {}, m = coachLast[t];
     const sub = reviewOpen(a) ? 'A suggestion to answer' : rv.summary || (m ? shortReview(m.text.replace(REVIEW_RE, '')) : rv.status === 'working' ? 'Being reviewed' : 'No review');
@@ -214,7 +214,7 @@ async function drawTop(topic, back){
   const { kind, id } = topicOf(topic), still = () => onChat() && coachAt.topic === topic;
   let title = 'Anything else', sub = '', pin = '', right = toWorkout();
   const edit = (page, label) => `<button class="cc-edit" aria-label="Edit ${esc(label)}" onclick="coachEdit('${page}','${id}')">Edit</button>`;
-  if(kind === 'week'){ title = 'My week'; sub = 'This week and next. Telegram messages are here too'; pin = weekStrip(); }
+  if(kind === 'week'){ title = 'My week'; sub = 'This week and next'; pin = weekStrip(); }
   if(kind === 'act'){ const e = await loadProfile(); if(!still()) return; if(e) toast(e.message, true); const x = pf.acts.find(r => r.id === id); title = x ? x.name : 'An activity you removed'; sub = x ? 'Its guide, and your training for it' : ''; }
   if(kind === 'goals'){ title = 'Your goals'; sub = 'Questions about all of them'; }
   if(kind === 'injuries'){ title = 'Injuries and improvements'; sub = 'General questions'; }
@@ -275,7 +275,7 @@ async function chatEarlier(){
   drawChat(); el.scrollTop = el.scrollHeight - below;          // stay where I was reading
 }
 // Kept in step while it's open and on screen: every 2s while the coach is answering, otherwise every 15s, and straight
-// away on coming back to the app (messages also arrive from Telegram, session reviews and Garmin nudges).
+// away on coming back to the app (messages also arrive from session reviews and nudges).
 let chatLoad = 0;                                       // only the newest load counts, a slow older one is dropped
 const chatAtEnd = () => { const el = document.getElementById('chat-log'); return !el || el.scrollHeight - el.scrollTop - el.clientHeight < 60; };
 function chatSeen(){
@@ -324,7 +324,7 @@ document.addEventListener('visibilitychange', () => {
   if(document.hidden) return clearTimeout(chatPoll);
   if(loaded) onChat() ? loadChat() : chatDot();
 });
-const EMPTY = { week:'Ask about today, a busy week, or a change to your plan. Same coach as on Telegram.', goal:'Ask how this goal is going, or what to do about it.', goals:'Ask about your goals together, e.g. whether they fit in one week.', injury:"Tell the coach how it feels, or ask what to avoid.", injuries:'Ask anything about training around an injury.',
+const EMPTY = { week:'Ask about today, a busy week, or a change to your plan.', goal:'Ask how this goal is going, or what to do about it.', goals:'Ask about your goals together, e.g. whether they fit in one week.', injury:"Tell the coach how it feels, or ask what to avoid.", injuries:'Ask anything about training around an injury.',
   exercise:'Ask about form, your weight, or what to do instead.', split:'Ask about this split, or what to change in it.', splits:'Say what you want, and the coach saves a draft in Build.', session:'No review for this session. You can still ask about it.', other:'Ask the coach anything.' };
 function drawChat(){
   const el = document.getElementById('chat-log'); if(!el || !onChat()) return;

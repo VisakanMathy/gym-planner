@@ -4,18 +4,10 @@ activities change, and once a week. They change nothing in the plan: that takes 
 """
 import datetime as dt, hashlib, json, re, sys, pathlib, time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "db"))
-import sb
+import sb, texts
 
 EVERY, SETTLE, WEEK = 60, 600, 7 * 86400         # look once a minute; wait until I've finished editing; then weekly
-TASK = """TASK: write the "Suggestions for you" section for each activity listed below: how Vis could train for the activity itself, given the goals
-in their order, the other activities and recent training. How often, how hard, sprint work, and whether one sport counts towards another belong
-here; gym work and injuries are in the guides already.
-- 1 to 3 suggestions for each, most useful first. None is fine if there's nothing worth saying.
-- Explain, don't cite: no rulebook sections, file names or sources.
-- Don't propose changes to the plan and don't add an <actions> block.
-Reply with only this JSON, with the activity's key: {"run":[{"title":"<what to do, up to 7 words>","text":"<one or two short sentences, with the numbers>","why":"<one short sentence: what it helps>"}]}
-"""
-_next, _tried = 0, {}
+_next, _tried = {}, {}           # when to look again, for each person; what was tried when
 
 
 def basis(acts, goals):
@@ -48,11 +40,10 @@ def parse(reply, keys):
     return {k: [{f: x[f].strip()[:400] for f in ("title", "text", "why")} for x in found[k] if ok(x)][:3] for k in keys if isinstance(found.get(k), list)}
 
 
-def work(coach, context, log=print):
-    global _next
-    if time.time() < _next:
+def work(coach, log=print):
+    if time.time() < _next.get(sb.user_id(), 0):
         return False
-    _next = time.time() + EVERY
+    _next[sb.user_id()] = time.time() + EVERY
     read = {}
     for t in ("profile_activities", "profile_goals"):
         s, read[t] = sb.call("GET", sb.mine(t, "select=*"))
@@ -66,7 +57,7 @@ def work(coach, context, log=print):
     for a in todo:
         _tried[(a["id"], b)] = time.time()
     listed = "\n".join(f"- {a['key']}: {a['name']}" for a in todo)
-    found = parse(coach(f"{context()}\n\n{TASK}\nACTIVITIES:\n{listed}", kind="suggestions"), {a["key"] for a in todo})
+    found = parse(coach(f"{texts.text('suggestions')}\n\nACTIVITIES:\n{listed}", kind="suggestions"), {a["key"] for a in todo})
     at = dt.datetime.now(dt.timezone.utc).isoformat()
     for a in todo:
         if a["key"] in found:

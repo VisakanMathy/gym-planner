@@ -1,10 +1,25 @@
-# Exact versions for the db/ scripts (Garmin sync, SQL runner). Install: .venv/bin/pip install -r requirements.txt
+# Exact versions for the db/ scripts and the coach (Garmin sync, SQL runner, Anthropic's API). Install: .venv/bin/pip install -r requirements.txt
 # garmin-connect-personal-api-python is Garmin's official client; upgrade on purpose, not by accident.
+annotated-types==0.8.0
+anthropic==2.25.0
+anyio==4.16.0
 certifi==2026.10.23
 charset-normalizer==3.5.2
+docstring_parser==0.18.0
 garmin-connect-personal-api-python==1.0.0
+h11==0.16.0
+httpcore2==2.18.2
+httpx2==2.18.2
 idna==3.20
+jiter==0.21.0
+opentelemetry-api==1.46.2
 psycopg==3.3.8
 psycopg-binary==3.3.8
+pydantic==2.14.4
+pydantic_core==2.50.5
 requests==2.34.2
+sniffio==1.3.1
+truststore==0.10.5
+typing-inspection==0.4.5
+typing_extensions==4.16.0
 urllib3==2.8.0

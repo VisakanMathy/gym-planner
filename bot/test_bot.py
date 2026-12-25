@@ -1,10 +1,15 @@
-"""Offline tests for the coach bot's rules. No network, no Telegram, no Claude.
+"""Offline tests for the coach bot's rules. No network, no Claude.
 
     .venv/bin/python -m unittest bot/test_bot.py -v
 """
-import datetime as dt, json, pathlib, sys, tempfile, unittest
+import datetime as dt, json, pathlib, sys, tempfile, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).parent)]
-import actions, loads, nudge
+import actions, loads, nudge, texts
+
+NAMES = ("coach chat new-split sources review nudge fit fit-gym fit-other injuries progression routine alternates alternates-new alternates-keep "
+         "suggestions form-goal form-injury apply calendar weekly guide-rules guide-check").split()
+TEXTS = {n: f"[{n}]" for n in NAMES} | {"alternates": "[alternates] {what}"}       # stand-ins: the real ones are in the database
+texts._got, texts._at = TEXTS, float("inf")
 
 T = dt.date(2026, 12, 10)          # a Thursday
 PLAN = {"days": {"lower": [{"id": "lower:goblet-squat", "exercise": "goblet-squat", "detail": "4 x 6-8", "prog": "old"}]}}
@@ -99,17 +104,9 @@ class Actions(unittest.TestCase):
         self.assertEqual((d["kind"], d["name"], d["goal"], d["day_labels"], len(d["day_order"])), ("session", "Hotel workout", "", {}, 1))
 
     def test_versions(self):
-        self.assertEqual(actions.next_version("v3.4.5"), "v3.6.0")
-        self.assertEqual(actions.next_version("v3.6.0"), "v3.6.1")
-
-    def test_decisions_go_above_open_questions(self):
-        with tempfile.TemporaryDirectory() as d:
-            p = pathlib.Path(d) / "decisions.md"
-            p.write_text("# Coach decisions\n\n- old\n\n## Open questions\n\n- q\n")
-            actions.log_decisions(["new line"], p)
-            t = p.read_text()
-            self.assertLess(t.index("new line"), t.index("## Open questions"))
-            self.assertGreater(t.index("new line"), t.index("- old"))
+        import plans
+        self.assertEqual(plans.next_version("v3.4.5"), "v3.6.0")
+        self.assertEqual(plans.next_version("v3.6.0"), "v3.6.1")
 
 
 class Nudges(unittest.TestCase):
@@ -297,7 +294,6 @@ class CoachReadsTheProfile(unittest.TestCase):
         from user_profile import for_coach
         got = for_coach(person(("gym", "run")), T)
         self.assertEqual([(g["priority"], g["activity"]) for g in got["goals"]], [(1, "gym"), (2, "run")])
-        self.assertIn("replaces any other", got["how_to_use_this_profile"][0])
 
     def test_moving_a_goal_makes_room(self):
         import user_profile
@@ -356,6 +352,10 @@ class OneUser(unittest.TestCase):
         for f in [*root.glob("db/*.py"), *root.glob("bot/*.py")]:
             if f.name not in ("sb.py", "test_bot.py"):
                 for call in re.findall(r"call\(\s*\"(?:GET|PATCH|DELETE)\",\s*f?\"/rest/v1/[^\n]*", f.read_text()):
+                    if f.name == "usage.py" and "coach_usage?select=*&at=gte." in call:
+                        continue                       # the owner's own report of what everyone's calls cost; it's only printed
+                    if re.search(r'"GET", f?"/rest/v1/shared_exercises\?', call):
+                        continue                       # the same for everyone, and nobody's own
                     self.fail(f"{f.name}: {call}")
 
     def test_garmin_uses_the_users_own_list(self):
@@ -364,6 +364,159 @@ class OneUser(unittest.TestCase):
         self.assertEqual([garmin_sync.type_of(k, own) for k in ("padel", "hiking", "running", "kayaking", "disc_golf", "")],
                          ["padel", "hill-walks", "run", "kayaking", "disc-golf", "other"])
         self.assertEqual(garmin_sync.type_of("padel", {}), "tennis")
+
+
+class SeveralPeople(unittest.TestCase):
+    """Two people in a made-up database that behaves like the real one: the filters in each request decide which rows it touches."""
+    A, B = "aaaaaaaa-0000-0000-0000-000000000001", "bbbbbbbb-0000-0000-0000-000000000002"
+
+    def setUp(self):
+        import sb
+        PaidApi.bot()
+        self.sb, self.old, self.log = sb, (sb.call, sb.everyone), []
+        ex = lambda u, i: {"user_id": u, "id": i, "name": i, "groups": [], "load": "one"}
+        plan = lambda e: {"name": e, "days": {"a": [{"id": f"a:{e}", "exercise": e, "stage": "main", "detail": "3 x 8"}]}, "day_order": ["a"], "day_labels": {}}
+        self.t = {"plans": [{"user_id": self.A, "active": True, "version": "v4.0.0", "plan": plan("squat")}, {"user_id": self.B, "active": True, "version": "v7.0.0", "plan": plan("press")}],
+                  "exercises": [ex(self.A, "squat"), ex(self.B, "press")],
+                  "coach_jobs": [{"user_id": u, "id": f"job-{u[0]}", "kind": "chat", "status": "pending", "created_at": n, "input": {"text": f"secret of {u[0]}", "topic": "week"}} for n, u in enumerate((self.A, self.B))],
+                  "messages": [{"user_id": u, "role": "me", "text": f"secret of {u[0]}", "topic": "week", "created_at": f"{dt.date.today()}T09:00"} for u in (self.A, self.B)],
+                  "profile": [{"user_id": u, "data": {"about": {"name": f"Person{u[0].upper()}"}}, "updated_at": "x"} for u in (self.A, self.B)]}
+        sb.call, sb.everyone = self.call, lambda: {self.A: "a@x", self.B: "b@x"}
+
+    def tearDown(self):
+        self.sb.call, self.sb.everyone = self.old
+
+    def call(self, method, path, body=None, **k):
+        import urllib.parse
+        name, _, q = path.removeprefix("/rest/v1/").partition("?")
+        self.log.append((method, path, body))
+        rows = self.t.setdefault(name, [])
+        if name == "rpc/coach_publish":
+            live = next(x for x in self.t["plans"] if x["user_id"] == body["who"] and x["active"])
+            if live["plan"] != body["was"]:
+                return 200, False
+            live["active"] = False
+            self.t["plans"].append({"user_id": body["who"], "active": True, "version": body["version"], "plan": body["plan"]})
+            return 200, True
+        if method == "POST":
+            rows += [dict(x) for x in (body if isinstance(body, list) else [body])]
+            return 201, None
+        want = [(c, v[3:]) for c, v in urllib.parse.parse_qsl(q) if v.startswith("eq.")] + [("active", True) for c, v in urllib.parse.parse_qsl(q) if v == "is.true"]
+        hit = [x for x in rows if all(x.get(c) == v for c, v in want)]
+        if method == "PATCH":
+            for x in hit:
+                x.update(body)
+        return 200, json.loads(json.dumps(hit))
+
+    def test_nothing_works_without_naming_the_person(self):
+        import plans, threading
+        for f in (self.sb.user_id, lambda: self.sb.mine("plans"), plans.live, lambda: actions.commit([{"op": "set", "slot": "a:squat", "field": "prog", "value": "x"}], "n")):
+            with self.assertRaisesRegex(RuntimeError, "nobody"):
+                f()
+        for bad in (None, "", "x&user_id=neq.x"):
+            with self.assertRaises(RuntimeError), self.sb.acting(bad):
+                pass
+        with self.sb.acting(self.A):
+            with self.assertRaisesRegex(RuntimeError, "someone else"), self.sb.acting(self.B):
+                pass
+            self.assertEqual(self.sb.user_id(), self.A)
+            got = []
+            t = threading.Thread(target=lambda: got.append(self.sb._who.get())); t.start(); t.join()
+            self.assertEqual(got, [None])                                   # a new thread belongs to nobody until it's told
+        with self.assertRaises(RuntimeError):
+            self.sb.user_id()
+
+    def test_a_change_reaches_only_that_persons_split(self):
+        import plans
+        before = json.dumps(self.t["plans"][1])
+        with self.sb.acting(self.A):
+            self.assertEqual(actions.commit([{"op": "set", "slot": "a:squat", "field": "prog", "value": "Slow down"}], "n"), "v4.0.1")
+            self.assertEqual(plans.live()["days"]["a"][0]["prog"], "Slow down")
+            with self.assertRaises(actions.Bad):                              # the other person's exercise doesn't exist for this one
+                actions.commit([{"op": "swap", "slot": "a:squat", "exercise": "press"}], "n")
+            stale = plans.live()
+            self.t["plans"][-1]["plan"]["name"] = "edited in the app"
+            with self.assertRaisesRegex(RuntimeError, "same time"):
+                plans.publish({"days": {}}, stale, "n")
+        self.assertEqual(json.dumps(self.t["plans"][1]), before)
+
+    def test_what_the_coach_is_sent_is_about_one_person(self):
+        import context, research, snapshot
+        m = unittest.mock
+        sent = {}
+        for u in (self.A, self.B):
+            with self.sb.acting(u), m.patch.object(snapshot, "summary", lambda b: "TODAY"), m.patch.object(research, "in_use", lambda a: {}):
+                sent[u] = json.dumps(context.build("chat", "hello", "exercise:x", t=TEXTS))
+        self.assertIn("squat", sent[self.A]); self.assertIn("secret of a", sent[self.A]); self.assertNotIn("press", sent[self.A]); self.assertNotIn("secret of b", sent[self.A])
+        self.assertIn("press", sent[self.B]); self.assertNotIn("squat", sent[self.B]); self.assertNotIn("secret of a", sent[self.B])
+        self.assertNotIn("Person", sent[self.A] + sent[self.B])
+
+    def test_someone_without_a_split_yet(self):
+        import context, research, snapshot
+        new, m = "cccccccc-0000-0000-0000-000000000003", unittest.mock
+        with self.sb.acting(new), m.patch.object(research, "in_use", lambda a: {}):
+            for kind in ("chat", *context.JOBS):
+                context.build(kind, "hello", "splits", t=TEXTS)
+            self.assertEqual(PaidApi.bot().legs(), nudge.leg_work({"days": {}}, []))
+
+    def test_answers_go_to_whoever_asked_and_one_person_holds_up_nobody(self):
+        import threading, time
+        bot, m = PaidApi.bot(), unittest.mock
+        slow, done, nap = threading.Event(), [], time.sleep
+
+        def coach(text, **k):
+            if self.sb.user_id() == self.A:
+                slow.wait(5)
+            if "fail" in text:
+                raise RuntimeError("x")
+            return f"answer to {text}"
+
+        class Stop(BaseException): pass
+
+        def tick(_):
+            nap(.02)
+            b = [x for x in self.t["messages"] if x["user_id"] == self.B and x["role"] == "agent"]
+            if b and not slow.is_set():
+                done.append(len([x for x in self.t["messages"] if x["user_id"] == self.A and x["role"] == "agent"]))
+                slow.set()
+            if all(j["status"] == "done" for j in self.t["coach_jobs"]):
+                raise Stop()
+        with m.patch.object(bot, "coach", coach), m.patch.object(bot, "log", lambda *a: None), m.patch.object(bot.time, "sleep", tick):
+            end = threading.Timer(8, slow.set); end.start()
+            with self.assertRaises(Stop):
+                bot.for_each("chat", lambda: self.sb.whose("coach_jobs", "status=eq.pending"), bot.chat_work, 0)
+            end.cancel()
+        self.assertEqual(done, [0])                                           # B was answered while A's was still being written
+        for u in (self.A, self.B):
+            self.assertEqual([x["text"] for x in self.t["messages"] if x["user_id"] == u and x["role"] == "agent"], [f"answer to secret of {u[0]}"])
+
+    def test_the_weekly_review_is_each_persons_own(self):
+        import weekly_review as w
+        m, new = unittest.mock, "cccccccc-0000-0000-0000-000000000003"
+        self.sb.everyone = lambda: {self.A: "a@x", self.B: "b@x", new: "c@x"}
+        self.t["activities"] = [{"user_id": u, "status": "done", "id": u[0]} for u in (self.A, self.B)]
+
+        def review(today, scheduled):
+            if self.sb.user_id() == self.A:
+                raise RuntimeError("x")
+            return "about " + self.sb.user_id()[0]
+        with m.patch.object(w, "review_with_retry", review), m.patch.object(w.subprocess, "run"), m.patch.object(w, "wait_until_awake"), \
+             m.patch.object(w.sys, "argv", ["w"]), m.patch("builtins.print"), self.assertRaises(SystemExit):
+            w.main()
+        got = {u: [x["text"] for x in self.t["messages"] if x["user_id"] == u and x["role"] == "agent"] for u in (self.A, self.B, new)}
+        self.assertIn("couldn't", got[self.A][0]); self.assertIn("about b", got[self.B][0]); self.assertEqual((len(got[self.B]), got[new]), (1, []))
+
+    def test_garmin_only_fills_the_owners_rows(self):
+        import garmin_sync as g
+        with unittest.mock.patch.dict(self.sb.ENV, {"OWNER_EMAIL": "B@x"}):
+            g.tell_owner("key expires")
+        self.assertEqual(self.t["messages"][-1]["user_id"], self.B)
+        with unittest.mock.patch.dict(self.sb.ENV, clear=True), self.assertRaisesRegex(RuntimeError, "OWNER_EMAIL"):
+            g.tell_owner("x")
+
+    def test_finding_work_never_reads_it(self):
+        self.sb.whose("coach_jobs", "status=eq.pending")
+        self.assertIn("select=user_id&", self.log[-1][1])
 
 
 class PullPlan(unittest.TestCase):
@@ -382,18 +535,239 @@ class PullPlan(unittest.TestCase):
             self.assertIsNone(pull_plan.pull(t, call, "me"))
 
 
-class Usage(unittest.TestCase):
-    def test_entry_adds_up_every_model(self):
-        import usage
-        m = {"inputTokens": 1, "cacheCreationInputTokens": 10, "cacheReadInputTokens": 100, "outputTokens": 5}
-        e = usage.entry("chat", {"modelUsage": {"a": m, "b": m}, "usage": {"input_tokens": 1}, "total_cost_usd": 0.2})
-        self.assertEqual((e["in"], e["stored"], e["reread"], e["out"], e["usd"], e["ok"]), (2, 20, 200, 10, 0.2, True))
-        e = usage.entry("chat", {"usage": {"input_tokens": 3, "output_tokens": 4}, "is_error": True})
-        self.assertEqual((e["in"], e["out"], e["ok"]), (3, 4, False))
 
-    def test_recording_never_raises(self):
-        import usage
-        usage.record("chat", None)
+class SharedExercises(unittest.TestCase):
+    def setUp(self):
+        import plans, shared_exercises
+        self.plans, self.shared = plans, shared_exercises
+        self.file = json.loads((pathlib.Path(shared_exercises.__file__).with_suffix(".json")).read_text())
+
+    def test_the_file_is_sound(self):
+        self.assertEqual(self.shared.problems(self.file), [])
+        self.assertTrue(self.shared.problems([*self.file, {**self.file[0], "id": "another"}]))          # the same name twice
+
+    def test_a_persons_own_version_wins_and_is_never_shared(self):
+        def call(method, path, *a, **k):
+            return (200, [{"id": "plank", "name": "Plank"}, {"id": "squat", "name": "Squat"}]) if "shared_exercises" in path else \
+                   (200, [{"id": "squat", "name": "My squat", "source": "me"}, {"id": "sled", "name": "Sled", "source": "me"}])
+        with unittest.mock.patch.object(self.plans.sb, "call", call), self.plans.sb.acting("00000000-0000-4000-8000-000000000001"):
+            self.assertEqual([(e["id"], e["name"]) for e in self.plans.exercises()], [("plank", "Plank"), ("sled", "Sled"), ("squat", "My squat")])
+            self.assertEqual([e["name"] for e in self.plans.shared_exercises()], ["Plank", "Squat"])
+
+    def test_copies_only_when_nothing_differs(self):
+        e = self.file[0]
+        self.assertTrue(self.shared.same({**e, "source": "plan"}, e))
+        self.assertFalse(self.shared.same({**e, "cues": ["Mine"]}, e))
+        self.assertFalse(self.shared.same(e, None))
+
+
+class PaidApi(unittest.TestCase):
+    """Anthropic's own library against a stand-in for its service on this machine: nothing is sent out and nothing is billed."""
+    def setUp(self):
+        import anthropic, http.server, llm, sb, threading, usage
+        self.llm, self.usage, self.asked, self.replies, self.rows, self.spent = llm, usage, [], [], [], []
+        case = self
+
+        class Fake(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+
+            def do_POST(self):
+                case.asked.append((dict(self.headers), json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                r = case.replies.pop(0)
+                if isinstance(r, int):
+                    body = json.dumps({"type": "error", "error": {"type": "api_error", "message": "x"}}).encode()
+                    self.send_response(r); self.send_header("Content-Type", "application/json"); self.send_header("x-should-retry", "false")
+                else:
+                    body = case.sse(case.asked[-1][1]["model"], *r)
+                    self.send_response(200); self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.api = anthropic.Anthropic(api_key="test", base_url=f"http://127.0.0.1:{self.server.server_port}")
+        self.old = sb.call, sb.user_id
+
+        def call(method, path, body=None, **k):
+            if method == "POST":
+                self.rows.append(body)
+                return 201, None
+            return 200, [{"usd": x} for x in self.spent]
+        sb.call, sb.user_id = call, lambda *a: "me"
+
+    def tearDown(self):
+        import sb
+        sb.call, sb.user_id = self.old
+        self.server.shutdown(); self.server.server_close()
+
+    @staticmethod
+    def sse(model, stop, *blocks):
+        out = [{"type": "message_start", "message": {"id": "m", "type": "message", "role": "assistant", "model": model, "content": [], "stop_reason": None, "stop_sequence": None,
+                "usage": {"input_tokens": 1000, "cache_creation_input_tokens": 2000, "cache_read_input_tokens": 4000, "output_tokens": 1}}}]
+        for n, b in enumerate(blocks):
+            text, tool = b.get("text"), b.get("input")
+            start = {**b, **({"text": ""} if text is not None else {}), **({"input": {}} if tool is not None else {})}
+            out.append({"type": "content_block_start", "index": n, "content_block": start})
+            if text is not None:
+                out += [{"type": "content_block_delta", "index": n, "delta": {"type": "text_delta", "text": x}} for x in (text[:3], text[3:]) if x]
+            if tool is not None:
+                out.append({"type": "content_block_delta", "index": n, "delta": {"type": "input_json_delta", "partial_json": json.dumps(tool)}})
+            out.append({"type": "content_block_stop", "index": n})
+        out += [{"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": 500}}, {"type": "message_stop"}]
+        return "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in out).encode()
+
+    say = staticmethod(lambda t: {"type": "text", "text": t})
+    use = staticmethod(lambda tool, **x: {"type": "tool_use", "id": "t1", "name": tool, "input": x})
+
+    @staticmethod
+    def bot():
+        import importlib.util                          # bot/bot.py, not the bot/ folder
+        if "coach_bot" not in sys.modules:
+            spec = importlib.util.spec_from_file_location("coach_bot", pathlib.Path(__file__).parent / "bot.py")
+            sys.modules["coach_bot"] = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(sys.modules["coach_bot"])
+        return sys.modules["coach_bot"]
+
+    def go(self, model, **k):
+        return self.llm.run(k.pop("kind", "chat"), model, ["shared", "person"], "the question", api=self.api, **k)
+
+    def test_pain_and_planning_never_reach_the_quick_model(self):
+        pick, q, c = self.llm.pick, self.llm.QUICK, self.llm.CAREFUL
+        for text in ("What weight should I use on dumbbell press?", "How do I brace on a squat?", "Is 8 reps enough on lateral raises?", "How many press ups should I be able to do?"):
+            self.assertEqual(pick("chat", "exercise:bench", text), q, text)
+            self.assertEqual(pick("chat", "goals", text), c); self.assertEqual(pick("weekly review", "week", text), c)
+        for text in ("sharp pain in my knee", "my kneecap feels off", "legs are really sore", "shoulder is achy", "bit of a headache", "I tweaked my back", "feel ill", "got shin splints",
+                     "heart was racing", "could I do upper v sunday?", "swap this one for something else", "no football on monday", "thinking of a jog today and then legs tomorrow"):
+            self.assertEqual(pick("chat", "exercise:bench", text), c, text)
+        self.assertEqual(pick("chat", "exercise:bench", "How do I brace?", said="my hamstring is killing me, it hurts"), c)
+
+    def test_what_is_sent(self):
+        self.replies = [("end_turn", self.say("Go for 20kg."))]
+        seen = []
+        self.assertEqual(self.go(self.llm.QUICK, files={"lifts.md": "x"}, on_text=seen.append), ("Go for 20kg.", {}))
+        self.assertEqual(seen, ["Go ", "Go for 20kg."])
+        head, a = self.asked[0]
+        self.assertEqual([x["cache_control"] for x in a["system"]], [{"type": "ephemeral"}] * 2)
+        self.assertEqual([x["name"] for x in a["tools"]], ["open_file", "web_search", "hand_over"]); self.assertNotIn("fallbacks", a)
+        self.replies = [("end_turn", self.say("Rest it."))]
+        self.go(self.llm.CAREFUL)
+        head, a = self.asked[1]
+        self.assertEqual(a["fallbacks"], "default"); self.assertIn("server-side-fallback-2026-07-01", str(head)); self.assertNotIn("tools", a)
+        self.assertNotIn("me", [str(v) for v in (a.get("metadata") or {}).values()])
+
+    def test_it_opens_only_what_it_was_handed(self):
+        self.replies = [("tool_use", self.say("Let me look."), self.use("open_file", name="lifts.md")), ("tool_use", self.use("open_file", name="../.env")), ("end_turn", self.say("Done."))]
+        seen = []
+        self.assertEqual(self.go(self.llm.CAREFUL, files={"lifts.md": "bench 40kg"}, on_text=seen.append)[0], "Done.")
+        last = self.asked[-1][1]["messages"]
+        self.assertEqual(last[2]["content"][0]["content"], "bench 40kg"); self.assertTrue(last[4]["content"][0]["is_error"])
+        self.assertEqual(len(self.rows), 1); self.assertEqual(self.rows[0]["written"], 1500)
+
+    def test_handing_over(self):
+        for r in (("tool_use", self.use("hand_over")), ("refusal",)):
+            self.replies = [r]
+            with self.assertRaises(self.llm.HandOver):
+                self.go(self.llm.QUICK, files={"a.md": "x"})
+        self.assertEqual([r["ok"] for r in self.rows], [False, False])
+
+    def test_the_quick_model_cannot_change_the_week(self):
+        import coach_bot as bot, context
+        run, build, asked = self.llm.run, context.build, []
+        move = '<actions>[{"op": "schedule", "id": "x"}]</actions>'
+        self.llm.run = lambda kind, model, *a: asked.append(model) or (("Moved." + move, {}) if model == self.llm.QUICK else ("Better not.", {}))
+        context.build = lambda *a, **k: {"system": [], "message": "", "files": {}, "said": ""}
+        try:
+            self.assertEqual(bot.coach("How do I brace?", topic="exercise:x"), "Better not.")
+        finally:
+            self.llm.run, context.build = run, build
+        self.assertEqual(asked, [self.llm.QUICK, self.llm.CAREFUL])
+
+    def test_failures_are_plain_and_unfinished_answers_are_not_used(self):
+        for r, words in ((("max_tokens", self.say("half an ans")), "cut off"), (("refusal",), "can't help"), (("end_turn",), "empty"), (400, "turned the request down"), (529, "busy")):
+            self.replies = [r]
+            with self.assertRaisesRegex(RuntimeError, words):
+                self.go(self.llm.CAREFUL)
+        self.replies = [("tool_use", self.use("open_file", name="a.md"))] * self.llm.ROUNDS
+        with self.assertRaisesRegex(RuntimeError, "without answering"):
+            self.go(self.llm.CAREFUL, files={"a.md": "x"})
+
+    def test_the_developer_version_uses_claude_code(self):
+        import claude_code, sb
+        run, env, got = claude_code.run, dict(sb.ENV), []
+        claude_code.run = lambda *a: got.append(a) or ("Hi.", {})
+        try:
+            sb.ENV["COACH_AI"] = "claude-code"
+            self.assertEqual(self.llm.run("chat", self.llm.QUICK, ["s"], "q"), ("Hi.", {}))
+            self.assertEqual((self.asked, len(got)), ([], 1)); self.assertTrue(got[0][9])
+            sb.ENV["COACH_AI"] = "claude_code"
+            with self.assertRaisesRegex(RuntimeError, "COACH_AI"):
+                self.llm.run("chat", self.llm.QUICK, ["s"], "q")
+            sb.ENV.pop("COACH_AI"); sb.ENV.pop("ANTHROPIC_API_KEY", None); self.llm._client = None
+            with self.assertRaisesRegex(RuntimeError, "no API key"):               # production never falls back to the subscription
+                self.llm.run("chat", self.llm.QUICK, ["s"], "q")
+            self.assertEqual(len(got), 1)
+        finally:
+            claude_code.run = run
+            sb.ENV.clear(); sb.ENV.update(env)
+
+    def test_in_production_claude_code_only_answers_its_owner(self):
+        import claude_code, sb
+        me, other = "00000000-0000-4000-8000-00000000000a", "00000000-0000-4000-8000-00000000000b"
+        env, got = dict(sb.ENV), []
+        m = unittest.mock.patch.object
+        def ask(who, **k):
+            sb._who.set(None)
+            with sb.acting(who):
+                return self.llm.run("chat", self.llm.CAREFUL, ["s"], "q", **k)
+        before, sb.user_id = sb._who.get(), self.old[1]                                 # the real one; tearDown restores it too
+        try:
+            sb.ENV["COACH_AI"] = "claude-code"
+            with m(sb, "PRODUCTION", True), m(sb, "owner", lambda: me), m(self.llm, "_owner", None), m(self.llm, "client", lambda: "paid"), \
+                 m(claude_code, "run", lambda *a: got.append("claude code") or ("Hi.", {})), m(self.llm, "one", lambda api, *a: (_ for _ in ()).throw(RuntimeError(api))):
+                self.assertEqual(ask(me), ("Hi.", {}))
+                with self.assertRaisesRegex(RuntimeError, "paid"):
+                    ask(other)
+                with self.assertRaisesRegex(RuntimeError, "paid"):                      # a guide, which everyone reads
+                    ask(me, user=False)
+                self.assertEqual(got, ["claude code"])
+                with m(claude_code, "run", unittest.mock.Mock(side_effect=RuntimeError("signed out"))), self.assertRaisesRegex(RuntimeError, "signed out"):
+                    ask(me)                                                             # it doesn't move on to the paid one
+                sb._who.set(None)
+                with self.assertRaisesRegex(RuntimeError, "nobody to work for"):
+                    self.llm.run("chat", self.llm.CAREFUL, ["s"], "q")
+            with m(sb, "PRODUCTION", True), m(sb, "owner", unittest.mock.Mock(side_effect=RuntimeError("set OWNER_EMAIL"))), m(self.llm, "_owner", None), self.assertRaisesRegex(RuntimeError, "OWNER_EMAIL"):
+                ask(other)
+        finally:
+            sb._who.set(before)
+            sb.ENV.clear(); sb.ENV.update(env)
+
+    def test_reading_claude_codes_answer(self):
+        import claude_code
+        text = lambda t: json.dumps({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": t}}})
+        end = lambda **k: json.dumps({"type": "result", "usage": {"input_tokens": 5, "output_tokens": 7}, **k})
+        seen = []
+        self.assertEqual(claude_code.read([text("Go "), "junk", text("on."), end(result="Go on. ")], "chat", "m", seen.append, None, True), "Go on.")
+        self.assertEqual(seen, ["Go ", "Go on."]); self.assertEqual((self.rows[0]["read"], self.rows[0]["written"], self.rows[0]["usd"]), (5, 7, 0))
+        for lines in ([end(result="x", is_error=True)], []):
+            with self.assertRaises(RuntimeError):
+                claude_code.read(lines, "chat", "m", None, None, True)
+
+    def test_daily_limit(self):
+        self.spent = [self.usage.DAY_USD * .7]
+        self.replies = [("end_turn", self.say("Hi."))]
+        self.go(self.llm.CAREFUL)
+        with self.assertRaisesRegex(RuntimeError, "limit"):
+            self.go(self.llm.CAREFUL, kind="nudge")
+        self.spent = [self.usage.DAY_USD]
+        with self.assertRaisesRegex(RuntimeError, "limit"):
+            self.go(self.llm.CAREFUL)
+        self.assertEqual(len(self.asked), 1)
+
+    def test_cost(self):
+        self.replies = [("end_turn", self.say("Hi."))] * 2
+        self.go(self.llm.CAREFUL); self.go(self.llm.QUICK)
+        # Sonnet: 1000 read + 2000 stored x1.25 + 4000 re-read x.05 at $2, 500 written at $10. Haiku: re-read x.1 at $.10, written at $.50
+        self.assertAlmostEqual(self.rows[0]["usd"], .0124); self.assertAlmostEqual(self.rows[1]["usd"], .00064)
+        self.assertEqual(self.rows[0]["user_id"], "me")
+        self.usage.record("chat", [object()])                            # never raises
 
 
 if __name__ == "__main__":
@@ -416,7 +790,7 @@ class AppChat(unittest.TestCase):
         bot.sb.mine = lambda table, query="": f"/rest/v1/{table}?{query}"
         bot.sb.call = lambda method, path, *a, **k: (200, [self.orig])
         bot.jobs.patch = lambda job, body, only=None: self.patched.append((job["id"], body)) or (200, [job])
-        bot.remember = lambda role, text, channel="telegram", topic="week": self.saved.append((role, text, channel, topic))
+        bot.remember = lambda role, text, channel="app", topic="week": self.saved.append((role, text, channel, topic))
         bot.actions.commit = lambda ops, note, **k: self.committed.append(ops) or "v9.9"
 
     def tearDown(self):
@@ -438,32 +812,48 @@ class AppChat(unittest.TestCase):
         self.assertIn("already", self.bot.chat_approve({"id": "a1", "input": {"chat": "c1", "ok": True}})["reply"])
         self.assertEqual(self.committed, [])
 
-    def _review(self, pending):
-        act = {"id": "a9", "data": {"review": {"status": "done", "text": "t", "pid": "p1", "suggest": ["x"],
-                                                "ops": [{"op": "set", "slot": "s", "field": "detail", "value": "5 x 5"}]}}}
+    def _review(self, **more):
+        act = {"id": "a9", "data": {"review": {"status": "done", "text": "t", "suggest": ["x"],
+                                                "ops": [{"op": "set", "slot": "s", "field": "detail", "value": "5 x 5"}], **more}}}
         self.bot.sb.call = lambda method, path, *a, **k: (200, [act])
-        reviews, files = [], {"pending.json": pending}
-        real = (self.bot.set_review, self.bot.read, self.bot.write, self.bot.tg)
+        reviews, real = [], self.bot.set_review
         self.bot.set_review = lambda aid, **f: reviews.append(f)
-        self.bot.read = lambda name, default: files.get(name, default)
-        self.bot.write = lambda name, data: files.__setitem__(name, data)
-        self.bot.tg = lambda *a, **k: None
-        self.addCleanup(lambda: setattr(self.bot, "set_review", real[0]) or setattr(self.bot, "read", real[1])
-                        or setattr(self.bot, "write", real[2]) or setattr(self.bot, "tg", real[3]))
-        return act, reviews, files
+        self.addCleanup(setattr, self.bot, "set_review", real)
+        return act, reviews
 
-    def test_review_yes_in_the_app_closes_the_telegram_offer(self):
-        act, reviews, files = self._review({"p1": {"ops": [], "message_id": 5, "activity": "a9"}, "_last": "p1"})
+    def test_yes_to_a_reviews_change(self):
+        act, reviews = self._review()
         out = self.bot.chat_approve({"id": "j", "input": {"activity": "a9", "ok": True}})
         self.assertEqual(self.committed, [act["data"]["review"]["ops"]])
         self.assertEqual(reviews, [{"decided": "yes"}])
-        self.assertEqual(files["pending.json"], {})
         self.assertIn("v9.9", out["reply"])
 
-    def test_review_answered_on_telegram_first(self):
-        _, reviews, _ = self._review({})
+    def test_a_review_is_answered_once(self):
+        _, reviews = self._review(decided="no")
         self.assertIn("already", self.bot.chat_approve({"id": "j", "input": {"activity": "a9", "ok": True}})["reply"])
         self.assertEqual((self.committed, reviews), ([], []))
+
+    def test_a_nudge_that_isnt_saved_is_tried_again(self):
+        b, wrote = self.bot, []
+        real = {n: getattr(b, n) for n in ("remember", "coach", "legs")}
+        state = b.plans.state, b.plans.keep
+        nudges = (b.nudge.fetch, b.nudge.findings, b.user_profile.load, b.user_profile.for_coach)
+        b.plans.state, b.plans.keep = (lambda name, default: default), (lambda name, data: wrote.append(name))
+        b.coach, b.legs = (lambda *a, **k: "Easy week."), (lambda: ())
+        b.nudge.fetch, b.nudge.findings = (lambda today: ([], [])), (lambda *a: [{"key": "k", "kind": "load", "text": "x"}])
+        b.user_profile.load, b.user_profile.for_coach = (lambda: {}), (lambda p, today: {})
+        try:
+            b.remember = lambda *a, **k: False
+            b.check_nudges()
+            self.assertEqual(wrote, [])
+            b.remember = lambda *a, **k: True
+            b.check_nudges()
+            self.assertEqual(wrote, ["nudged"])
+        finally:
+            for n, v in real.items():
+                setattr(b, n, v)
+            b.nudge.fetch, b.nudge.findings, b.user_profile.load, b.user_profile.for_coach = nudges
+            b.plans.state, b.plans.keep = state
 
 
 class Topics(unittest.TestCase):
@@ -471,7 +861,7 @@ class Topics(unittest.TestCase):
         auto, gated, errors = actions.split([{"op": "profile", "path": "goals.run.position", "value": 1},
                                              {"op": "profile", "path": "goals", "value": {"goal": "10 pull-ups", "position": 1}}])
         self.assertEqual([o["value"] for o in gated], [{"goal": "10 pull-ups"}])
-        self.assertIn("only Vis", errors[0])
+        self.assertIn("only the user", errors[0])
         with self.assertRaises(actions.Bad):
             actions.apply_ops([{"op": "profile", "path": "goals.run.position", "value": 1}], {"days": {}}, [], {"goals": []})
 
@@ -480,9 +870,11 @@ class Topics(unittest.TestCase):
         rows = {"eq": [{"role": "me", "text": "x" * 900, "topic": "goal:g1", "created_at": "2026-12-25T10:00:00"}],
                 "neq": [{"role": "me", "text": "knee sore " + "y" * 900, "topic": "week", "created_at": "2026-12-25T09:00:00"}]}
         call = lambda method, path, *a, **k: (200, rows["neq" if "topic=neq." in path else "eq"] if "/messages" in path else [{"id": "g1", "goal": "Sub-20 5k", "position": 1}])
-        text = topics.conversation("goal:g1", None, None, call=call, mine=lambda t, q="": f"/rest/v1/{t}?{q}")
-        self.assertIn("Sub-20 5k", text)
-        self.assertIn("x" * 900, text)
+        import message
+        about, here, rest = topics.conversation("goal:g1", None, None, call=call, mine=lambda t, q="": f"/rest/v1/{t}?{q}")
+        self.assertIn("Sub-20 5k", about)
+        text = message.talk(here, rest, dt.date(2026, 12, 25))
+        self.assertIn("x" * 700, text)
         self.assertIn("knee sore", text)
         self.assertNotIn("y" * 600, text)
 
@@ -533,16 +925,11 @@ class Research(unittest.TestCase):
     def setUp(self):
         import research
         self.r, self.g = research, Guides().guide()
-        self.was, research.RULES = research.RULES, pathlib.Path(tempfile.mkstemp()[1])
-        research.RULES.write_text("RULES")
-
-    def tearDown(self):
-        self.r.RULES.unlink(); self.r.RULES = self.was
 
     def go(self, replies, **kw):
         asked, steps = [], []
         def run(prompt, on_step):
-            if prompt.startswith("Check this activity guide"):
+            if prompt.startswith("[guide-check]"):
                 return json.dumps(kw.get("second", []) if not len(asked) > 1 else [])
             asked.append(prompt); return replies[min(len(asked), len(replies)) - 1]
         real, self.r.time.sleep = self.r.time.sleep, lambda s: None
@@ -582,10 +969,10 @@ class Research(unittest.TestCase):
         self.assertEqual(calls[-1][2], {"status": "done", "output": {"guide": "new"}})
 
     def test_the_guide_reads_well_and_its_sources_are_cut_for_the_coach(self):
-        import context
+        import message
         g = {**self.g, "sources": [{**self.g["sources"][0], "authors": "A", "year": 2020, "who": "W", "found": "F"}]}
         t = self.r.as_text("Climbing", {"guide": g, "sources": g["sources"], "level": "casual", "checked_on": "2026-12-25"})
-        self.assertIn("weak evidence: one study, 16 players", t); self.assertIn("pubmed", t); self.assertNotIn("pubmed", context.trim(t))
+        self.assertIn("weak evidence: one study, 16 players", t); self.assertIn("pubmed", t); self.assertNotIn("pubmed", message.no_sources(t))
 
     def test_nothing_personal_is_sent(self):
         _, asked, _ = self.go([json.dumps(self.g)])
@@ -618,11 +1005,11 @@ class FitToTime(unittest.TestCase):
         whole = json.dumps({"keep": [{"slot": s["id"]} for s in self.SLOTS], "note": "All of it."})
         short = json.dumps({"keep": [{"slot": "l:cardio"}, {"slot": "l:squat", "sets": 3}], "note": "Squats matter most."})
         asked, answers = [], [whole, short]
-        got = self.f.fit(self.ROW, self.SLOTS, None, lambda p, kind: asked.append(p) or answers.pop(0), "ctx")
+        got = self.f.fit(self.ROW, self.SLOTS, None, lambda p, kind: asked.append(p) or answers.pop(0))
         self.assertEqual((got["keep"], len(asked)), ({"l:cardio": None, "l:squat": 3}, 2))
         self.assertIn("over the 20", asked[1])
         with self.assertRaises(ValueError):
-            self.f.fit(self.ROW, self.SLOTS, None, lambda p, kind: whole, "ctx")
+            self.f.fit(self.ROW, self.SLOTS, None, lambda p, kind: whole)
         self.assertEqual(self.SLOTS[1]["detail"], "4 x 6-8")
 
     def test_bad_answers(self):
@@ -656,13 +1043,75 @@ class FitToTime(unittest.TestCase):
         self.assertEqual((sent[1]["mins"], sent[1]["day"]), (30, "2026-12-29"))
 
 
-class ApplySuggestions(unittest.TestCase):
-    def test_only_an_activitys_conversation_says_how(self):
-        import topics
-        call, mine = lambda *a: (200, []), lambda t, q="": t
-        said = lambda t: topics.conversation(t, None, None, call, mine)
-        self.assertIn("apply the suggestions to their ongoing split", said("act:a1"))
-        self.assertNotIn("apply the suggestions", said("week"))
+class WhatIsSent(unittest.TestCase):
+    """bot/context.py: each call gets what it needs, and nothing that says who the user is."""
+    def user(self, name, place):
+        acts = [{"key": "run", "name": "Running", "status": "active", "often": "weekly", "level": "regular", "details": {"Notes": f"with {name} in the park"}}]
+        return {"p": {"about": {"name": name, "sex": "female"}, "activities": acts, "goals": [{"priority": 1, "goal": f"{name}'s first 10k", "activity": "run"}]},
+                "plan": {"split": {"name": "Two days", "days": ["a"]}, "days": {"a": [{"id": "a:squat", "stage": "main", "exercise": "squat", "tips": ["Heels down"]}], "home": []}},
+                "ex": [{"id": "squat", "name": "Squat"}], "guides": {"run": f"guide text\n## Sources\n- study"}, "coming": f"- [1] Fri: Running, {name}@mail.com",
+                "summary": f'TODAY Thu 10 Dec 2026\nACTIVITIES, last 4 weeks\n- Wed 09 Dec run 5km "{place} Running"\nLIFTS, last 2\n- Squat: 20kgx8\nRECOVERY, last 7 days\n- Wed 09: 80'}
+
+    def build(self, kind, topic="other", name="Samira Okafor", place="Leeds"):
+        import context, topics
+        was = context.others, context.weekplan.in_calendar, topics.conversation
+        context.others, context.weekplan.in_calendar = (lambda plan: "beside"), (lambda: "")
+        topics.conversation = lambda *a: ("about", [{"role": "me", "text": f"it's {name}", "topic": "week", "created_at": "2026-12-10T09:00:00"}], [])
+        try:
+            return context.build(kind, "the question", topic, today=T, u=self.user(name, place), t=TEXTS)
+        finally:
+            context.others, context.weekplan.in_calendar, topics.conversation = was
+
+    def test_no_call_says_who_the_user_is(self):
+        import context, message
+        for kind, topic in [*((k, "other") for k in context.JOBS), ("session review", "session:1"), *(("chat", t) for t in message.EXTRA)]:
+            sent = json.dumps(self.build(kind, topic))
+            for w in ("Samira", "Okafor", "Leeds", "@mail.com"):
+                self.assertNotIn(w, sent, f"{kind} {topic}")
+
+    def test_everyone_gets_the_same_instructions(self):
+        one, two = (self.build("chat", "week", n, p)["system"][0].split("# The user")[0] for n, p in (("Samira Okafor", "Leeds"), ("Tom", "Bath")))
+        self.assertEqual(one, two)
+        self.assertIn("[coach]\n\n[chat]", one)
+
+    def test_only_what_the_conversation_needs(self):
+        week, lift = self.build("chat", "week"), self.build("chat", "exercise:squat")
+        self.assertNotIn("20kgx8", week["message"]); self.assertIn("20kgx8", week["files"]["lifts.md"])
+        self.assertIn("20kgx8", lift["message"]); self.assertIn("Heels down", lift["system"][1]); self.assertNotIn("Heels down", week["system"][1])
+        self.assertIn("[apply]", self.build("chat", "act:1")["message"]); self.assertNotIn("[apply]", week["message"])
+        self.assertIn("[form-goal]", self.build("chat", "goals")["message"])
+
+    def test_jobs_that_fill_something_in_get_no_files_or_chat_rules(self):
+        fit = self.build("fit to time")
+        self.assertEqual(fit["files"], {}); self.assertNotIn("[chat]", fit["system"][0]); self.assertNotIn("guide-run.md", fit["system"][1])
+        ideas = self.build("suggestions")["message"]
+        self.assertIn("guide text", ideas); self.assertNotIn("study", ideas)
+
+    def test_the_chosen_guides_reach_the_coach(self):
+        import context, research, snapshot
+        m, asked = unittest.mock, []
+        me = {"activities": [{"key": "climb", "name": "Climbing", "status": "active", "guide_id": "g1"}], "goals": [], "injuries": []}
+        row = {"id": "g1", "guide": {}, "sources": []}
+        with m.patch.object(context.plans, "live", lambda: {"days": {}}), m.patch.object(context.plans, "exercises", lambda: []), m.patch.object(context.user_profile, "load", lambda: me), m.patch.object(context, "gym_weeks", lambda t: ""), \
+             m.patch.object(context.weekplan, "rows", lambda t: []), m.patch.object(snapshot, "bundle", lambda t: {}), m.patch.object(snapshot, "summary", lambda b: ""), \
+             m.patch.object(research, "get", lambda p: asked.append(p) or [row]), m.patch.object(research, "as_text", lambda n, r: "the guide"):
+            self.assertEqual(context.load(T)["guides"], {"climb": "the guide"})
+        self.assertIn("g1", asked[0])
+
+    def test_no_instructions_no_answer(self):
+        with self.assertRaises(RuntimeError):
+            texts.load(lambda *a: (200, []))
+        with self.assertRaises(RuntimeError):
+            texts.load(lambda *a: (401, None))
+
+    def test_the_instructions_stay_out_of_this_public_repo(self):
+        import ast
+        for f in [p for d in ("bot", "db") for p in (pathlib.Path(__file__).parents[1] / d).glob("*.py") if not p.name.startswith("test_")]:
+            tree = ast.parse(f.read_text())
+            skip = {id(n.body[0].value) for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef)) and n.body and isinstance(n.body[0], ast.Expr)}
+            for n in ast.walk(tree):
+                text = n.value if isinstance(n, ast.Constant) and isinstance(n.value, str) else "".join(v.value for v in n.values if isinstance(v, ast.Constant)) if isinstance(n, ast.JoinedStr) else ""
+                self.assertFalse(len(text) > 220 and id(n) not in skip, f"{f.name}:{getattr(n, 'lineno', 0)} looks like an instruction: put it in coach_texts (bot/texts.py)")
 
 
 class Suggestions(unittest.TestCase):
@@ -774,7 +1223,7 @@ class WeekPlan(unittest.TestCase):
         mine = [{**self.ROWS[0], "id": f"aaaa000{i}-1", "slot": None, "source": "me", "type": t, "session_key": k, "title": n} for i, (t, k, n) in enumerate([("gym", "full", "Home"), ("gym", "custom", "Gym"), ("kayaking", None, "Kayaking")])]
         got = actions.weekplan.still_open(mine, [], self.PLAN)
         self.assertEqual([r["title"] for r in got], ["Home", "Gym", "Kayaking"])
-        self.assertIn("Kayaking (kayaking), Vis chose this", actions.weekplan.lines(got))
+        self.assertIn("Kayaking (kayaking), their choice", actions.weekplan.lines(got))
 
 
 class Summary(unittest.TestCase):
