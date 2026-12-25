@@ -252,7 +252,7 @@ def apply_auto(ops, dry=False):
             if not dry:
                 actions.save_draft(o)
             notes.append(f"✨ {'Would save' if dry else 'Saved'} \"{o['name']}\" to the app's Build tab, under "
-                         + ("Sessions. Mark it as ready there, then add it to your home page." if o.get("kind") == "session"
+                         + ("Sessions. Mark it as ready there, then add it to your Train page." if o.get("kind") == "session"
                             else "Splits. Mark it as ready there if you like it, then switch to it."))
         except Exception as e:
             notes.append(f"⚠️ Couldn't save the draft to the app: {e}")
@@ -393,13 +393,13 @@ Write the review a good coach gives straight after training. Plain text, under 9
   skipped, suggest a swap or dropping it rather than nagging.
 - Address every rule finding listed below.
 - Start the reply with <summary>…</summary>: one or two short plain sentences, under 200 characters, on how the
-  session went overall (effort, what went well, what didn't). It's shown on the app's home page under the session, so
+  session went overall (effort, what went well, what didn't). It's shown on the app's Train page under the session, so
   no instructions for next time, no plan changes, no numbers beyond one that matters. The full review follows it.
 """
 
 
 def split_summary(reply):
-    """(summary, the rest): the coach's <summary> for the app's home page, else the opening sentence or two."""
+    """(summary, the rest): the coach's <summary> for the app's Train page, else the opening sentence or two."""
     m = re.search(r"<summary>(.*?)</summary>", reply, re.S)
     if m:
         return m.group(1).strip()[:300], (reply[:m.start()] + reply[m.end():]).strip()
@@ -491,7 +491,7 @@ def session_detail(a):
 
 
 def set_review(activity_id, **fields):
-    """data.review on a finished session: status working → done (text, suggest) | failed | skipped. The app's home page
+    """data.review on a finished session: status working → done (text, suggest) | failed | skipped. The app's Train page
     shows it under the session; while it's being written, partial holds the text so far."""
     s, r = sb.call("GET", sb.mine("activities", f"select=data&id=eq.{activity_id}"))
     if s != 200 or not r:
@@ -584,11 +584,11 @@ def app_jobs():
 
 
 # ---------------------------------------------------------------- chat in the app
-# The home page's chat leaves a coach_jobs row: kind 'chat' for a message (the app has already saved it to messages, so
+# The Train page's chat leaves a coach_jobs row: kind 'chat' for a message (the app has already saved it to messages, so
 # it's in the history like a Telegram one), kind 'approve' for a tap on a change the coach suggested there. The reply
 # fills in output.partial as it's written, then goes to messages (channel 'app'). One thread of its own, so a long
 # alternates job never keeps me waiting.
-APP_CHANNEL = ("CHANNEL NOW: the chat on the app's home page, not Telegram. Same style: plain text, short, no markdown. "
+APP_CHANNEL = ("CHANNEL NOW: the chat on the app's Train page, not Telegram. Same style: plain text, short, no markdown. "
                "Changes that need Vis's OK get buttons in the app.\n\n")
 
 

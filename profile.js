@@ -37,7 +37,7 @@ async function loadProfile(){
   const err = [p,a,g,i].find(x => x.error)?.error; if(err) return err;
   pf.row = p.data[0] || null; pf.about = pf.row?.data.about || {}; pf.kit = pf.row?.data.home_equipment || {};
   pf.acts = a.data; pf.goals = g.data; pf.issues = i.data;
-  MY_ACTS = PF.status.flatMap(([s]) => withGoals(pf.acts, pf.goals).filter(x => x.status === s)); schedAt = 0;      // the days or goals may have changed, so Home reads the schedule again; what "Log an activity" offers
+  MY_ACTS = PF.status.flatMap(([s]) => withGoals(pf.acts, pf.goals).filter(x => x.status === s)); schedAt = 0;      // the days or goals may have changed, so Train reads the schedule again; what "Log an activity" offers
 }
 async function showProfile(){
   view = 'profile'; setTabs('profile');

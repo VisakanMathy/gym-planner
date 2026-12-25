@@ -1,4 +1,4 @@
-// What's coming up: planned sessions, runs and sports on Home and in the Plan calendar. The rules are in schedule.js;
+// What's coming up: planned sessions, runs and sports on Train and in the Plan calendar. The rules are in schedule.js;
 // the rows live in the schedule table, so the coach reads the same plan and can suggest moving things (bot/weekplan.py).
 /* global db, esc, toast, todayISO, mondayISO, view, cur, PLAN, PLAN_META, SPLIT, EXERCISES, MY_ACTS, SESSION_LABEL, fmtDay, askAbout, showStart, renderHistory, leaveDraft,
    PARTS, addDays, dayGap, suggest, openRows, clash, legDays, usual, partOf, byTime, sameKind, weekOf, hist, loadMonth, activityName, activityKey */
@@ -30,11 +30,11 @@ function applySched(got){
   })().catch(() => { schedAt = 0; });
 }
 async function loadSched(){ applySched(await fetchSched()); }
-// Home was opened a while after loading: the coach may have moved something on Telegram, or it's a new day
+// Train was opened a while after loading: the coach may have moved something on Telegram, or it's a new day
 async function refreshHome(){
   if(!SCHED && schedAt || Date.now() - schedAt < 60000) return;
   const was = JSON.stringify(SCHED); await loadSched();
-  if(view === 'start' && JSON.stringify(SCHED) !== was && !document.querySelector('.sess-more[aria-expanded=true], #switch:not([hidden])') && !document.getElementById('move').open) showStart();
+  if(view === 'start' && JSON.stringify(SCHED) !== was && !document.querySelector('.sess[aria-expanded=true], #switch:not([hidden])') && !document.getElementById('move').open) showStart();
 }
 // each activity with the first goal I have for it that isn't past its date: a goal is what gets it suggested (schedule.js)
 const withGoals = (acts, goals) => acts.map(a => ({ ...a, goal:goals.find(g => g.activity_id === a.id && (!g.due || g.due >= todayISO()))?.goal || null }));
@@ -45,7 +45,7 @@ const soon = d => d === todayISO() ? 'Today' : d === addDays(todayISO(), 1) ? 'T
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
 function about(r){ const m = usual(RECENT, r).mins; if(!m) return ''; const n = Math.max(5, Math.round(m / 5) * 5), h = Math.floor(n / 60); return 'About ' + [h && h + 'h', n % 60 && n % 60 + 'm'].filter(Boolean).join(' '); }
 
-// ---------------------------------------------------------------- on Home
+// ---------------------------------------------------------------- on Train
 // this week's planned one of a session, on its card
 const forThisWeek = r => r.slot ? r.slot.startsWith(mondayISO()) : r.day < addDays(mondayISO(), 7);
 const planFor = key => { const mine = comingUp().filter(r => r.type === 'gym' && r.session_key === key); return mine.find(forThisWeek) || mine[0]; };

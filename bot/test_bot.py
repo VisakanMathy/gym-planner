@@ -535,7 +535,7 @@ class WeekPlan(unittest.TestCase):
 
 
 class Summary(unittest.TestCase):
-    """The short line a done session shows on the home page."""
+    """The short line a done session shows on the Train page."""
     def setUp(self):
         import importlib.util
         bot = sys.modules.get("coach_bot")

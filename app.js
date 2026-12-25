@@ -169,20 +169,15 @@ window.addEventListener('online', () => { if(cur) pushDraft(); });
 
 // ---------------------------------------------------------------- start / resume / discard
 function goHome(){ endPreview(); if(cur) { view='workout'; list().length ? renderSlide() : showPicker(); } else showStart(); }
-let startKey = null;
-function pickStart(d){
-  startKey = d; document.getElementById('start-btn').textContent = 'Start ' + (SESSION_LABEL[d]||d);
-  document.querySelectorAll('.sess-item').forEach(el => { const on = el.dataset.day === d; el.classList.toggle('on', on); el.querySelector('.sess').setAttribute('aria-pressed', on); });
-}
 function openSess(d){                                  // one summary open at a time; again to close
   clearTimeout(reviewPoll);
-  document.querySelectorAll('.sess-item').forEach(el => {
-    const b = el.querySelector('.sess-more'), open = el.dataset.day === d && b.getAttribute('aria-expanded') !== 'true';
+  document.querySelectorAll('.sess-item[data-day]').forEach(el => {
+    const b = el.querySelector('.sess'), open = el.dataset.day === d && b.getAttribute('aria-expanded') !== 'true';
     b.setAttribute('aria-expanded', open); el.querySelector('.pd-sum').hidden = !open;
     if(open && doneThisWeek[d]) loadReview(d);
   });
 }
-// ---------------------------------------------------------------- a done session's review, on the home page
+// ---------------------------------------------------------------- a done session's review, on the Train page
 // The coach reviews a session a few minutes after it's saved (bot.py, review_sessions) and keeps the state on the
 // session: data.review = { status: working → done | failed | skipped, partial while it writes, text, suggest, decided }.
 // Reviews from before that are found by their text in messages ("[review of 2026-12-22 gym lower] …").
@@ -241,14 +236,15 @@ function showStart(){
   const order = (PLAN_META.day_order || Object.keys(PLAN)).filter(d => PLAN[d]);
   const mine = SPLIT ? order.filter(d => SPLIT.days.includes(d)) : order, extra = order.filter(d => !mine.includes(d));
   const done = mine.filter(d => doneThisWeek[d]).length;
-  const due = comingUp().filter(r => r.type === 'gym' && mine.includes(r.session_key) && !doneThisWeek[r.session_key]);
-  startKey = due[0]?.session_key || mine.find(d => !doneThisWeek[d] && !skippedNow(d)) || mine.find(d => !doneThisWeek[d]) || mine[0];      // the next one planned, or the next I haven't done this week
-  // the name picks the session for Start; the count and chevron open its summary
-  const row = d => `<div class="sess-item ${d===startKey ? 'on' : ''}" data-day="${d}"><div class="sess-top"><button class="sess" aria-pressed="${d===startKey}" onclick="pickStart('${d}')">${esc(SESSION_LABEL[d]||d)}
-      ${doneThisWeek[d] ? `<b>&#10003; done ${esc(fmtDay(doneThisWeek[d]))}</b>` : ''}</button>
-      <button class="sess-more" aria-expanded="false" aria-label="${doneThisWeek[d] ? `Coach's review of ${esc(SESSION_LABEL[d]||d)}` : `${PLAN[d].length} exercises in ${esc(SESSION_LABEL[d]||d)}`}" onclick="openSess('${d}')">${doneThisWeek[d] ? 'Review' : PLAN[d].length + ' exercises'}
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></button></div>${mine.includes(d) && SPLIT && !doneThisWeek[d] ? planBar(d) : ''}
-    <div class="pd-sum" hidden>${doneThisWeek[d] ? '' : pdSummary(PLAN_META, d)}</div></div>`;
+  const today = comingUp().filter(r => r.type === 'gym' && r.day === todayISO()).map(r => r.session_key);
+  const play = (name, call) => `<button class="sess-play" aria-label="Start ${esc(name)}" onclick="${call}"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></button>`;
+  // the name opens what's in it (or the coach's review once it's done); play starts it, done or not. Only what's planned for today stands out
+  const row = d => { const name = SESSION_LABEL[d]||d, done = doneThisWeek[d], mins = about({ type:'gym', session_key:d });
+    return `<div class="sess-item ${today.includes(d) ? 'on' : ''}" data-day="${d}"><div class="sess-top"><button class="sess" aria-expanded="false" onclick="openSess('${d}')"><span>${esc(name)}
+      ${done ? `<b>&#10003; done ${esc(fmtDay(done))}</b>` : `<small>${PLAN[d].length} exercise${PLAN[d].length === 1 ? '' : 's'}${mins ? ', ' + mins.toLowerCase() : ''}</small>`}</span>${done ? `<span class="sess-more">Review
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></span>` : ''}</button>${play(done ? name + ' again' : name, `startSession('plan','${d}')`)}</div>${mine.includes(d) && SPLIT && !done ? planBar(d) : ''}
+    <div class="pd-sum" hidden>${done ? '' : pdSummary(PLAN_META, d)}</div></div>`; };
+  const custom = `<div class="sess-item"><div class="sess-top"><span class="sess"><span>Build as I go<small>Pick exercises as you do them</small></span></span>${play('and build as I go', "startSession('custom')")}</div></div>`;
   document.getElementById('root').innerHTML = `
     <div class="slide">
       ${SPLIT ? `<p class="home-eyebrow">You're on &middot; week of ${esc(fmtDay(mondayISO()))}</p>
@@ -258,16 +254,14 @@ function showStart(){
       <div class="week-bar" aria-hidden="true">${mine.map(d => `<i class="${doneThisWeek[d] ? 'on' : ''}"></i>`).join('')}</div>
       <p class="week-text">${done === mine.length ? `All ${done} sessions done this week` : `${done} of ${mine.length} sessions done this week`}</p>`
       : `<h2 class="ex-name">Start a session</h2>`}
-      <div class="pick-list">${mine.map(row).join('')}</div>
+      <div class="pick-list">${mine.map(row).join('')}${SPLIT ? '' : custom}</div>
     </div>
     ${homeComing()}
     ${SPLIT ? `<div class="slide home-more">
       <h2 class="ex-name">Additional sessions</h2>
       <p class="ex-detail">Do these any time, whichever split you're on.</p>
-      <div class="pick-list">${extra.map(row).join('')}</div>
-    </div>` : ''}
-    <div class="home-bar"><button class="go" id="start-btn" onclick="startSession('plan', startKey)">Start ${esc(SESSION_LABEL[startKey]||startKey)}</button>
-      <button onclick="startSession('custom')">Build as I go</button></div>`;
+      <div class="pick-list">${extra.map(row).join('')}${custom}</div>
+    </div>` : ''}`;
   chatDot(); refreshHome();
 }
 // ---------------------------------------------------------------- the Coach tab: chat with the coach
@@ -873,7 +867,7 @@ function setTabs(active){
       <button class="sess-discard" onclick="discardSession()">Discard</button>`;
     bar.style.display = '';
   } else { bar.innerHTML = ''; bar.style.display = 'none'; }
-  // the icon for where I am is highlighted; home is the start page, or the session when one is open
+  // the icon for where I am is highlighted; Train is the start page, or the session when one is open
   const at = { start:'home', workout:'home', pick:pickTo ? pickTo.tab || 'drafts' : 'home', drafts:'drafts', preview:'drafts', log:'history', history:'history', profile:'profile', coach:'coach' }[active];
   for(const k of ['home','drafts','coach','history','profile']){
     const b = document.getElementById('btn-'+k); b.classList.toggle('active', k === at); k === at ? b.setAttribute('aria-current','page') : b.removeAttribute('aria-current');
