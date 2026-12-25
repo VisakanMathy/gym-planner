@@ -26,15 +26,14 @@ def bundle(today, uid=None):
     since = week_start - dt.timedelta(weeks=3)
     lift_since = today - dt.timedelta(weeks=6)
 
-    acts = get("activities", f"select=day,type,session_key,title,status,duration_min,distance_km,avg_hr,data"
+    acts = get("activities", f"select=day,type,session_key,title,status,duration_min,distance_km,avg_hr,effort,notes,data"
                f"&day=gte.{since}&day=lte.{today}&status=eq.done&order=day", uid)
     activities = []
     for a in acts:
         g = (a.get("data") or {}).get("garmin") or {}
-        row = {k: a[k] for k in ("day", "type", "session_key", "title", "duration_min", "distance_km", "avg_hr") if a.get(k) is not None}
+        row = {k: a[k] for k in ("day", "type", "session_key", "title", "duration_min", "distance_km", "avg_hr", "effort") if a.get(k) is not None}
         if a.get("distance_km") and a.get("duration_min") and a["type"] == "run":
-            pace = a["duration_min"] / a["distance_km"]
-            row["pace_per_km"] = f"{int(pace)}:{round(pace % 1 * 60):02d}"
+            row["pace_per_km"] = "{}:{:02d}".format(*divmod(round(a["duration_min"] * 60 / a["distance_km"]), 60))
         for k in ("maxHR", "trainingLoad", "aerobicTrainingEffect", "anaerobicTrainingEffect", "trainingEffectLabel"):
             if g.get(k) is not None:
                 row[k] = g[k]
@@ -42,6 +41,8 @@ def bundle(today, uid=None):
         if sum(z):
             row["zone45_share"] = round((z[3] + z[4]) / sum(z), 2)
         notes = {k: v for k, v in ((a.get("data") or {}).get("notes") or {}).items() if v}
+        if a.get("notes"):                            # what they wrote when they logged it by hand
+            notes["said"] = " ".join(a["notes"].split())[:300]
         if notes:
             row["notes"] = notes
         activities.append(row)
@@ -69,7 +70,7 @@ def bundle(today, uid=None):
         "activities_last_4_weeks": activities,
         "lift_history_6_weeks": {k: dict(v) for k, v in lifts.items()},
         "daily_metrics_last_3_weeks": [{k: v for k, v in m.items() if v is not None} for m in metrics],
-        "data_notes": ["Runs, football and other sports come from Garmin; gym sessions are logged in the app.",
+        "data_notes": ["Runs, football and other sports come from Garmin or are logged by hand (effort: how hard it felt, out of 10); gym sessions are logged in the app.",
                        "load_7d / load_28d are estimates from activity training load (gym barely counts).",
                        "Lift entries are per set, as logged; per-hand weights are logged per hand."],
     }
@@ -96,6 +97,8 @@ def summary(data, lift_sessions=2):
             bits.append(f"{a['pace_per_km']}/km")
         if a.get("avg_hr"):
             bits.append(f"HR{a['avg_hr']:.0f}")
+        if a.get("effort"):
+            bits.append(f"felt {a['effort']}/10")
         if a.get("trainingEffectLabel"):
             bits.append(a["trainingEffectLabel"])
         if a.get("zone45_share") is not None:
@@ -111,16 +114,21 @@ def summary(data, lift_sessions=2):
     for a in runs:
         wk = d(a) - dt.timedelta(days=d(a).weekday())
         weeks[wk] = weeks.get(wk, 0) + (a.get("distance_km") or 0)
-    out.append(f"\nRUNNING: longest run in the last 30 days {longest:.1f} km. Km per week (Mon start): "
-               + ", ".join(f"{w:%d %b} {k:.0f}" for w, k in sorted(weeks.items())))
+    if runs:
+        out.append(f"\nRUNNING: longest run in the last 30 days {longest:.1f} km. Km per week (Mon start): "
+                   + ", ".join(f"{w:%d %b} {k:.0f}" for w, k in sorted(weeks.items())))
 
     out.append(f"\nLIFTS, last {lift_sessions} sessions each (per-hand dumbbell weights are per hand):")
     for ex, days in sorted(data["lift_history_6_weeks"].items()):
         last = sorted(days.items())[-lift_sessions:]
         out.append(f"- {ex}: " + " | ".join(f"{dt.date.fromisoformat(day):%d %b} {', '.join(sets)}" for day, sets in last))
 
-    out.append("\nRECOVERY, last 7 days (sleep score / sleep h / HRV ms status / resting HR / body battery high):")
     m = data["daily_metrics_last_3_weeks"]
+    if not m and not any(a.get("avg_hr") for a in acts):
+        out.append("\nRECOVERY: no watch is connected, so there's no sleep, HRV or heart rate. Go by how hard sessions felt and what they say. "
+                   "Give effort by feel (easy = can hold a conversation), never as a heart rate.")
+        return "\n".join(out)
+    out.append("\nRECOVERY, last 7 days (sleep score / sleep h / HRV ms status / resting HR / body battery high):")
     for r in m[-7:]:
         out.append(f"- {dt.date.fromisoformat(r['day']):%a %d}: {r.get('sleep_score', '-')} / "
                    f"{(r.get('sleep_min') or 0) / 60:.1f} / {r.get('hrv_ms', '-')} {r.get('hrv_status', '')} / "

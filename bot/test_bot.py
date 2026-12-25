@@ -561,6 +561,35 @@ class SharedExercises(unittest.TestCase):
         self.assertFalse(self.shared.same(e, None))
 
 
+
+class NoWatch(unittest.TestCase):
+    def summary(self, rows, metrics=()):
+        import snapshot
+        def get(table, query, uid):
+            return {"activities": rows, "daily_metrics": list(metrics)}.get(table, [])
+        with unittest.mock.patch.object(snapshot, "get", get), unittest.mock.patch.object(snapshot.user_profile, "load", lambda uid=None: {}), unittest.mock.patch.object(snapshot.user_profile, "for_coach", lambda p, t: {}):
+            return snapshot.summary(snapshot.bundle(dt.date(2026, 12, 25), "me"))
+
+    RUN = {"day": "2026-12-23", "type": "run", "session_key": None, "title": "Running", "status": "done", "duration_min": 29.99, "distance_km": 5, "avg_hr": None, "data": {}}
+
+    def test_what_was_logged_by_hand_reaches_the_coach(self):
+        t = self.summary([{**self.RUN, "effort": 7, "notes": "legs heavy\nafter football"}])
+        self.assertIn("run 5.0km 30min 6:00/km felt 7/10", t); self.assertIn("notes: said: legs heavy after football", t)
+
+    def test_nothing_is_made_up_without_a_watch(self):
+        t = self.summary([{**self.RUN, "type": "football", "distance_km": None, "effort": None, "notes": None}])
+        self.assertNotIn("RUNNING", t); self.assertIn("no watch is connected", t); self.assertNotIn("0.0", t)
+        self.assertIn("no watch is connected", self.message.training(t, {"days": {}}, {}, dt.date(2026, 12, 25)))
+
+    def test_with_a_watch_nothing_changes(self):
+        t = self.summary([{**self.RUN, "avg_hr": 150}], [{"day": "2026-12-24", "sleep_score": 80, "sleep_min": 420, "hrv_ms": 60}])
+        self.assertNotIn("no watch", t); self.assertIn("HR150", t); self.assertIn("- Thu 24: 80 / 7.0 / 60", t)
+
+    def setUp(self):
+        import message
+        self.message = message
+
+
 class PaidApi(unittest.TestCase):
     """Anthropic's own library against a stand-in for its service on this machine: nothing is sent out and nothing is billed."""
     def setUp(self):

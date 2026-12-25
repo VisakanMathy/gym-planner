@@ -61,7 +61,7 @@ def build(kind, text, topic="other", detail=None, session_detail=None, today=Non
     clean = lambda x: message.scrub(x, p.get("about"))
     train = lambda want, **k: message.training(u["summary"], plan, names, today, parts=want, **k) + (f"\n\n{u['weeks']}" if u.get("weeks") and "training" in want else "")
     catalogue = message.exercises(u["ex"])
-    who = message.person(p, message.plan_lines(plan, "tips" in parts), p.get("agreed") or "", "details" in parts, u["guides"] if talks else None)
+    who = message.person(p, message.plan_lines(plan, "tips" in parts) or "None: they have no split yet, so nothing is live. They can make one under Splits, or you can draft one.", p.get("agreed") or "", "details" in parts, u["guides"] if talks else None)
     system = ["\n\n".join([t["coach"].strip(), *([t["chat"].strip()] if talks else [])]), who]
     add, talk, about, files, said = [], "", "", {}, ""
     if "exercises" in parts:

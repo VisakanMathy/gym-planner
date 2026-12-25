@@ -1021,7 +1021,7 @@ function showLog(day){
   document.getElementById('root').innerHTML = `
     <div class="slide">
       <h2 class="ex-name">Log an activity</h2>
-      <p class="ex-detail">Runs, football, swims, climbs, anything outside the gym cards. Garmin will fill runs in automatically later.</p>
+      <p class="ex-detail">Runs, football, swims, climbs, anything outside the gym cards.</p>
       <div class="form">
         <label>Type<select id="lg-type" onchange="document.getElementById('lg-else').hidden = !!this.value">${opts}</select></label>
         <label id="lg-else"${MY_ACTS.length ? ' hidden' : ''}>What was it?<input id="lg-name" maxlength="60" placeholder="e.g. Kayaking"></label>
