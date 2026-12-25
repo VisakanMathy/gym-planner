@@ -1,15 +1,15 @@
 // Activities in the Coach tab. Each has a page: the coach's suggestions for me (from my goals and everything I do), then the guide: research on
-// the activity, the same for everyone at that level, and only about exercises, exercise types and muscle groups. A guide is written on my Mac
+// the activity, the same for everyone at that level (or only mine, when my own subscription wrote it), and only about exercises, exercise types and muscle groups. A guide is written on my Mac
 // (bot/research.py) from a coach_jobs row of kind 'research', whose output.steps show here as it works. Using one sets profile_activities.guide_id:
 // from then on the coach plans with it (bot/context.py) and writes the suggestions (bot/suggest.py).
 /* global db, esc, toast, ask, view, coachAt:writable, coachPage, coachHead, coachLast, ccRow, CI, CC_WRAP, askBar, talk, openTopic, chatSay:writable, isNew, seenBy, SEEN_BY, drawDot, renderProfile, showProfile, pf, PF, pfName, pfActLine, pfStatus, pfEditAct, EXERCISES, showHow, fmtDay */
-let GUIDES = [], guideJobs = [], guidePoll = null, guideTag = null;            // newest version first; guideTag: the muscle or type I tapped
+let GUIDES = [], guideJobs = [], guidePoll = null, guideTag = null;            // my own first, then the shared ones, newest version first; guideTag: the muscle or type I tapped
 const STEP = { search:'Searched', open:'Opened', check:'Checking', fix:'To fix', done:'Done' };
 async function loadGuides(){
-  const [g, j] = await Promise.all([db.from('guides').select('id,activity,level,version,guide,sources,checked_on').order('version', { ascending:false }),
+  const [g, j] = await Promise.all([db.from('guides').select('id,user_id,activity,level,version,guide,sources,checked_on').order('version', { ascending:false }),
     db.from('coach_jobs').select('id,kind,status,input,output,error,created_at').eq('kind', 'research').in('status', ['pending', 'working', 'failed']).order('created_at', { ascending:false }).limit(20)]);
   if(g.error || j.error) return g.error || j.error;
-  GUIDES = g.data; guideJobs = j.data;
+  GUIDES = [...g.data.filter(x => x.user_id), ...g.data.filter(x => !x.user_id)]; guideJobs = j.data;
 }
 const guideUsed = a => GUIDES.find(g => g.id === a.guide_id);
 const guideNew = a => { const g = GUIDES.find(g => g.activity === a.key && g.level === a.level); return g && g.id !== a.guide_id ? g : null; };       // the newest for my level, when I'm not on it
@@ -67,7 +67,7 @@ function actPage(id){
   if(guideBusy(a)) h += `<section class="g-card" aria-live="polite"><h2><i class="g-pulse"></i>${job.status === 'pending' ? 'Research queued' : 'Reviewing the research'}</h2><p class="g-note">It takes about 5 minutes. You can leave this page.</p>${gSteps((job.output?.steps || []).slice().reverse())}${two(go('Stop', `stopGuide('${job.id}')`))}</section>`;
   else if(job?.status === 'failed') h += gCard("The research didn't finish", `<p>${esc(job.error || '')}</p>${two(go('Try again', `askGuide('${id}')`, 1))}`);
   if(show) h += `<h2>${next && used ? 'A newer guide' : 'The guide'}</h2>` + (next ? `<section class="g-card"><p>${used ? 'New research changed the guide. Yours stays as it is until you switch.' : 'Built from published studies and checked against them. Anything that\'s judgement is marked. Your coach only plans with it once you use it.'}</p>${two(go(used ? 'Use the newer one' : 'Use this guide', `useGuide('${id}','${next.id}')`, 1))}</section>` : '') + guideHtml(show)
-    + (guideBusy(a) ? '' : `<p class="g-note">Same for everyone at this level. Checked ${esc(fmtDay(show.checked_on))}.</p><button class="extra-link" onclick="askGuide('${id}')">Check for new research</button>`) + (used ? `<button class="extra-link" onclick="dropGuide('${id}')">Stop using this guide</button>` : '');
+    + (guideBusy(a) ? '' : `<p class="g-note">${show.user_id ? 'Only you can see this guide.' : 'Same for everyone at this level.'} Checked ${esc(fmtDay(show.checked_on))}.</p><button class="extra-link" onclick="askGuide('${id}')">Check for new research</button>`) + (used ? `<button class="extra-link" onclick="dropGuide('${id}')">Stop using this guide</button>` : '');
   else if(!guideBusy(a) && job?.status !== 'failed') h += a.level ? gCard('The science behind ' + esc(a.name.toLowerCase()), `<p>A sport science review of what the activity asks of your body, for your coach to work from.</p><ol><li><b>Search</b> for trials and reviews on training and injuries</li><li><b>Read</b> each source before using it</li><li><b>Rate</b> how strong the evidence is</li><li><b>Review</b> the findings against their sources a second time</li></ol>${two(go('Research ' + esc(a.name.toLowerCase()), `askGuide('${id}')`, 1))}<p class="g-note">Only the activity and your level are used. Nothing else about you.</p>`)
     : gCard("What's your level?", `<p>The research depends on it.</p><div class="g-links">${PF.level.map(([v, l]) => `<button class="g-link" onclick="setLevel('${id}','${v}')">${l}</button>`).join('')}</div>`);
   return h + (chat ? `<button class="extra-link" onclick="${talk('act:' + id)}">See what you've asked about this</button>` : '');

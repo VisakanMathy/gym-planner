@@ -952,7 +952,19 @@ class Research(unittest.TestCase):
         self.assertIn("changes 1: the trial had 16 players", asked[1])
 
     def test_a_job_becomes_a_shared_guide(self):
-        import jobs, sb
+        row, calls = self.job("api")
+        self.assertEqual((row["activity"], row["level"], row["version"], "user_id" in row), ("climb", "casual", 3, False))
+        self.assertTrue(any("guides?" in p and "user_id=is.null" in p for _, p, _ in calls))
+        self.assertEqual(calls[-1][2], {"status": "done", "output": {"guide": "new"}})
+
+    def test_what_claude_code_writes_is_private(self):
+        row, calls = self.job("claude-code")
+        self.assertEqual((row["user_id"], row["version"]), ("me", 3))
+        self.assertTrue(any("guides?" in p and "user_id=eq.me" in p for _, p, _ in calls))
+        self.assertEqual(self.run_for["private"], True)
+
+    def job(self, route):
+        import sb
         calls, me = [], {"id": "a", "key": "climb", "name": "Climbing", "level": "casual"}
         def call(method, path, body=None, **kw):
             calls.append((method, path, body))
@@ -960,13 +972,15 @@ class Research(unittest.TestCase):
             return 200, ([{"id": "j", "kind": "research", "input": {"activity": "11111111-1111-1111-1111-111111111111"}}] if "coach_jobs" in path
                          else [me] if "select=id,key" in path else [{"version": 2}] if "guides" in path else [])
         was, sb.call, mine, sb.mine = sb.call, call, sb.mine, lambda t, q="", uid=None: f"/rest/v1/{t}?{q}"
+        def write(*a):
+            self.run_for = a[-1].keywords
+            return self.g
         try:
-            self.assertTrue(self.r.work(lambda *a: None, lambda *a: self.g))
+            with unittest.mock.patch.object(self.r.llm, "route", lambda user=True: route), unittest.mock.patch.object(sb, "user_id", lambda: "me"):
+                self.assertTrue(self.r.work(lambda *a: None, write))
         finally:
             sb.call, sb.mine = was, mine
-        row = next(b for m, p, b in calls if m == "POST")
-        self.assertEqual((row["activity"], row["level"], row["version"], "user_id" in row), ("climb", "casual", 3, False))
-        self.assertEqual(calls[-1][2], {"status": "done", "output": {"guide": "new"}})
+        return next(b for m, p, b in calls if m == "POST"), calls
 
     def test_the_guide_reads_well_and_its_sources_are_cut_for_the_coach(self):
         import message
@@ -1094,9 +1108,9 @@ class WhatIsSent(unittest.TestCase):
         row = {"id": "g1", "guide": {}, "sources": []}
         with m.patch.object(context.plans, "live", lambda: {"days": {}}), m.patch.object(context.plans, "exercises", lambda: []), m.patch.object(context.user_profile, "load", lambda: me), m.patch.object(context, "gym_weeks", lambda t: ""), \
              m.patch.object(context.weekplan, "rows", lambda t: []), m.patch.object(snapshot, "bundle", lambda t: {}), m.patch.object(snapshot, "summary", lambda b: ""), \
-             m.patch.object(research, "get", lambda p: asked.append(p) or [row]), m.patch.object(research, "as_text", lambda n, r: "the guide"):
+             m.patch.object(research, "get", lambda p: asked.append(p) or [row]), m.patch.object(research, "as_text", lambda n, r: "the guide"), m.patch.object(research.sb, "user_id", lambda: "me"):
             self.assertEqual(context.load(T)["guides"], {"climb": "the guide"})
-        self.assertIn("g1", asked[0])
+        self.assertIn("g1", asked[0]); self.assertIn("or=(user_id.is.null,user_id.eq.me)", asked[0])          # shared or their own, never someone else's
 
     def test_no_instructions_no_answer(self):
         with self.assertRaises(RuntimeError):

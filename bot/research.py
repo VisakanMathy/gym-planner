@@ -2,7 +2,7 @@
 exercise list go in: nothing about the user. The model is one function (`model`), so another can take its place. Whatever it
 writes is checked in code (guides.py, and each source's title against the published record) and sent back until it's right.
 """
-import difflib, json, re, time, urllib.parse, urllib.request, uuid
+import difflib, functools, json, re, time, urllib.parse, urllib.request, uuid
 import guides, jobs, llm, plans, sb, texts
 
 WEB = [{"type": "web_search_20260318", "name": "web_search", "max_uses": 20}, {"type": "web_fetch_20260318", "name": "web_fetch", "max_uses": 30}]
@@ -12,10 +12,10 @@ class Stopped(Exception):
     """Withdrawn in the app."""
 
 
-def model(prompt, on_step, timeout=900):
-    """One run of a model that can search the web and open pages. on_step(kind, text): search, open or write."""
+def model(prompt, on_step, timeout=900, private=False):
+    """One run of a model that can search the web and open pages. on_step(kind, text): search, open or write. private: only the user will read it."""
     return llm.run("research", llm.CAREFUL, ["You research training evidence carefully and report only what you have opened and checked."], prompt, tools=WEB,
-                   on_step=on_step, timeout=timeout, max_tokens=64000, user=False)[0]
+                   on_step=on_step, timeout=timeout, max_tokens=64000, user=private)[0]
 
 
 def parse(text):
@@ -103,11 +103,12 @@ def progress(job):
     return step, steps
 
 
-def save(activity, level, g, steps):
-    """A new version for everyone. Nothing in the row says who asked."""
-    old = get(f"/rest/v1/guides?select=version&activity=eq.{activity}&level=eq.{level}&order=version.desc&limit=1")
+def save(activity, level, g, steps, private=False):
+    """A new version: for everyone, with nothing in the row to say who asked, or private to the user."""
+    whose = f"eq.{sb.user_id()}" if private else "is.null"
+    old = get(f"/rest/v1/guides?select=version&user_id={whose}&activity=eq.{activity}&level=eq.{level}&order=version.desc&limit=1")
     row = {"activity": activity, "level": level, "version": (old[0]["version"] if old else 0) + 1, "sources": g["sources"],
-           "guide": {**{k: v for k, v in g.items() if k != "sources"}, "steps": steps}}
+           "guide": {**{k: v for k, v in g.items() if k != "sources"}, "steps": steps}, **({"user_id": sb.user_id()} if private else {})}
     s, r = sb.call("POST", "/rest/v1/guides", row, prefer="return=representation")
     if s >= 300:
         raise RuntimeError(f"Supabase {s}: {r}")
@@ -131,12 +132,13 @@ def work(log=print, write=write_guide, tell=None):
         own = guides.own_words([p["plan"] for p in get(sb.mine("plans", "select=plan&or=(active.is.true,version.eq.draft)"))],
                                get(sb.mine("profile_goals", "select=goal")), get(sb.mine("profile_activities", "select=key,name")), a["key"])
         step, steps = progress(job)
-        g = write(a["name"], a["level"], plans.shared_exercises(), own, step)
-        row = save(a["key"], a["level"], g, steps)
+        private = llm.route() == "claude-code"              # their own subscription, so it's for them alone. The paid API writes for everyone
+        g = write(a["name"], a["level"], plans.exercises() if private else plans.shared_exercises(), own, step, functools.partial(model, private=private))
+        row = save(a["key"], a["level"], g, steps, private)
         jobs.patch(job, {"status": "done", "output": {"guide": row["id"]}})
         if tell:                                            # lights the dot in the app, and starts that activity's conversation
             tell("agent", f"The {a['name'].lower()} guide is ready to read.", "app", f"act:{a['id']}")
-        log("guide written:", a["key"], a["level"], "version", row["version"])
+        log("guide written:", a["key"], a["level"], "version", row["version"], "private" if private else "shared")
     except Stopped:
         log("research stopped in the app")
     except Exception as e:
@@ -159,5 +161,5 @@ def as_text(name, row):
 def in_use(activities):
     """{activity key: the guide as text} for the ones this user chose in the app."""
     chosen = {a["guide_id"]: a for a in activities if a.get("guide_id") and a["status"] != "inactive"}
-    rows = get(f"/rest/v1/guides?select=*&id=in.({','.join(chosen)})") if chosen else []
+    rows = get(f"/rest/v1/guides?select=*&id=in.({','.join(chosen)})&or=(user_id.is.null,user_id.eq.{sb.user_id()})") if chosen else []      # never someone else's
     return {chosen[r["id"]]["key"]: as_text(chosen[r["id"]]["name"], r) for r in rows}

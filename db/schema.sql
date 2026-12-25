@@ -317,7 +317,7 @@ create table if not exists profile_injuries (
 );
 create index if not exists profile_injuries_user on profile_injuries (user_id);
 
--- Researched guides, shared by everyone. Nothing in a row says who asked for it or anything about them.
+-- Researched guides. Nothing in a shared one says who asked for it or anything about them.
 create table if not exists guides (
   id          uuid primary key default gen_random_uuid(),
   activity    text not null,                               -- the activity's key
@@ -330,6 +330,10 @@ create table if not exists guides (
   created_at  timestamptz not null default now(),
   unique (activity, level, version)
 );
+-- user_id: null = shared. Set = only that person's: written by Claude Code on their own subscription, which can't be used for other people.
+alter table guides add column if not exists user_id uuid references auth.users on delete cascade;
+alter table guides drop constraint if exists guides_activity_level_version_key;
+create unique index if not exists guides_version on guides (activity, level, version, user_id) nulls not distinct;
 
 -- The guide I've chosen to use for an activity; the coach plans with it. Null = none yet.
 alter table profile_activities add column if not exists guide_id uuid references guides on delete set null;
@@ -402,10 +406,10 @@ begin
   end loop;
 end $$;
 
--- Signed-in users can read every guide and write none.
+-- Signed-in users can read the shared guides and their own, and write none.
 alter table guides enable row level security;
 drop policy if exists read_guides on guides;
-create policy read_guides on guides for select to authenticated using (true);
+create policy read_guides on guides for select to authenticated using (user_id is null or user_id = (select auth.uid()));
 revoke all on guides from anon, authenticated;
 grant select on guides to authenticated;
 
