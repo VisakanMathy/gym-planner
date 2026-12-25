@@ -41,8 +41,15 @@ def knowledge(today=None):
     parts = [("RULEBOOK", trim((KNOW / "Gym_Agent_Rulebook.md").read_text()))]
     for f in sorted(KNOW.glob("*_Guidelines.md")):
         parts.append((f.stem.replace("_", " ").upper(), trim(f.read_text())))
+    import research
     import user_profile
-    parts.append(("PROFILE", json.dumps(user_profile.for_coach(user_profile.load(), today), ensure_ascii=False, separators=(",", ":"))))
+    me = user_profile.load()
+    try:                                        # the guides Vis uses, without their sources: those stay in the file
+        for name, f in research.in_use(KNOW / "activities", me["activities"]):
+            parts.append((f"ACTIVITY GUIDE: {name.upper()} (coach/knowledge/activities/{f.name})", trim(f.read_text())))
+    except Exception as e:
+        print("activity guides not read:", e, file=sys.stderr)
+    parts.append(("PROFILE", json.dumps(user_profile.for_coach(me, today), ensure_ascii=False, separators=(",", ":"))))
     dec = REPO / "coach" / "decisions.md"
     if dec.exists():
         parts.append(("AGREED DECISIONS", dec.read_text().strip()))

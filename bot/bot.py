@@ -14,7 +14,7 @@ import datetime as dt, json, os, pathlib, re, subprocess, sys, threading, time, 
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO / "db"), str(REPO / "bot")]
-import sb, actions, nudge, context, issues, jobs, loads, topics, usage, user_profile, weekplan
+import sb, actions, nudge, context, issues, jobs, loads, research, suggest, topics, usage, user_profile, weekplan
 
 STATE = REPO / "coach" / "state"
 CLAUDE = pathlib.Path.home() / ".local" / "bin" / "claude"
@@ -674,6 +674,17 @@ def chat_approve(job):
     return {"reply": reply}
 
 
+def researcher():
+    """Guides take minutes, so they have a thread of their own; the suggestions are written in between."""
+    while True:
+        try:
+            if research.work(log, tell=remember) or suggest.work(coach, context.build, log):
+                continue
+        except Exception as e:
+            log("researcher:", e)
+        time.sleep(4)
+
+
 def chat_work():
     s, r = sb.call("GET", sb.mine("coach_jobs", "select=id,kind,input&status=eq.pending&kind=in.(chat,approve)&order=created_at&limit=1"))
     if s != 200 or not r:
@@ -709,6 +720,7 @@ def run():
     log("coach bot up")
     threading.Thread(target=app_jobs, daemon=True).start()
     threading.Thread(target=app_chat, daemon=True).start()
+    threading.Thread(target=researcher, daemon=True).start()
     rt = read("runtime.json", {})
     while True:
         try:

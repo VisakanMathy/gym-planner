@@ -346,6 +346,21 @@
   .cc-ask { position:fixed; left:0; right:0; bottom:var(--tabh); z-index:5; max-width:480px; margin:0 auto; padding:10px 16px; background:var(--paper); border-top:1px solid var(--line); }
   .cc-ask textarea { height:44px; background:var(--card); } .chat-send.cc-ask button { background:var(--coach); }
   .slide.coach-page .chat-send button { background:var(--coach); }
+  .g-card{padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--card);font-size:14px;line-height:1.45} .cc .g-card h2{margin:0 0 6px;font-size:15px;color:var(--ink)} .g-card p{margin:4px 0 0} .g-card ul,.g-card ol{margin:6px 0;padding-left:20px} .g-card li{margin-top:6px}
+  .g-lead{margin:0;font-size:15px;line-height:1.5} .g-note,.g-card .g-note{margin:0;font-size:13px;line-height:1.4;color:var(--ink-soft)} .g-card .g-two + .g-note{margin-top:10px}
+  .g-state{margin:0;padding:10px 14px;border-radius:12px;background:var(--coach-soft);font-size:14px;font-weight:600}
+  .g-point{padding:12px 0;border-top:1px solid var(--line)} .g-card h2 + .g-point{border-top:none;padding-top:4px} .g-point b{display:block;font-weight:600} .g-point p{margin:3px 0 0;color:var(--ink-soft)} .g-point small{color:var(--ink-soft);font-size:13px} .g-point a{margin-left:10px;font-size:13px;color:var(--coach)}
+  .g-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px} .g-link{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:22px;background:var(--card);font-family:inherit;font-size:13px;font-weight:600;color:var(--moss);cursor:pointer}
+  .g-tag{display:inline-block;margin-top:8px;padding:3px 9px;border-radius:12px;background:var(--paper);border:1px solid var(--line);font-size:12px;font-weight:600;color:var(--ink-soft)} .g-tag.st{background:var(--moss-soft);border-color:transparent;color:var(--moss)}
+  .g-two{display:flex;gap:10px;margin-top:12px} .g-two button{flex:1;min-height:46px;border:1px solid var(--coach);border-radius:10px;background:var(--card);font:600 15px inherit;font-family:inherit;color:var(--coach);cursor:pointer} .g-two .go{background:var(--coach);color:#fff}
+  .g-card > .g-note + .g-point{margin-top:8px} .g-card > .extra-link{min-height:44px;padding:0;font-weight:600;font-size:14px;color:var(--coach)} .g-steps li b{display:block} .g-steps li small,.g-card li small{display:block;font-size:13px;color:var(--ink-soft)} .g-steps li:not(.on){opacity:.55}
+  .g-point summary{min-height:44px!important;font-size:13px;color:var(--moss)} .g-card summary{min-height:32px;display:flex;align-items:center;font-weight:600;cursor:pointer} .g-card li a{color:var(--coach);overflow-wrap:anywhere}
+  .g-tag.wk{background:var(--clay-soft);border-color:transparent;color:#8a4526} .g-card small.g-ev{margin-left:8px;font-size:13px;color:var(--ink-soft)} .g-link.grp{background:var(--moss-soft);border-color:transparent} .g-links.in{margin:8px 0 0;padding:10px;border-radius:10px;background:var(--paper)} .g-point p + p{margin-top:3px}
+  .cc details.g-card > summary{min-height:44px;padding:10px 0;box-sizing:border-box}
+  details.g-card > summary::after{content:"";width:7px;height:7px;margin:0 4px 0 auto;border-right:2px solid var(--moss);border-bottom:2px solid var(--moss);transform:rotate(-45deg);transition:transform .18s} details.g-card[open] > summary::after{transform:rotate(45deg)}
+  .g-card.forme{border-color:var(--coach);background:var(--coach-soft)} .g-card.forme .g-point{border-color:#d5cbee}
+  .cc .g-card .g-log{list-style:none;padding:0} .cc .g-card .g-log li{display:flex;gap:10px;margin:0;padding:9px 0;border-top:1px solid var(--line);overflow-wrap:anywhere} .g-log b{flex:0 0 64px;font-size:12px;line-height:20px;font-weight:600;color:var(--ink-soft)} .g-log span{flex:1;min-width:0} .g-log .fix b,.g-log .fix span{color:#8a4526} .g-log .done b,.g-log .done span{color:var(--moss);font-weight:600}
+  .g-pulse{display:inline-block;width:9px;height:9px;margin-right:8px;border-radius:50%;background:var(--coach);animation:gp 1.2s infinite} @keyframes gp{50%{opacity:.25}} @media(prefers-reduced-motion:reduce){.g-pulse{animation:none}}
   .chat-offer.fill { align-self:stretch; max-width:none; } .chat-offer.fill .pf-facts { display:block; margin:6px 0 10px; } .chat-offer.fill .pf-facts div { display:flex; justify-content:space-between; }
   .cc-pin { margin-top:12px; padding-top:10px; border-top:1px solid var(--line); font-size:14px; line-height:1.45; } .cc-pin p { margin:0; } .cc-pin .pf-bar + .pf-bar { margin-top:8px; }
   .cc-more summary { min-height:32px; display:flex; align-items:center; font-weight:600; color:var(--moss); cursor:pointer; } .cc-more .pf-facts { max-height:30vh; overflow-y:auto; }
@@ -696,6 +711,7 @@ const GYM_CONFIG = {"url": "https://gwwgluttupkbmtyjyfme.supabase.co", "key": "s
 <script src="plan-drafts.js"></script>
 <script src="profile.js"></script>
 <script src="coach-chat.js"></script>
+<script src="activity-guide.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

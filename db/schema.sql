@@ -182,7 +182,7 @@ create table if not exists coach_jobs (
 create index if not exists coach_jobs_open on coach_jobs (user_id, created_at) where status <> 'closed';
 -- chat: a message typed in the app's chat (the reply is also saved to messages); approve: my tap on a change it suggested there
 alter table coach_jobs drop constraint if exists coach_jobs_kind_check;
-alter table coach_jobs add constraint coach_jobs_kind_check check (kind in ('progression', 'routine', 'alternates', 'chat', 'approve'));
+alter table coach_jobs add constraint coach_jobs_kind_check check (kind in ('progression', 'routine', 'alternates', 'chat', 'approve', 'research'));
 
 -- One row per day from Garmin: sleep, HRV, resting HR, Body Battery, readiness, training load, VO2max.
 -- The columns are what the weekly review reads; `data` keeps the rest of Garmin's daily summary.
@@ -299,6 +299,9 @@ create table if not exists guides (
   created_at  timestamptz not null default now(),
   unique (activity, level, version)
 );
+
+-- The guide I've chosen to use for an activity; the coach plans with it. Null = none yet.
+alter table profile_activities add column if not exists guide_id uuid references guides on delete set null;
 
 -- Row level security: each table only shows the signed-in user's own rows.
 do $$

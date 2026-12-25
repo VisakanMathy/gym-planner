@@ -493,6 +493,150 @@ class Topics(unittest.TestCase):
         self.assertEqual(topics.of({"topic": "session:3f2a-1"}), "session:3f2a-1")
 
 
+class Guides(unittest.TestCase):
+    EX = [{"id": "lat-pulldown", "groups": ["back", "lats"]}, {"id": "dead-hang", "groups": ["grip"]}]
+    OWN = {"Upper H", "Lower", "Run 5k in under 20 minutes", "Running"}
+
+    def guide(self, **change):
+        c = {"title": "Leave 48 hours before heavy pulling", "text": "Or do fewer sets.", "basis": "studies", "strength": "weak", "evidence": "one study, 16 players", "sources": [1],
+             "links": [["exercise", "lat-pulldown"], ["type", "Rows"], ["muscle", "back"]], **change}
+        return {"summary": "Keep it simple.", "changes": [c], "points": [], "injuries": [],
+                "sources": [{"n": 1, "title": "Running injuries", "url": "https://pubmed.ncbi.nlm.nih.gov/1/"}]}
+
+    def test_a_guide_about_the_activity_is_kept(self):
+        import guides
+        self.assertEqual(guides.problems(self.guide(text="Ease off lowering and other lower body work."), self.EX, self.OWN), [])
+
+    def test_nothing_about_the_person(self):
+        import guides
+        for text in ("Cut sets on Upper H.", "Your goal comes first.", "Move Running.", "Ask at the block review.", "RDLs in Session B."):
+            self.assertTrue(guides.problems(self.guide(text=text), self.EX, self.OWN), text)
+        g = self.guide(); g["injuries"] = [{"name": "Finger", "risk": "Low", "severity": "Low", "action": "Rest from Upper H"}]
+        self.assertIn("injuries 1 action", guides.problems(g, self.EX, self.OWN)[0])
+
+    def test_links_sources_and_basis(self):
+        import guides
+        for change in ({"links": [["session", "upperH"]]}, {"links": [["exercise", "nope"]]}, {"links": [["muscle", "wings"]]}, {"links": ["back"]},
+                       {"sources": []}, {"sources": [9]}, {"basis": "probably"}, {"strength": None}, {"evidence": ""}):
+            self.assertTrue(guides.problems(self.guide(**change), self.EX), change)
+        g = self.guide(); g["sources"][0]["url"] = "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=1&format=json"
+        self.assertTrue(guides.problems(g, self.EX))
+
+    def test_own_words(self):
+        import guides
+        own = guides.own_words([{"name": "Push / Pull", "day_labels": {"a": "Upper H"}, "split": {"name": "Upper/Lower"}}], [{"goal": "12 dips"}],
+                               [{"key": "climb", "name": "Climbing"}, {"key": "run", "name": "Running"}], "climb")
+        self.assertEqual(own, {"Push / Pull", "Upper H", "Upper/Lower", "12 dips", "Running"})
+
+
+class Research(unittest.TestCase):
+    def setUp(self):
+        import research
+        self.r, self.g = research, Guides().guide()
+        self.was, research.RULES = research.RULES, pathlib.Path(tempfile.mkstemp()[1])
+        research.RULES.write_text("RULES")
+
+    def tearDown(self):
+        self.r.RULES.unlink(); self.r.RULES = self.was
+
+    def go(self, replies, **kw):
+        asked, steps = [], []
+        def run(prompt, on_step):
+            if prompt.startswith("Check this activity guide"):
+                return json.dumps(kw.get("second", []) if not len(asked) > 1 else [])
+            asked.append(prompt); return replies[min(len(asked), len(replies)) - 1]
+        real, self.r.time.sleep = self.r.time.sleep, lambda s: None
+        try:
+            return self.r.write_guide("climbing", "casual", [{"name": e["id"], **e} for e in Guides.EX], Guides.OWN,
+                                      lambda k, t: steps.append((k, t)), run, kw.get("look", lambda u: "Running injuries.")), asked, steps
+        finally:
+            self.r.time.sleep = real
+
+    def test_a_broken_rule_goes_back_to_be_fixed(self):
+        bad = Guides().guide(text="Cut sets on Upper H.")
+        g, asked, steps = self.go(["Here it is: " + json.dumps(bad), json.dumps(self.g)])
+        self.assertEqual((len(asked), g["changes"][0]["text"]), (2, "Or do fewer sets."))
+        self.assertIn('mentions "Upper H"', asked[1])
+        self.assertEqual([k for k, _ in steps], ["check", "fix", "check", "check", "done"])
+
+    def test_the_second_reader_sends_it_back_once(self):
+        _, asked, steps = self.go([json.dumps(self.g)], second=[{"where": "changes 1", "problem": "the trial had 16 players"}])
+        self.assertEqual(len(asked), 2)
+        self.assertIn("changes 1: the trial had 16 players", asked[1])
+
+    def test_a_job_becomes_a_shared_guide(self):
+        import jobs, sb
+        calls, me = [], {"id": "a", "key": "climb", "name": "Climbing", "level": "casual"}
+        def call(method, path, body=None, **kw):
+            calls.append((method, path, body))
+            if method != "GET": return 200, [{"id": "new", **(body or {})}]
+            return 200, ([{"id": "j", "kind": "research", "input": {"activity": "11111111-1111-1111-1111-111111111111"}}] if "coach_jobs" in path
+                         else [me] if "select=id,key" in path else [{"version": 2}] if "guides" in path else [])
+        was, sb.call, mine, sb.mine = sb.call, call, sb.mine, lambda t, q="", uid=None: f"/rest/v1/{t}?{q}"
+        try:
+            self.assertTrue(self.r.work(lambda *a: None, lambda *a: self.g))
+        finally:
+            sb.call, sb.mine = was, mine
+        row = next(b for m, p, b in calls if m == "POST")
+        self.assertEqual((row["activity"], row["level"], row["version"], "user_id" in row), ("climb", "casual", 3, False))
+        self.assertEqual(calls[-1][2], {"status": "done", "output": {"guide": "new"}})
+
+    def test_the_guide_reads_well_and_its_sources_are_cut_for_the_coach(self):
+        import context
+        g = {**self.g, "sources": [{**self.g["sources"][0], "authors": "A", "year": 2020, "who": "W", "found": "F"}]}
+        t = self.r.as_text("Climbing", {"guide": g, "sources": g["sources"], "level": "casual", "checked_on": "2026-12-25"})
+        self.assertIn("weak evidence: one study, 16 players", t); self.assertIn("pubmed", t); self.assertNotIn("pubmed", context.trim(t))
+
+    def test_nothing_personal_is_sent(self):
+        _, asked, _ = self.go([json.dumps(self.g)])
+        for w in Guides.OWN - {"Lower"}:
+            self.assertNotIn(w, asked[0])
+
+    def test_a_link_to_another_paper_is_caught(self):
+        with self.assertRaises(RuntimeError):
+            self.go([json.dumps(self.g)], look=lambda u: "Knitting patterns for beginners")
+        g, _, _ = self.go([json.dumps(self.g)], look=lambda u: None)          # can't be checked: kept, but not marked as confirmed
+        self.assertFalse(g["sources"][0]["confirmed"])
+
+
+class ApplySuggestions(unittest.TestCase):
+    def test_only_an_activitys_conversation_says_how(self):
+        import topics
+        call, mine = lambda *a: (200, []), lambda t, q="": t
+        said = lambda t: topics.conversation(t, None, None, call, mine)
+        self.assertIn("apply the suggestions to their ongoing split", said("act:a1"))
+        self.assertNotIn("apply the suggestions", said("week"))
+
+
+class Suggestions(unittest.TestCase):
+    def setUp(self):
+        import suggest
+        self.s, self.now = suggest, dt.datetime(2026, 12, 25, 12, tzinfo=dt.timezone.utc).timestamp()
+        self.goals = [{"position": 1, "activity_id": "r", "goal": "5k", "due": None, "lifts": [], "updated_at": "2026-12-01T00:00:00+00:00"}]
+
+    def act(self, age_days=None, **kw):
+        a = {"id": "r", "key": "run", "status": "active", "often": "weekly", "days": [], "months": [], "level": "regular", "guide_id": "g", "coach": {}, "updated_at": "2026-12-01T00:00:00Z", **kw}
+        if age_days is not None:
+            at = dt.datetime.fromtimestamp(self.now - age_days * 86400, dt.timezone.utc).isoformat()
+            a["coach"] = {"suggestions": {"items": [], "at": at, "basis": self.s.basis([a], self.goals)}}
+        return a
+
+    def test_when_they_are_written(self):
+        due = lambda a, goals=None: bool(self.s.due([a], goals or self.goals, self.now))
+        self.assertTrue(due(self.act()))                                               # never written
+        self.assertFalse(due(self.act(guide_id=None)))                                 # no guide in use
+        self.assertFalse(due(self.act(3)))
+        self.assertTrue(due(self.act(8)))                                              # a week old
+        new = [{**self.goals[0], "goal": "10k"}]
+        self.assertTrue(due(self.act(3), new))                                         # my goal changed
+        just = [{**new[0], "updated_at": "2026-12-25T11:58:00+00:00"}]
+        self.assertFalse(due(self.act(3), just))                                       # still editing: wait
+
+    def test_only_whole_suggestions_are_kept(self):
+        x = {"title": "Sprint weekly", "text": "4 x 15 sec.", "why": "Keeps speed."}
+        self.assertEqual(self.s.parse("ok " + json.dumps({"run": [x, {"title": "no"}, "x"], "nope": [x]}), {"run"}), {"run": [x]})
+
+
 class WeekPlan(unittest.TestCase):
     ROWS = [{"id": "3f2a91bc-1", "day": "2026-12-25", "part": "morning", "type": "gym", "session_key": "lower", "title": "Lower", "slot": "2026-12-21|gym|lower", "source": "agent", "created_at": "2026-12-25T08:00:00+00:00"},
             {"id": "77aa0011-2", "day": "2026-12-28", "part": "evening", "type": "football", "session_key": None, "title": "Football", "slot": "2026-12-28|football|Mon", "source": "agent", "created_at": "2026-12-25T08:00:00+00:00"}]

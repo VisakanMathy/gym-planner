@@ -1,13 +1,14 @@
 // The Coach tab: a home page (my week, goals, injuries, sessions, exercises, splits), and a separate conversation for each.
 // Every message has a topic (messages.topic): 'week' (Telegram lands here too), 'goals', 'goal:<id>', 'injuries', 'injury:<id>',
-// 'session:<activity id>', 'exercise:<id>', 'splits', 'split:<id>', or 'other'. The coach reads the conversation it's in, plus a little of the rest
+// 'act:<activity row id>', 'session:<activity id>', 'exercise:<id>', 'splits', 'split:<id>', or 'other'. The coach reads the conversation it's in, plus a little of the rest
 // (bot/topics.py). Goals and injuries are edited here, by hand, with the forms in profile.js; only I set the order of my goals.
 // A message leaves a coach_jobs row (kind 'chat') that the coach on my Mac answers (bot.py, app_chat): the reply fills in as
 // it's written, then lands in messages. A change it wants my OK for comes back as output.suggest, with buttons; a tap leaves a
 // kind 'approve' row.
 /* global db, esc, toast, view:writable, cur, loaded, setTabs, goHome, fmtDay, fmtKg, activityName, setLines, setsFor, activeEx, unitOf, fmtW, num, todayISO, addDays, comingUp, planName, soon, SCHED, RECENT,
    loadSched, planOffer, offerParts, isWaiting, WAITING, SESSION_LABEL, PLAN, SPLIT, EXERCISES, lastSets, exKey, DRAFTS, loadDrafts, isSession, stateOf, dName, viewDraft, showDrafts, backIcon, ICON, REVIEW_RE, reviewAsked, shortReview,
-   PF, pfName, pfMeasure, pfKnownTrigger, pfOtherTrigger, pf, loadProfile, pfBar, pfNow, pfEx, pfRound, pfGoalFor, pfDate, pfGoalForm, pfNewGoal, pfEditGoal, pfIssueForm, pfNewIssue, pfEditIssue, pfIssueName, pfIssueLine, pfHealed, pfFacts, pfStar, pfWait, pfHint, pfBtn, renderProfile */
+   PF, pfName, pfMeasure, pfKnownTrigger, pfOtherTrigger, pf, loadProfile, pfBar, pfNow, pfEx, pfRound, pfGoalFor, pfDate, pfGoalForm, pfNewGoal, pfEditGoal, pfIssueForm, pfNewIssue, pfEditIssue, pfIssueName, pfIssueLine, pfHealed, pfFacts, pfStar, pfWait, pfHint, pfBtn, renderProfile,
+   loadGuides, guideNew, guideBusy, watchGuide, actsPage, actPage, openAct */
 let chatMsgs = [], chatJobs = [], chatReviews = [], chatPoll = null, chatAll = false;
 let chatAbout = null;                                   // { title, detail }: what the next message is about, when the topic doesn't say it all
 let chatDetail = '';                                    // facts only this screen knows (today's sets so far), sent to the coach with each message
@@ -19,11 +20,11 @@ const jobTopic = j => j.input?.topic || 'week';
 const CI = {
   week:ICON('<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'), goals:ICON('<path d="M5 21V4h13l-3 4.5L18 13H5"/>'), injuries:ICON('<circle cx="12" cy="12" r="9.5"/><path d="M12 7.5v9M7.5 12h9"/>'),
   sessions:ICON('<path d="M4 12.5l5 5L20 6.5"/>'), exercises:ICON('<path d="M3 9v6M6.5 6v12M17.5 6v12M21 9v6M6.5 12h11"/>'), splits:ICON('<rect x="4" y="4" width="16" height="4.5" rx="1.5"/><rect x="4" y="10" width="16" height="4.5" rx="1.5"/><rect x="4" y="16" width="16" height="4.5" rx="1.5"/>'),
-  other:ICON('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/>'), grip:ICON('<circle cx="9" cy="6" r=".6"/><circle cx="15" cy="6" r=".6"/><circle cx="9" cy="12" r=".6"/><circle cx="15" cy="12" r=".6"/><circle cx="9" cy="18" r=".6"/><circle cx="15" cy="18" r=".6"/>'),
+  acts:ICON('<path d="M3 19l6-11 4 7 2.5-4L21 19z"/>'), other:ICON('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/>'), grip:ICON('<circle cx="9" cy="6" r=".6"/><circle cx="15" cy="6" r=".6"/><circle cx="9" cy="12" r=".6"/><circle cx="15" cy="12" r=".6"/><circle cx="9" cy="18" r=".6"/><circle cx="15" cy="18" r=".6"/>'),
 };
 // what kind of thing a topic is, its row's id, and the page it belongs under
 const topicOf = t => { const [kind, id] = [t.split(':')[0], t.slice(t.indexOf(':') + 1)]; return { kind, id:t.includes(':') ? id : null }; };
-const PAGE_OF = { goal:'goals', goals:'goals', injury:'injuries', injuries:'injuries', session:'sessions', exercise:'exercises', split:'splits', splits:'splits' };
+const PAGE_OF = { goal:'goals', goals:'goals', injury:'injuries', injuries:'injuries', session:'sessions', exercise:'exercises', split:'splits', splits:'splits', act:'acts' };
 const onChat = () => view === 'coach' && coachAt.page === 'chat';
 
 // ---------------------------------------------------------------- what's new
@@ -43,21 +44,21 @@ async function chatDot(){ const { data, error } = await lastRows(); if(!error){ 
 
 // ---------------------------------------------------------------- the pages
 function showCoach(){ return coachPage('home'); }
-async function coachPage(page){
-  view = 'coach'; clearTimeout(chatPoll); chatAbout = null; chatDetail = ''; coachAt = { page, topic:null }; setTabs('coach');
+async function coachPage(page, id = null){
+  view = 'coach'; clearTimeout(chatPoll); chatAbout = null; chatDetail = ''; coachAt = { page, topic:null, id }; setTabs('coach');
   const load = ++coachLoad, root = document.getElementById('root');
   root.innerHTML = '<div class="loading">Loading&hellip;</div>'; window.scrollTo(0, 0);
   const err = await loadCoach(page); if(view !== 'coach' || load !== coachLoad) return;
   if(err){ root.innerHTML = `<div class="empty">Couldn't load your coach.<br>${esc(err.message)}</div>`; return; }
-  renderProfile(); drawDot(); if(page === 'injuries') pfWait();
+  renderProfile(); drawDot(); if(page === 'injuries') pfWait(); if(page === 'act') watchGuide();
 }
 async function loadCoach(page){
   const since = addDays(todayISO(), -60);
-  const [m, j, a, p, d] = await Promise.all([lastRows(),
+  const [m, j, a, p, d, g] = await Promise.all([lastRows(),
     db.from('coach_jobs').select('id,kind,status,input,output,created_at').eq('kind', 'chat').eq('status', 'done').order('created_at', { ascending:false }).limit(20),
     db.from('activities').select('id,day,type,session_key,title,data').eq('status', 'done').gte('day', since).order('day', { ascending:false }).order('started_at', { ascending:false }).limit(30),
-    loadProfile(), ['splits','home','recent'].includes(page) ? loadDrafts() : null]);
-  const err = m.error || j.error || a.error || p || d; if(err) return err;
+    loadProfile(), ['splits','home','recent'].includes(page) ? loadDrafts() : null, ['home','acts','act'].includes(page) ? loadGuides() : null]);
+  const err = m.error || j.error || a.error || p || d || g; if(err) return err;
   takeLast(m.data); coachActs = a.data; coachOpen = j.data.filter(x => x.output?.suggest && !x.output.decided);
 }
 const reviewOpen = a => a.data?.review?.suggest?.length && !a.data.review.decided;
@@ -83,6 +84,8 @@ function coachBody(){
       + group('To protect', pf.issues.filter(x => x.kind === 'injury' && !pfHealed(x))) + group('Working on', pf.issues.filter(x => x.kind !== 'injury')) + group('Settled', pf.issues.filter(x => x.kind === 'injury' && pfHealed(x)))
       + '<button class="cc-add" onclick="pfNewIssue()">Add an injury or improvement</button>' + describe('injuries') + (coachLast.injuries ? `<button class="extra-link" onclick="${talk('injuries')}">See what you've asked before</button>` : '')) + askBar('injuries', 'e.g. my knee is sore today');
   }
+  if(page === 'acts') return wrap(actsPage());
+  if(page === 'act') return wrap(actPage(coachAt.id)) + askBar('act:' + coachAt.id, `Ask about ${(pf.acts.find(a => a.id === coachAt.id)?.name || 'this').toLowerCase()}`);
   if(page === 'recent') return wrap(coachHead('Conversations', 'Newest first', home) + ccRow(CI.week, 'My week', 'Planning, and everything from Telegram', talk('week'), { on:true, hot:isNew('week') }) + recentTopics().map(recentRow).join(''));
   if(page === 'sessions') return wrap(coachHead('Sessions', "The coach's reviews, and your replies", home) + (coachActs.map(a => {
     const t = 'session:' + a.id, rv = a.data?.review || {}, m = coachLast[t];
@@ -108,7 +111,7 @@ function coachBody(){
     + (recent.length ? `<h2>Recent conversations</h2>${recent.slice(0, 3).map(recentRow).join('')}${recent.length > 3 ? `<button class="extra-link" onclick="coachPage('recent')">See all ${recent.length}</button>` : ''}<h2>Topics</h2>` : '')
     + big('goals', 'Goals', pf.goals.length ? `<ol>${pf.goals.slice(0, 3).map(g => `<li>${esc(goalWords(g).join(': '))}</li>`).join('')}</ol>${pf.goals.length > 3 ? `<small>and ${pf.goals.length - 3} more</small>` : ''}` : '<small>What you want from training</small>')
     + big('injuries', 'Injuries and improvements', `<small>${[hurt && `${hurt} to protect`, up && `${up} to build up`, ok && `${ok} settled`].filter(Boolean).join(', ') || 'Anything to protect or build up'}</small>`)
-    + `<div class="cc-tiles">${tile(CI.sessions, 'Sessions', asks ? `${asks} suggestion${asks === 1 ? '' : 's'} to answer` : fresh ? `${fresh} new review${fresh === 1 ? '' : 's'}` : 'Reviews and replies', "coachPage('sessions')", asks || fresh)}
+    + `<div class="cc-tiles">${tile(CI.acts, 'Activities', actsNow(), "coachPage('acts')", newIn('acts'))}${tile(CI.sessions, 'Sessions', asks ? `${asks} suggestion${asks === 1 ? '' : 's'} to answer` : fresh ? `${fresh} new review${fresh === 1 ? '' : 's'}` : 'Reviews and replies', "coachPage('sessions')", asks || fresh)}
       ${tile(CI.exercises, 'Exercises', 'Form, weight, swaps', "coachPage('exercises')", newIn('exercises') || waits('exercises'))}${tile(CI.splits, 'Splits', n ? `${n} draft${n === 1 ? '' : 's'}` : 'Ideas and drafts', "coachPage('splits')", newIn('splits') || waits('splits'))}
       ${tile(CI.other, 'Anything else', 'General questions', talk('other'), isNew('other') || waits('other'))}</div>`) + askBar('other', 'Ask anything');
 }
@@ -140,10 +143,11 @@ async function fillForm(id){
   renderProfile(); window.scrollTo(0, 0);
 }
 // ---- every conversation, newest first, by what it's about. My week has its own place at the top of the home page.
-const KIND = { goal:'Goal', goals:'Goals', injury:'Injury or improvement', injuries:'Injuries', session:'Session', exercise:'Exercise', split:'Split', splits:'New splits', other:'Anything else' };
+const actsNow = () => { const n = pf.acts.filter(a => guideNew(a) && !guideBusy(a)).length, busy = pf.acts.find(guideBusy); return n ? `${n} guide${n === 1 ? '' : 's'} to read` : busy ? `Researching ${busy.name.toLowerCase()}` : 'Guides and suggestions'; };
+const KIND = { goal:'Goal', goals:'Goals', injury:'Injury or improvement', injuries:'Injuries', session:'Session', exercise:'Exercise', split:'Split', splits:'New splits', act:'Activity', other:'Anything else' };
 function topicName(t){                                  // null when what it was about is gone
   const { kind, id } = topicOf(t), find = (rows, name) => { const x = rows.find(r => r.id === id); return x ? name(x) : null; };
-  return kind === 'goal' ? find(pf.goals, g => goalWords(g)[0]) : kind === 'injury' ? find(pf.issues, pfIssueName) : kind === 'session' ? find(coachActs, a => `${sessName(a)}, ${fmtDay(a.day)}`)
+  return kind === 'goal' ? find(pf.goals, g => goalWords(g)[0]) : kind === 'injury' ? find(pf.issues, pfIssueName) : kind === 'act' ? find(pf.acts, a => a.name) : kind === 'session' ? find(coachActs, a => `${sessName(a)}, ${fmtDay(a.day)}`)
     : kind === 'exercise' ? pfEx(id) : kind === 'split' ? (id === 'active' ? SPLIT?.name || 'Your split' : find(DRAFTS, dName)) : { goals:'All your goals', injuries:'Injuries in general', splits:'Ideas for a new split', other:'General questions' }[kind] || null;
 }
 const recentTopics = () => Object.keys(coachLast).filter(t => t !== 'week' && coachMine.has(t) && topicName(t));       // coachLast is newest first
@@ -184,7 +188,7 @@ function askAboutEx(){
   openTopic('exercise:' + exKey(ex), { name:ex.name, detail:[ex.detail && 'plan ' + ex.detail, ex.startW && 'current progression ' + ex.startW, done.length ? 'today so far ' + done.join(', ') : 'nothing logged yet today'].filter(Boolean).join(' · ') });
   document.getElementById('chat-in')?.focus();
 }
-const QUICK = { week:['My legs are heavy', "I'm busy this weekend", 'I can only train in the evenings this week'], goal:['Am I on track?', 'What matters most for this?'], injury:['It hurts today', 'What should I avoid?'],
+const QUICK = { week:['My legs are heavy', "I'm busy this weekend", 'I can only train in the evenings this week'], goal:['Am I on track?', 'What matters most for this?'], act:['How does this fit my week?', 'What should I do first?'], injury:['It hurts today', 'What should I avoid?'],
                 exercise:['Is my weight right?', 'What could I do instead?'], split:['Is it balanced?', 'Will it leave my legs fresh?'], session:['What should I change next time?'] };
 const HINT = { week:'e.g. legs are heavy, what should I do today?', session:'Tell the coach how it felt', other:'Ask anything', splits:'e.g. draft me a 3-day split' };
 let chatSay = null;                                     // typed on another page, sent once the conversation is open
@@ -193,7 +197,7 @@ async function openTopic(topic, { about = null, detail = '', hint, quick, name }
   const { kind } = topicOf(topic), from = PAGE_OF[kind];
   view = 'coach'; coachLoad++; clearTimeout(chatPoll); coachAt = { page:'chat', topic, name }; setTabs('coach');
   chatMsgs = []; chatJobs = []; chatReviews = []; chatAll = false; chatAbout = about; chatDetail = detail;
-  const chips = quick || QUICK[kind] || [], back = `coachPage('${from || 'home'}')`;
+  const chips = quick || QUICK[kind] || [], back = kind === 'act' ? `openAct('${topicOf(topic).id}')` : `coachPage('${from || 'home'}')`;
   document.getElementById('root').innerHTML = `<div class="slide coach-page"><div id="chat-top">${coachHead('…', '', back, toWorkout())}</div>
     <div class="chat-log" id="chat-log" aria-live="polite"><div class="loading">Loading&hellip;</div></div>
     <button type="button" class="chat-new" id="chat-new" onclick="chatToEnd()" hidden>New messages &darr;</button>
@@ -211,6 +215,7 @@ async function drawTop(topic, back){
   let title = 'Anything else', sub = '', pin = '', right = toWorkout();
   const edit = (page, label) => `<button class="cc-edit" aria-label="Edit ${esc(label)}" onclick="coachEdit('${page}','${id}')">Edit</button>`;
   if(kind === 'week'){ title = 'My week'; sub = 'This week and next. Telegram messages are here too'; pin = weekStrip(); }
+  if(kind === 'act'){ const e = await loadProfile(); if(!still()) return; if(e) toast(e.message, true); const x = pf.acts.find(r => r.id === id); title = x ? x.name : 'An activity you removed'; sub = x ? 'Its guide, and your training for it' : ''; }
   if(kind === 'goals'){ title = 'Your goals'; sub = 'Questions about all of them'; }
   if(kind === 'injuries'){ title = 'Injuries and improvements'; sub = 'General questions'; }
   if(kind === 'splits'){ title = 'New splits'; sub = 'Drafts are saved in Build'; }

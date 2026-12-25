@@ -8,7 +8,7 @@ import sb
 
 KINDS = {"week": "planning this week and next", "goals": "Vis's goals together", "goal": "one of Vis's goals", "injuries": "injuries and improvements in general",
          "injury": "one injury or improvement", "session": "a session Vis finished", "exercise": "one exercise", "splits": "drafting a new split or session",
-         "split": "one split", "other": "general questions"}
+         "split": "one split", "act": "one of Vis's activities, its guide and your suggestions for it", "other": "general questions"}
 HERE, ELSEWHERE, GLIMPSE = 30, 14, 400          # messages from this conversation, from the others, and how much of each of those
 FILL_IN = {
     "goals": """If Vis describes a goal to add, fill in the app's form for them: one op and nothing else,
@@ -19,6 +19,15 @@ FILL_IN = {
 Give the safety advice it needs first (sharp, severe or worsening: stop and see a professional)."""}
 FILLED = ("\nLeave out anything Vis didn't say. Vis checks the form and saves it, so say you've filled it in, never that it's added. "
           "Ask one short question instead if you can't tell what they want.")
+
+APPLY = """When Vis asks to apply the suggestions to their ongoing split, do it in this reply. Check each of your suggestions, and each gym change in the
+activity's guide, against the live split and COMING UP:
+- Already covered: say so in a few words and send no op for it.
+- Missing: send the ops that put it in, `set` or `swap` for the split and `schedule` for when things happen, all in one block. Vis applies them with
+  one tap, so say what will change, never that it's done.
+- A slot whose id names another exercise than the one in it was swapped by Vis: don't swap it back.
+- If no op can do it (a new slot, how to run a session), say in one sentence what to do instead.
+If everything is covered, say that and send no ops."""
 
 
 def of(q):
@@ -47,6 +56,9 @@ def subject(topic, session_detail, call, mine):
         r = row("profile_goals" if kind == "goal" else "profile_injuries")
         return json.dumps({k: v for k, v in r.items() if k not in ("id", "user_id", "activity_id", "created_at", "updated_at") and v not in (None, "", [], {})},
                           ensure_ascii=False) if r else "(Vis has removed it since)"
+    if kind == "act":
+        r = row("profile_activities")
+        return json.dumps({k: r.get(k) for k in ("name", "status", "often", "days", "months", "level", "details", "coach") if r.get(k)}, ensure_ascii=False) if r else "(Vis has removed it since)"
     if kind == "session":
         a = row("activities")
         return session_detail(a) if a else "(Vis has deleted it since)"
@@ -71,7 +83,7 @@ def conversation(topic, detail, session_detail, call=None, mine=None):
     get = lambda q, n: (lambda s, r: r if s == 200 else [])(*call("GET", mine("messages", f"select=role,text,topic,created_at&{q}&order=created_at.desc&limit={n}")))
     kind = topic.split(":")[0]
     about, here, rest = subject(topic, session_detail, call, mine), get(f"topic=eq.{topic}", HERE), get(f"topic=neq.{topic}", ELSEWHERE)
-    fill = f"\n{FILL_IN[kind]}{FILLED}" if kind in FILL_IN else ""
+    fill = f"\n{FILL_IN[kind]}{FILLED}" if kind in FILL_IN else f"\n{APPLY}" if kind == "act" else ""
     return (f"=== THIS CONVERSATION IS ABOUT: {KINDS[kind]} ===\n" + "\n".join(x for x in (about, detail and f"On Vis's screen now: {str(detail)[:600]}") if x) + fill
             + f"\n\n=== VIS'S OTHER CONVERSATIONS, latest messages, shortened. Use what matters here (pain, tiredness, plans); don't answer them ===\n{lines(rest, GLIMPSE, True) or '(none)'}"
             + f"\n\n=== THIS CONVERSATION SO FAR ===\n{lines(here) or '(just started)'}")
