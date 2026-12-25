@@ -291,22 +291,10 @@
   .pd-status { font-size:12px; color:var(--ink-mute); text-align:right; margin:-4px 2px 8px; }
   .pd-session { margin-top:14px; }
   .pd-session > .pd-sec:first-child .pd-stage { margin-top:0; }
-  .pd-item { border:1px solid var(--line); border-radius:10px; background:var(--paper); }
-  .pd-item.live { border-color:var(--moss); background:var(--moss-soft); }
-  .pd-group { font-size:14px; font-weight:600; color:var(--moss); margin:18px 0 6px; }
-  .pd-none { font-size:14px; line-height:1.45; color:var(--ink-soft); margin:0; }
   .pick .pd-pend { color:var(--clay); font-weight:600; }
-  .pd-acts .off { height:30px; padding:0 10px; border-radius:7px; color:var(--ink-soft); }
-  .pd-item .pick { width:100%; border:none; background:none; padding-bottom:6px; }
-  .pd-acts { display:flex; gap:8px; padding:4px 12px 12px; }
-  .pd-acts button { font-family:inherit; font-size:13px; font-weight:600; height:36px; padding:0 14px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); cursor:pointer; }
-  .pd-acts .pub { background:var(--moss); border-color:var(--moss); color:#fff; }
-  .pd-acts .icon-btn, .pd-mode .icon-btn { position:relative; width:28px; height:28px; padding:0; border:none; background:none; color:var(--ink-mute); }
-  .pd-acts .icon-btn svg, .pd-mode .icon-btn svg { width:17px; height:17px; }
-  .pd-acts .icon-btn::after, .pd-mode .icon-btn::after { content:""; position:absolute; inset:-8px -4px; }      /* looks small, still easy to tap */
-  .pd-acts .bin { margin-left:auto; }
-  .pd-acts { align-items:center; flex-wrap:wrap; }
-  .pd-acts .pub { height:30px; padding:0 12px; margin-left:4px; border-radius:7px; }
+  .pd-mode .icon-btn { position:relative; width:28px; height:28px; padding:0; border:none; background:none; color:var(--ink-mute); }
+  .pd-mode .icon-btn svg { width:17px; height:17px; }
+  .pd-mode .icon-btn::after { content:""; position:absolute; inset:-8px -4px; }      /* looks small, still easy to tap */
   .pd-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
   .pd-head .backlink { margin:0; }
   .pd-mode { display:flex; gap:6px; }
@@ -315,13 +303,6 @@
   .pd-foot { display:flex; gap:10px; margin-top:20px; }
   .pd-foot button { flex:1; font-family:inherit; font-size:15px; font-weight:600; padding:13px; border-radius:10px; cursor:pointer; background:var(--card); color:var(--moss); border:1px solid var(--moss); }
   .pd-foot .go { background:var(--moss); color:#fff; }
-  .pd-subs { margin:2px 12px 8px; border-top:1px solid var(--line); }
-  .pd-subs button { display:flex; align-items:center; gap:8px; width:100%; min-height:42px; text-align:left; font-family:inherit; font-size:14px; font-weight:500; color:var(--ink); background:none; border:none; border-bottom:1px solid var(--line); padding:6px 0; cursor:pointer; }
-  .pd-subs span { flex:1; min-width:0; }
-  .pd-subs small { font-size:12px; color:var(--ink-mute); }
-  .pd-subs svg { width:17px; height:17px; flex-shrink:0; color:var(--moss); transition:transform .18s; }
-  .pd-subs button[aria-expanded=true] svg { transform:rotate(90deg); }
-  .pd-subs button[aria-expanded=true] { border-bottom:none; }
   .sess-item { border:1px solid var(--line); border-radius:10px; background:var(--paper); }
   .sess-top { display:flex; align-items:center; }
   .sess { flex:1; min-width:0; min-height:54px; display:flex; align-items:center; justify-content:space-between; gap:8px; text-align:left; font-family:inherit; font-size:15px; font-weight:500; color:var(--ink); background:none; border:none; padding:8px 12px; }
@@ -635,6 +616,15 @@
   .pf-form > h3 { margin:0; font-size:17px; color:var(--ink); }
   .build-switch { margin:0 0 12px; }
   .build-switch button { flex:1; font-size:14px; min-height:38px; }
+  .sp-list { display:flex; flex-direction:column; gap:10px; margin-top:12px; }
+  .sp { border:1px solid var(--line); border-radius:14px; background:var(--card); overflow:hidden; } .sp.live { border-color:var(--moss); }
+  .sp-row { display:flex; align-items:center; gap:12px; width:100%; min-height:62px; padding:10px 14px; border:none; background:none; font-family:inherit; text-align:left; color:var(--ink); cursor:pointer; }
+  .sp-row > span { flex:1; min-width:0; overflow-wrap:anywhere; } .sp-row b { display:block; font-size:15px; font-weight:600; } .sp-row small { display:block; margin-top:2px; font-size:13px; line-height:1.4; color:var(--ink-soft); } .sp-row .pd-pend { color:var(--clay); font-weight:600; }
+  .sp-row > svg { flex-shrink:0; width:18px; height:18px; color:var(--ink-mute); transition:transform .18s; } .sp-row[aria-expanded=true] > svg { transform:rotate(90deg); }
+  .sp-in[hidden] { display:none; } .sp-in .sp-row { min-height:56px; border-top:1px solid var(--line); } .sp-in .sp-row b { font-size:14px; }
+  .sp-state { flex-shrink:0; padding:3px 10px; border-radius:12px; background:var(--paper); font-style:normal; font-size:12px; font-weight:600; color:var(--ink-soft); } .sp-state.live, .sp-state.ready { background:var(--moss-soft); color:var(--moss); }
+  .sp-acts { display:flex; flex-wrap:wrap; gap:8px; padding:12px 14px; border-top:1px solid var(--line); } .sp-acts button { flex:1 1 auto; min-height:44px; padding:0 12px; border:1px solid var(--moss); border-radius:10px; background:var(--card); font-family:inherit; font-size:14px; font-weight:600; color:var(--moss); cursor:pointer; }
+  .sp-acts .pub { background:var(--moss); color:#fff; } .sp-acts .bin { flex:0 0 auto; border-color:var(--line); color:#9a5232; }
   .pd-title { display:flex; align-items:center; justify-content:space-between; gap:10px; }
   .pd-title .ex-name { margin:0; }
   .pd-new { position:relative; flex-shrink:0; }
@@ -649,7 +639,6 @@
   .pd-new-menu .coach b { color:var(--coach); } .pd-new-menu .coach svg { width:13px; height:13px; }
   .pd-new-menu .pd-back { flex-direction:row; align-items:center; gap:6px; min-height:44px; font-size:13px; font-weight:600; color:var(--ink-soft); background:var(--paper); }
   .pd-new-menu .pd-back svg { width:14px; height:14px; }
-  .pd-new-menu .pd-none { margin:0; padding:12px 14px; font-size:13px; }
   @media (prefers-reduced-motion: reduce){ .pd-pill .chev { transition:none; } }
   .pf-details { display:flex; flex-direction:column; gap:8px; margin-bottom:4px; }
   .pf-details > div { display:grid; grid-template-columns:minmax(0,1fr) 32px; gap:6px 8px; align-items:center; padding:10px; border:1px solid var(--line); border-radius:10px; background:var(--paper); }

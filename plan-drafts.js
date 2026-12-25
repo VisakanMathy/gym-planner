@@ -124,7 +124,7 @@ function pdFoot(always){
   const st = stateOf(pd), btn = mainAct(pd, 'pd', always), link = (l, act) => `<a class="extra-link" onclick="${act}">${l}</a>`;
   return (btn ? `<div class="pd-foot">${btn}</div>` : '') + (st === 'ready' ? link('Move back to draft', 'backToDraft(pd)') : '')
     + (st === 'live' ? (always || pending(pd) ? link('Discard my edits', 'discardEdits(pd)') : '') : link(`Delete this ${isSession(pd) ? 'session' : 'split'}`, 'deleteDraft()'))
-    + `<button class="ask-coach" onclick="askAboutDraft()">Ask the coach about this ${isSession(pd) ? 'session' : 'split'}</button>`;
+    + (st === 'live' && isSession(pd) ? link('Take off Train page', 'takeOff(pd)') : '') + `<button class="ask-coach" onclick="askAboutDraft()">Ask the coach about this ${isSession(pd) ? 'session' : 'split'}</button>`;
 }
 // the chat, with this split attached: its name, goal, state and sessions
 function askAboutDraft(){
@@ -173,33 +173,32 @@ async function listDrafts(){
   const error = await loadDrafts();
   if(view !== 'drafts' || pd) return;                  // I've moved on while it loaded
   if(error){ root.innerHTML = `<div class="empty">Couldn't load your splits.<br>${esc(error.message)}</div>`; return; }
-  const item = (d,i) => {
-    const days = pdDays(d.plan), n = days.reduce((t,k) => t + d.plan.days[k].length, 0), name = dName(d), live = isLive(d);
-    const sub = [isSession(d) ? '' : `${days.length} session${days.length===1?'':'s'}`, `${n} exercise${n===1?'':'s'}`, d.unsaved ? 'not saved yet' : ''].filter(Boolean).join(' · ');
-    return `<div class="pd-item ${live ? 'live' : ''}"><button class="pick" onclick="viewDraft(DRAFTS[${i}])">${live ? '' : coachTag(d)}<span>${esc(name)}</span><small>${esc(sub)}</small>${pending(d) ? '<small class="pd-pend">Edits not applied yet</small>' : ''}${live ? '' : `<small>Last modified ${esc(pdWhen(d))}</small>`}</button>
-      ${days.length ? `<div class="pd-subs">${days.map((k,j) => `<button aria-expanded="false" aria-controls="sum-${i}-${j}" data-i="${i}" data-day="${esc(k)}" onclick="pdExpand(this)"><span>${esc(pdLabel(d.plan,k))}</span><small>${d.plan.days[k].length} exercise${d.plan.days[k].length===1?'':'s'}</small><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></button>
-        <div class="pd-sum" id="sum-${i}-${j}" hidden>${pdSummary(d.plan,k)}</div>`).join('')}</div>` : ''}
-      <div class="pd-acts">${icoBtn(EYE, 'View ' + name, `viewDraft(DRAFTS[${i}], pdExpanded(${i}))`)}${icoBtn(PENCIL, 'Edit ' + name, `editDraft(DRAFTS[${i}], pdExpanded(${i}))`)}${mainAct(d, `DRAFTS[${i}]`)}
-      ${!live ? icoBtn(BIN, 'Delete ' + name, `deleteDraft(DRAFTS[${i}])`, 'bin') : isSession(d) ? `<button class="bin off" onclick="takeOff(DRAFTS[${i}])">Take off Train page</button>` : ''}</div></div>`;
+  const chev = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+  const row = (d, i, k, name, end = '') => { const what = [pdWorks(d.plan, k), k === dayOf(d) && isSession(d) ? note(d) : ''].filter(Boolean).join('. ');
+    return `<button class="sp-row" onclick="editDraft(DRAFTS[${i}], '${esc(k)}')"><span><b>${esc(name)}</b>${what ? `<small>${esc(what)}</small>` : ''}</span>${end}${chev}</button>`; };
+  const note = d => [pending(d) && 'Edits not applied yet', d.unsaved && 'Not saved yet'].filter(Boolean).join('. ');
+  const badge = d => { const st = stateOf(d); return `<em class="sp-state ${st}">${st === 'live' ? (isSession(d) ? 'On Train page' : 'Active') : st === 'ready' ? 'Ready' : 'Draft'}</em>`; };
+  const item = (d, i) => {
+    const name = dName(d), cls = `sp${isLive(d) ? ' live' : ''}`;
+    if(isSession(d)) return `<div class="${cls}">${row(d, i, dayOf(d), name, badge(d))}</div>`;       // one session: straight to its page
+    const open = pdUnfolded === pdKeyOf(d), days = pdDays(d.plan);
+    const acts = (days.length ? '' : `<button onclick="editDraft(DRAFTS[${i}])">Edit</button>`) + mainAct(d, `DRAFTS[${i}]`) + (isLive(d) ? '' : `<button class="bin" onclick="deleteDraft(DRAFTS[${i}])">Delete</button>`);
+    return `<div class="${cls}"><button class="sp-row" aria-expanded="${open}" aria-controls="sp-in-${i}" data-split="${i}" onclick="pdUnfold(${i})"><span><b>${esc(name)}</b>${note(d) ? `<small class="pd-pend">${esc(note(d))}</small>` : ''}</span>${badge(d)}${chev}</button>
+      <div class="sp-in" id="sp-in-${i}" ${open ? '' : 'hidden'}>${days.map(k => row(d, i, k, pdLabel(d.plan, k))).join('')}
+      ${acts ? `<div class="sp-acts">${acts}</div>` : ''}</div></div>`;
   };
-  const group = (one, st, title, none) => {
-    const rows = DRAFTS.map((d,i) => isSession(d) === one && stateOf(d) === st ? item(d,i) : '').join('');
-    return rows || none ? `<h3 class="pd-group">${title}</h3>${rows ? `<div class="pick-list">${rows}</div>` : `<p class="pd-none">${none}</p>`}` : '';
-  };
+  const list = one => ['live', 'ready', 'draft'].map(st => DRAFTS.map((d, i) => isSession(d) === one && stateOf(d) === st ? item(d, i) : '').join('')).join('');
   checkJobs();                                         // answers that came in while I was away
   const tab = SPLIT ? pdTab : 'splits', sw = k => `<button role="tab" id="pd-tab-${k}" aria-selected="${tab === k}" aria-controls="pd-sec-${k}" class="${tab === k ? 'active' : ''}" onclick="pdSetTab('${k}')">${k === 'splits' ? 'Splits' : 'Sessions'}</button>`;
   root.innerHTML = `
     ${SPLIT ? `<div class="sesswitch build-switch" role="tablist" aria-label="Build">${sw('splits')}${sw('sessions')}</div>` : ''}
     <div class="slide" id="pd-sec-splits" role="tabpanel" ${tab === 'splits' ? '' : 'hidden'}>
       <div class="pd-title"><h2 class="ex-name">Your splits</h2>${pdNew('split')}</div>
-      ${group(false, 'live', 'Active')}
-      ${group(false, 'ready', 'Ready', 'Nothing here yet. Mark a draft as ready and you can switch to it.')}
-      ${group(false, 'draft', 'Drafts', 'No drafts.')}
+      <div class="sp-list">${list(false)}</div>
     </div>
     ${SPLIT ? `<div class="slide" id="pd-sec-sessions" role="tabpanel" ${tab === 'sessions' ? '' : 'hidden'}>
       <div class="pd-title"><h2 class="ex-name">Additional sessions</h2>${pdNew('session')}</div>
-      <p class="ex-detail">These work alongside whichever split you're on.</p>
-      ${group(true, 'live', 'On your Train page')}${group(true, 'ready', 'Ready')}${group(true, 'draft', 'Drafts')}
+      ${DRAFTS.some(isSession) ? `<div class="sp-list">${list(true)}</div>` : '<p class="ex-detail">Sessions that work alongside whichever split you\'re on, like a morning routine.</p>'}
     </div>` : ''}`;
 }
 
@@ -257,14 +256,24 @@ function pdSummary(plan, day){
   const names = rest.map(([k]) => (plan.stage_labels?.[k] || STAGE_LABEL[k] || k).toLowerCase()).join(' and ');
   return html[at] + `<details class="pd-rest"><summary>${esc(names[0].toUpperCase() + names.slice(1))}</summary>${html.filter((_,i) => i !== at).join('')}</details>`;
 }
-// one summary open at a time; View and Edit then go to the session that's open
-function pdExpand(btn){
-  const open = btn.getAttribute('aria-expanded') !== 'true';
-  document.querySelectorAll('.pd-subs button').forEach(b => {
-    const on = open && b === btn; b.setAttribute('aria-expanded', on); b.nextElementSibling.hidden = !on;
-  });
+// what a session trains, in a few words, from its main exercises' muscle groups, in the order they come up
+const WORKS = { chest:'chest', back:'back', shoulders:'shoulders', legs:'legs', quads:'legs', hamstrings:'legs', calves:'calves', glutes:'glutes', hips:'hips', core:'core' };
+function pdWorks(plan, day){
+  const slots = plan.days[day] || [], main = slots.filter(s => s.stage === 'main'), out = [];
+  for(const s of main.length ? main : slots){
+    const g = EXERCISES[s.exercise]?.groups || [], arm = ['biceps', 'triceps', 'grip'].find(x => g.includes(x));
+    const w = g.includes('legs') ? 'legs' : g[0] === 'arms' ? arm || 'arms' : WORKS[g.find(x => WORKS[x])] || (g.includes('mobility') ? 'mobility' : null);
+    if(w && !out.includes(w)) out.push(w);
+  }
+  const text = out.slice(0, 5).join(', '); return text && text[0].toUpperCase() + text.slice(1);
 }
-const pdExpanded = i => document.querySelector(`.pd-subs button[aria-expanded="true"][data-i="${i}"]`)?.dataset.day;
+// one split unfolded at a time, still open when I come back from one of its sessions
+let pdUnfolded = null;
+const pdKeyOf = d => isLive(d) ? 'live' : d.id;          // the live split only gets an id once it's edited
+function pdUnfold(i){
+  const key = pdKeyOf(DRAFTS[i]); pdUnfolded = pdUnfolded === key ? null : key;
+  document.querySelectorAll('.sp-row[data-split]').forEach(b => { const on = pdKeyOf(DRAFTS[b.dataset.split]) === pdUnfolded; b.setAttribute('aria-expanded', on); b.nextElementSibling.hidden = !on; });
+}
 // last modified: stored as plan.edited_at on every change, shown in my local time
 function pdWhen(d){
   const t = new Date(d.plan.edited_at || d.created_at);
