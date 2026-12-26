@@ -284,6 +284,16 @@ class Split(unittest.TestCase):
                 jobs.answers(q)
 
 
+class BarelyFelt(unittest.TestCase):
+    def test_the_coach_is_told(self):
+        import importlib.util, jobs                    # bot/bot.py, not the bot/ folder
+        spec = importlib.util.spec_from_file_location("coach_bot", pathlib.Path(__file__).parent / "bot.py")
+        bot = importlib.util.module_from_spec(spec); spec.loader.exec_module(bot)
+        s = {"weight_kg": 20, "reps": 12, "seconds": None, "reps_in_tank": None, "felt": "barely"}
+        self.assertEqual((jobs.fmt(s), bot.fmt_set(s)), ("20kg x 12 (barely felt it)", "20kgx12 (barely felt it)"))
+        self.assertNotIn("felt", jobs.fmt({**s, "felt": None}) + bot.fmt_set({**s, "felt": None, "reps_in_tank": 2}))
+
+
 class ActivitySession(unittest.TestCase):
     def test_warmup_and_cooldown(self):
         import jobs

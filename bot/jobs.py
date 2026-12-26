@@ -18,7 +18,7 @@ KEEP = 3                       # how many past sessions of each exercise the coa
 def fmt(s):
     w = "" if s.get("weight_kg") is None else f"{s['weight_kg']:g}kg x "
     n = f"{s['seconds']}s" if s.get("seconds") is not None else str(s["reps"]) if s.get("reps") is not None else "?"
-    return w + n + (f" @{s['reps_in_tank']} RIR" if s.get("reps_in_tank") is not None else "")
+    return w + n + (f" @{s['reps_in_tank']} RIR" if s.get("reps_in_tank") is not None else " (barely felt it)" if s.get("felt") else "")
 
 
 def group(rows):
@@ -35,7 +35,7 @@ def history(ids):
     ids = [i for i in dict.fromkeys(ids) if re.fullmatch(r"[a-z0-9-]+", i or "")]
     if not ids:
         return {}
-    s, r = sb.call("GET", sb.mine("sets", "select=exercise_id,set_no,weight_kg,reps,seconds,reps_in_tank,note,activities!inner(day,status)"
+    s, r = sb.call("GET", sb.mine("sets", "select=exercise_id,set_no,weight_kg,reps,seconds,reps_in_tank,felt,note,activities!inner(day,status)"
                           f"&exercise_id=in.({','.join(ids)})&activities.status=eq.done&order=created_at.desc&limit=1000"))
     if s != 200:
         raise RuntimeError(f"Supabase {s}: {r}")

@@ -96,7 +96,14 @@
     border-radius:0 8px 8px 0; padding:9px 12px; margin:0 0 12px; }
   .wt-plan b { display:block; color:var(--ink); font-size:14px; }
   .wt-plan p { margin:3px 0 0; }
-  .wt-plan .wt-hint { margin:6px 0 0; } button.wt-hint { display:block; min-height:32px; padding:0; border:none; background:none; font-family:inherit; text-align:left; }
+  .wt-plan .wt-hint { margin:6px 0 0; }
+  /* one set at a time */
+  .sc-line { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:46px; padding:4px 2px; border:none; border-bottom:1px solid var(--line); background:none; font-family:inherit; font-size:15px; color:var(--ink); text-align:left; } button.sc-line { cursor:pointer; } .sc-line span { text-align:right; }
+  .sc-now { display:grid; gap:10px; margin:8px 0; padding:14px; border:2px solid var(--moss); border-radius:14px; } .sc-now h3 { margin:0; font-size:17px; } .sc-now p { margin:0; font-size:14px; line-height:1.4; color:var(--ink-soft); } .sc-now p.sc-err { color:#8a4526; } .sc-err:empty { display:none; } .sc-now .pf-btn, .sc-next { width:100%; min-height:50px; font-size:16px; } .sc-next { margin:12px 0 4px; }
+  .sc-f { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:8px; } .sc-f label, .sc-q { font-size:13px; font-weight:600; color:var(--ink-soft); } .sc-f input { display:block; width:100%; min-height:48px; margin-top:4px; border:1px solid var(--line); border-radius:10px; background:var(--paper); color:var(--ink); font-family:inherit; font-size:19px; font-weight:600; text-align:center; } .sc-f input::placeholder { font-weight:400; color:var(--ink-mute); }
+  .sc-tank { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; margin-top:-4px; } .sc-tank button { min-height:44px; padding:0; border:1px solid var(--line); border-radius:10px; background:var(--paper); font-family:inherit; font-size:16px; font-weight:600; color:var(--ink); cursor:pointer; } .sc-tank .all { grid-column:1/-1; font-size:14.5px; } .sc-tank button[aria-pressed=true] { border-color:var(--moss); background:var(--moss-soft); color:var(--moss); }
+  .sc-rest { display:flex; align-items:center; gap:6px; padding:4px 6px 4px 12px; border-radius:10px; background:var(--moss-soft); font-size:14.5px; } .sc-rest[hidden] { display:none; } .sc-rest > span { flex:1; } .sc-rest .timer-display { position:static; width:58px; height:auto; font-size:19px; } .sc-rest button { min-width:44px; min-height:44px; padding:0 6px; border:none; background:none; font-family:inherit; font-size:14px; font-weight:600; color:var(--moss); cursor:pointer; } .sc-rest .sc-skip { text-decoration:underline; }
+  .sc .set-tools { flex-wrap:wrap; margin:10px 0 12px; } .sc .set-tools button { min-height:38px; } .sc button:focus-visible, .sc input:focus-visible { outline:2px solid var(--moss); outline-offset:2px; }
 
 
   .log-row { display:flex; gap:8px; margin-bottom:10px; }
@@ -752,6 +759,7 @@ const GYM_CONFIG = {"url": "https://gwwgluttupkbmtyjyfme.supabase.co", "key": "s
 <script src="profile.js"></script>
 <script src="onboarding.js"></script>
 <script src="start-weights.js"></script>
+<script src="set-card.js"></script>
 <script src="build-split.js"></script>
 <script src="coach-chat.js"></script>
 <script src="activity-guide.js"></script>

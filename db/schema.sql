@@ -132,6 +132,7 @@ create table if not exists sets (
 );
 create index if not exists sets_activity on sets (activity_id);
 create index if not exists sets_exercise on sets (user_id, exercise, created_at desc);
+alter table sets add column if not exists felt text check (felt in ('barely'));      -- 'barely': too easy to say how many were left
 alter table sets add column if not exists exercise_id text;     -- for databases made before the catalogue
 create index if not exists sets_exercise_id on sets (user_id, exercise_id);
 alter table sets drop constraint if exists sets_exercise_fk;    -- it can be a shared exercise or one of my own; sets_fill_exercise makes sure it's one of them
