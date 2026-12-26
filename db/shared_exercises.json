@@ -2788,5 +2788,156 @@
   "measure": "reps",
   "per": null,
   "load": "one"
+ },
+ {
+  "id": "backpack-row",
+  "aliases": [],
+  "name": "Backpack row",
+  "target": "Upper back",
+  "imgs": null,
+  "caps": null,
+  "cues": [
+   "Hinge at the hips, back flat",
+   "Hold the bag by its sides or straps",
+   "Pull it to your lower ribs",
+   "Lower it slowly"
+  ],
+  "vid": "backpack bent over row form",
+  "yt": "i1insIGkHUc",
+  "svgs": null,
+  "groups": [
+   "back",
+   "upper-back",
+   "lats"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "bag"
+ },
+ {
+  "id": "one-arm-backpack-row",
+  "aliases": [],
+  "name": "One-arm backpack row",
+  "target": "Upper back",
+  "imgs": null,
+  "caps": null,
+  "cues": [
+   "One hand on a sturdy chair, back flat",
+   "Hold the bag by its top handle",
+   "Pull your elbow towards your hip",
+   "Don't twist to lift it"
+  ],
+  "vid": "one arm backpack row",
+  "yt": "puaKVJOY8eg",
+  "svgs": null,
+  "groups": [
+   "back",
+   "upper-back",
+   "lats"
+  ],
+  "measure": "reps",
+  "per": "side",
+  "load": "bag"
+ },
+ {
+  "id": "face-down-y-t-raise",
+  "aliases": [],
+  "name": "Face-down Y and T raises",
+  "target": "Rear shoulders",
+  "imgs": null,
+  "caps": null,
+  "cues": [
+   "Lie face down, forehead near the floor",
+   "Lift your arms in a Y, lower, then a T",
+   "Thumbs point up",
+   "Small and slow, neck relaxed"
+  ],
+  "vid": "prone Y T raise",
+  "yt": "egcK49J5Q-Y",
+  "svgs": null,
+  "groups": [
+   "shoulders",
+   "back",
+   "rear-shoulders",
+   "upper-back"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": null
+ },
+ {
+  "id": "backpack-overhead-press",
+  "aliases": [],
+  "name": "Backpack overhead press",
+  "target": "Front shoulders",
+  "imgs": null,
+  "caps": null,
+  "cues": [
+   "Hold the bag by its sides at chest height",
+   "Tighten your stomach and glutes",
+   "Press straight up without leaning back",
+   "Lower it slowly"
+  ],
+  "vid": "backpack overhead press",
+  "yt": "OCrfqWC0f8I",
+  "svgs": null,
+  "groups": [
+   "shoulders",
+   "arms",
+   "front-shoulders",
+   "triceps"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "bag"
+ },
+ {
+  "id": "backpack-curl",
+  "aliases": [],
+  "name": "Backpack curl",
+  "target": "Biceps",
+  "imgs": null,
+  "caps": null,
+  "cues": [
+   "Hold the bag by its sides or straps",
+   "Elbows stay by your ribs",
+   "Curl up, then lower slowly"
+  ],
+  "vid": "backpack bicep curl",
+  "yt": "mJQ3tiEDa9c",
+  "svgs": null,
+  "groups": [
+   "arms",
+   "biceps"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "bag"
+ },
+ {
+  "id": "pike-push-ups",
+  "aliases": [],
+  "name": "Pike push-ups",
+  "target": "Front shoulders",
+  "imgs": null,
+  "caps": null,
+  "cues": [
+   "Hands and feet on the floor, hips high",
+   "Bend your elbows and lower your head towards the floor, in front of your hands",
+   "Push back up, hips still high",
+   "Too hard? Bend your knees, or put your hands on something sturdy"
+  ],
+  "vid": "pike push up form beginner",
+  "yt": "vz6Ilp2z0aE",
+  "svgs": null,
+  "groups": [
+   "shoulders",
+   "arms",
+   "front-shoulders",
+   "triceps"
+  ],
+  "measure": "reps",
+  "per": null,
+  "load": "body"
  }
 ]

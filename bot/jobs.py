@@ -218,9 +218,13 @@ def parse_alternates(reply, slots, have, types, keep):
 
 def run_alternates(q, coach):
     """{slot: (main exercise, alternates)} for the split just published, or for q["slots"]. One coach call per session, side by side."""
+    import user_profile
     plan, types = plans.live(), {e["id"]: e for e in plans.exercises()}
     keep, only = bool(q.get("keep")), set(q.get("slots") or [])
     days = plan["days"] if only else {q["session"]: plan["days"][q["session"]]} if q.get("session") else {d: plan["days"][d] for d in (plan.get("split") or {}).get("days", plan["days"])}
+    home = usable(types.values(), "home", (user_profile.load().get("home_equipment") or {}).get("items") or [])
+    if all(s["exercise"] in home for ss in days.values() for s in ss if s["stage"] == "main"):      # a split for home only swaps for things that can be done there
+        types = {k: t for k, t in types.items() if k in home}
     todo = {d: [s for s in ss if (not only or s["id"] in only) and (not keep or s.get("alts"))] for d, ss in days.items()}
     s, last = sb.call("GET", sb.mine("last_sets", "select=exercise_id,set_no,weight_kg,reps,seconds,day&order=exercise_id,set_no"))
     if s != 200:
@@ -238,13 +242,28 @@ def run_alternates(q, coach):
     with ThreadPoolExecutor(3) as ex:
         for f in [ex.submit(contextvars.copy_context().run, one, d) for d in todo if todo[d]]:       # each thread works for the same person
             out.update(f.result())
+    for s in (s for ss in todo.values() for s in ss):
+        add_no_bag(s, out, types, {x["exercise"] for x in next(ss for ss in days.values() if s in ss)})
     return out
+
+
+def add_no_bag(s, out, types, have):
+    """A backpack exercise always has a version that needs nothing, first in line on the swap button."""
+    ex = NO_BAG.get(s["exercise"])
+    if ex not in types or ex in have:
+        return
+    was = out.get(s["id"], (s["exercise"], []))[1]
+    n = re.match(r"\d+", s.get("detail") or "")
+    mine = next((a for a in was if a["exercise"] == ex), {"exercise": ex, "log": True, "detail": write_sr(int(n[0]) if n else 3, 6, 12, types[ex], "main")})
+    out[s["id"]] = (s["exercise"], [mine] + [a for a in was if a["exercise"] != ex][:2])
 
 
 # ---------------------------------------------------------------- a split from their answers
 MAINS = {30: 3, 45: 4, 60: 5, 90: 6}                        # minutes -> main exercises
 START = {"machines": "machines", "dumbbells": "dumbbells", "home": "no equipment, just things at home", "unsure": "not sure"}
 GYM_ONLY = {"rowing-machine", "brisk-treadmill-walk", "stationary-bike", "dead-hang"}      # need something, though they have no load
+# what a backpack exercise swaps for when there is no bag. A curl has nothing: it is skipped
+NO_BAG = {"backpack-row": "face-down-y-t-raise", "one-arm-backpack-row": "face-down-y-t-raise", "backpack-overhead-press": "pike-push-ups"}
 KIT = {"dumbbells": {"hands", "one"}, "kettlebells": {"one"}, "bands": {"band"}}
 
 
@@ -252,7 +271,7 @@ def usable(exercises, start, kit):
     """The exercises they can do where they train: everything in a gym, at home only what needs nothing or what they have."""
     if start != "home":
         return {e["id"] for e in exercises}
-    loads_ok = {None, "body"}.union(*(KIT.get(k, set()) for k in kit))
+    loads_ok = {None, "body", "bag"}.union(*(KIT.get(k, set()) for k in kit))
     out = GYM_ONLY - ({"dead-hang"} if "pull_up_bar" in kit else set())
     return {e["id"] for e in exercises if e.get("load") in loads_ok and e["id"] not in out}
 
