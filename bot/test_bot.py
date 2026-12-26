@@ -861,6 +861,7 @@ class PaidApi(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "without answering"):
             self.go(self.llm.CAREFUL, files={"a.md": "x"})
 
+    @unittest.mock.patch("sb.PRODUCTION", False)               # whichever .env is on this machine
     def test_the_developer_version_uses_claude_code(self):
         import claude_code, sb
         run, env, got = claude_code.run, dict(sb.ENV), []
