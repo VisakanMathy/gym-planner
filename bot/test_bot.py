@@ -6,8 +6,8 @@ import datetime as dt, json, pathlib, sys, tempfile, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).parent)]
 import actions, loads, nudge, texts
 
-NAMES = ("coach chat new-split sources review nudge fit fit-gym fit-other injuries progression routine alternates alternates-new alternates-keep "
-         "suggestions form-goal form-injury apply calendar waiting weekly guide-rules guide-check").split()
+NAMES = ("coach chat new-split sources review nudge fit fit-gym fit-other injuries progression routine routine-activity alternates alternates-new alternates-keep "
+         "split suggestions form-goal form-injury apply calendar waiting weekly guide-rules guide-check").split()
 TEXTS = {n: f"[{n}]" for n in NAMES} | {"alternates": "[alternates] {what}"}       # stand-ins: the real ones are in the database
 texts._got, texts._at = TEXTS, float("inf")
 
@@ -194,6 +194,177 @@ class Routine(unittest.TestCase):
             jobs.parse_routine("[]", q, set())
 
 
+class Split(unittest.TestCase):
+    EX = [{"id": "leg-press", "name": "Leg press", "load": "plates", "groups": ["legs"]}, {"id": "split-squat", "name": "Split squat", "load": "body", "per": "leg", "groups": ["legs", "chest"]}, {"id": "plank", "name": "Plank", "load": None, "measure": "sec"},
+          {"id": "calf-raise", "name": "Calf raise", "load": "hands"}, {"id": "rowing-machine", "name": "Rowing machine", "load": None, "measure": "min"}]
+    Q = {"days": "1", "mins": "30", "start_on": "machines"}
+    LIVE = {"days": {}}
+
+    def reply(self, n=1, **more):
+        return json.dumps({"name": "Runner", "goal": "Run further", "why": ["Because."], "sessions": [{"name": "A", "helps": "Calves for running", "warmup": [{"exercise": "plank", "n": 1, "lo": 20, "hi": 20}],
+            "main": [{"exercise": "leg-press", "n": 3, "lo": 8, "hi": 12, "weight": {"now": {"plates_kg": 100}}}, {"exercise": "made-up", "n": 3, "lo": 8}, {"exercise": "split-squat", "n": 2, "lo": 8, "hi": 10, "tip": "2 left"}], **more}] * n})
+
+    def build(self, replies, q=None, live=None, still=lambda: True):
+        import jobs, plans
+        saved, asked, say = [], [], iter(replies)
+        with unittest.mock.patch.multiple(plans, live=lambda: live or self.LIVE, exercises=lambda: self.EX), \
+             unittest.mock.patch.object(actions, "put_draft", lambda p: saved.append(p) or "d1"):
+            out = jobs.do("split", q or self.Q, lambda p: asked.append(p) or next(say), still)
+        return out, saved[0], asked
+
+    def test_a_first_split(self):
+        out, p, asked = self.build([self.reply()])
+        k = p["day_order"][0]
+        self.assertEqual(out, {"draft": "d1"})
+        self.assertEqual([(s["stage"], s["exercise"], s["detail"]) for s in p["days"][k]], [("warmup", "plank", "20 sec"), ("main", "leg-press", "3 x 8-12"), ("main", "split-squat", "2 x 8-10 each leg")])
+        self.assertFalse(any(s.get("startW") for s in p["days"][k]))          # a weight it made up is left out
+        self.assertEqual((p["helps"], p["why"], p["no_days"], p["built"]), ({k: "Calves for running"}, ["Because."], True, p["edited_at"]))
+        self.assertIn("Sessions a week: 1", asked[0])
+
+    def test_told_what_was_wrong_then_gives_up(self):
+        _, _, asked = self.build(["sorry", self.reply()])
+        self.assertIn("couldn't be used", asked[1])
+        with self.assertRaises(ValueError):
+            self.build([self.reply(2), self.reply(3)])
+
+    def test_a_session_with_no_upper_body_is_asked_again_once(self):
+        with unittest.mock.patch.object(self, "EX", [{**e, "groups": ["legs"]} for e in self.EX]):
+            out, _, asked = self.build([self.reply(), self.reply()])
+        self.assertIn("no upper-body work", asked[1]); self.assertEqual((len(asked), out), (2, {"draft": "d1"}))
+
+    def test_rebuilding_keeps_weights_and_days(self):
+        live = {"days": {"a": [{"id": "a:leg-press", "stage": "main", "exercise": "leg-press", "startW": "80kg → aim 90kg"}]}, "split": {"name": "Old", "days": ["a"]}}
+        _, p, _ = self.build([self.reply()], live=live)
+        self.assertEqual([s.get("startW") for s in p["days"][p["day_order"][0]]], [None, "80kg → aim 90kg", None])
+        self.assertFalse(p["no_days"])
+
+    def test_at_home(self):
+        import jobs
+        self.assertEqual(jobs.usable(self.EX, "home"), {"split-squat", "plank"})
+        self.assertEqual(len(jobs.usable(self.EX, "machines")), 5)
+        with self.assertRaises(ValueError):                                   # only one main exercise is left without the machine
+            self.build([self.reply(), self.reply()], {**self.Q, "start_on": "home"})
+
+    def test_a_backpack_exercise_swaps_for_one_that_needs_nothing(self):
+        import jobs
+        types = {e["id"]: e for e in json.loads((actions.REPO / "db/shared_exercises.json").read_text())}
+        self.assertTrue({"backpack-row", "pike-push-ups"} <= jobs.usable(types.values(), "home"))
+        out = {}
+        for ex in ("backpack-row", "backpack-overhead-press", "backpack-curl", "push-ups"):
+            jobs.add_no_bag({"id": ex, "exercise": ex, "detail": "2 x 8-12"}, out, types, set())
+        self.assertEqual({k: [(a["exercise"], a["detail"]) for a in v[1]] for k, v in out.items()},
+                         {"backpack-row": [("face-down-y-t-raise", "2 x 6-12")], "backpack-overhead-press": [("pike-push-ups", "2 x 6-12")]})
+        out = {"r": ("backpack-row", [{"exercise": "push-ups"}, {"exercise": "face-down-y-t-raise", "detail": "3 x 8"}])}
+        jobs.add_no_bag({"id": "r", "exercise": "backpack-row"}, out, types, set())
+        self.assertEqual([a["exercise"] for a in out["r"][1]], ["face-down-y-t-raise", "push-ups"])
+        out = {}                                                              # already in the session: not offered as a swap
+        jobs.add_no_bag({"id": "r", "exercise": "backpack-row"}, out, types, {"face-down-y-t-raise"})
+        self.assertEqual(out, {})
+
+    def test_a_home_split_only_swaps_for_home_exercises(self):
+        import jobs, plans, sb
+        ex = [{**e, "measure": "reps"} for e in self.EX] + [{"id": "push-ups", "name": "Push-ups", "load": "body"}]
+        for first, want in (("split-squat", ["push-ups"]), ("leg-press", ["calf-raise", "push-ups"])):
+            live = {"days": {"a": [{"id": "a:x", "stage": "main", "exercise": first, "detail": "3 x 8"}]}}
+            reply = json.dumps([{"slot": "a:x", "alts": [{"exercise": e, "n": 3, "lo": 8, "hi": 8} for e in ("calf-raise", "push-ups")]}])
+            with unittest.mock.patch.multiple(plans, live=lambda: live, exercises=lambda: ex), \
+                 unittest.mock.patch.object(sb, "call", lambda *a, **k: (200, [])), unittest.mock.patch.object(sb, "mine", lambda *a: ""), \
+                 unittest.mock.patch.object(jobs.texts, "text", lambda *a, **k: ""):
+                out = jobs.run_alternates({}, lambda p: reply)
+            self.assertEqual([a["exercise"] for a in out["a:x"][1]], want)
+
+    def test_withdrawn_or_bad_answers_save_nothing(self):
+        import jobs
+        with self.assertRaises(RuntimeError):
+            self.build([self.reply()], still=lambda: False)
+        for q in ({}, {"days": 9, "mins": 30}, {"days": 3, "mins": 10}):
+            with self.assertRaises(ValueError):
+                jobs.answers(q)
+
+
+class BarelyFelt(unittest.TestCase):
+    def test_the_coach_is_told(self):
+        import importlib.util, jobs                    # bot/bot.py, not the bot/ folder
+        spec = importlib.util.spec_from_file_location("coach_bot", pathlib.Path(__file__).parent / "bot.py")
+        bot = importlib.util.module_from_spec(spec); spec.loader.exec_module(bot)
+        s = {"weight_kg": 20, "reps": 12, "seconds": None, "reps_in_tank": None, "felt": "barely"}
+        self.assertEqual((jobs.fmt(s), bot.fmt_set(s)), ("20kg x 12 (barely felt it)", "20kgx12 (barely felt it)"))
+        self.assertNotIn("felt", jobs.fmt({**s, "felt": None}) + bot.fmt_set({**s, "felt": None, "reps_in_tank": 2}))
+
+
+class Swaps(unittest.TestCase):
+    def test_the_coach_is_told_and_pain_is_never_pushed(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("coach_bot", pathlib.Path(__file__).parent / "bot.py")
+        bot = importlib.util.module_from_spec(spec); spec.loader.exec_module(bot)
+        live = {"days": {"a": [{"id": f"a:{x}", "exercise": x, "stage": "main", "detail": "3 x 8"} for x in ("squat", "row", "curl")]}}
+        a = {"id": "1", "day": "2026-12-26", "type": "gym", "session_key": "a", "data": {"swaps": {
+            "a:squat": {"to": "leg-press", "why": "hard"}, "a:row": {"out": True, "why": "hurts"}, "a:curl": 1, "a:gone": {"did": []}}}}
+        with unittest.mock.patch.object(bot.plans, "live", return_value=live), unittest.mock.patch.object(bot.sb, "call", return_value=(200, [])), unittest.mock.patch.object(bot.sb, "mine", return_value=""):
+            text = bot.session_detail(a)
+        self.assertIn("- [a:squat] they swapped squat for leg-press today: too hard", text)
+        self.assertIn("- [a:row] they left out row today: it hurts", text)
+        self.assertTrue(text.endswith("(skipped): curl"))
+        ops = [{"op": "set", "slot": "a:row", "field": "startW", "value": 1}, {"op": "swap", "slot": "a:row", "exercise": "row"},
+               {"op": "swap", "slot": "a:row", "exercise": "band-row"}, {"op": "set", "slot": "a:curl", "field": "prog", "value": "x"}]
+        got = bot.swap_ops(ops, bot.swaps_today(a), {"a:row": "row", "a:curl": "curl"})
+        self.assertEqual(got, [{**ops[2], "was": "row"}, ops[3]])
+
+
+class ActivitySession(unittest.TestCase):
+    def test_warmup_and_cooldown(self):
+        import jobs
+        live = {"days": {"lower": [{"stage": "warmup", "exercise": "hip-circles"}, {"stage": "main", "exercise": "squat"}]}}
+        text = jobs.ask_activity({"name": "Football", "level": "casual"}, live, {"warmup": [{"exercise": "cat-cow"}]})
+        self.assertTrue(all(x in text for x in ("ACTIVITY: Football", "hip-circles", "asked you to replace", "cat-cow")))
+        self.assertNotIn("squat", text)
+        ids = {"hip-circles", "calf-stretch"}
+        out = jobs.parse_activity('Here: {"warmup":[{"exercise":"hip-circles","detail":"x 8","why":"w"},{"exercise":"made-up"}],"cooldown":[{"exercise":"calf-stretch"}]}', ids)
+        self.assertEqual([[x["exercise"] for x in out[p]] for p in ("warmup", "cooldown")], [["hip-circles"], ["calf-stretch"]])
+        for bad in ("sorry", '{"warmup":[{"exercise":"hip-circles"}]}'):
+            with self.assertRaises(ValueError):
+                jobs.parse_activity(bad, ids)
+
+    def test_recording_goes_to_the_session_at_that_time(self):
+        import garmin_sync as g
+        app = lambda i, at, mins, t="run", st="done", ext=None: {"id": i, "type": t, "started_at": f"2026-12-26T{at}:00+00:00", "duration_min": mins, "status": st, "external_id": ext}
+        rec = lambda at, mins=30, t="run": {"external_id": "9", "type": t, "started_at": f"2026-12-26T{at}:00Z", "duration_min": mins}
+        evening = app("e", "18:00", 50)
+        self.assertEqual(g.app_session(rec("18:10"), [evening]), (evening, False))
+        self.assertEqual(g.app_session(rec("08:00"), [evening]), (None, False))              # this morning's
+        self.assertEqual(g.app_session(rec("18:10", t="cycle"), [evening]), (None, False))   # another sport
+        self.assertEqual(g.app_session(rec("18:10"), [app("e", "18:00", 50, ext="8")]), (None, False))
+        self.assertEqual(g.app_session(rec("18:10"), [app("o", "18:00", None, st="in_progress")]), (None, True))
+        self.assertEqual(g.app_session(rec("08:00"), [app("o", "18:00", None, st="in_progress")]), (None, False))
+        linked = app("l", "12:00", 5, ext="9")
+        self.assertEqual(g.app_session(rec("18:10"), [evening, linked]), (linked, False))    # stays where it was
+
+    def test_linking_keeps_the_warmup_and_takes_the_recordings_numbers(self):
+        import garmin_sync as g
+        sent, m = [], unittest.mock
+        with m.patch.object(g.sb, "call", lambda *a, **k: (sent.append(a), (204, None))[1]):
+            g.link({"id": "e", "day": "2026-12-26", "type": "run", "avg_hr": None, "data": {"items": [1]}},
+                   {"external_id": "9", "type": "run", "title": "Run", "avg_hr": 150, "distance_km": 5.0, "duration_min": 25.0, "data": {"garmin": {"x": 1}}},
+                   "aaaaaaaa-0000-0000-0000-000000000001", [{"id": "copy", "source": "garmin"}], False)
+        self.assertEqual(sent[0][2], {"external_id": "9", "avg_hr": 150, "distance_km": 5.0, "duration_min": 25.0, "data": {"items": [1], "garmin": {"x": 1}}})
+        self.assertEqual((sent[1][0], "id=eq.copy" in sent[1][1], len(sent)), ("DELETE", True, 2))
+
+    def test_review_waits_for_the_recording(self):
+        import importlib.util                          # bot/bot.py, not the bot/ folder
+        spec = importlib.util.spec_from_file_location("coach_bot", pathlib.Path(__file__).parent / "bot.py")
+        bot = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bot)
+        now, m = dt.datetime.now(dt.timezone.utc), unittest.mock
+        a = {"source": "app", "type": "run", "external_id": None, "started_at": (now - dt.timedelta(hours=1)).isoformat(), "duration_min": 40}
+        with m.patch.object(bot.sb, "mine", lambda *x: ""), m.patch.object(bot.sb, "call", lambda *x: (200, [{"id": 1}])):
+            self.assertTrue(bot.waits_for_watch(a))
+            self.assertFalse(bot.waits_for_watch({**a, "external_id": "9"}))
+            self.assertFalse(bot.waits_for_watch({**a, "type": "gym"}))
+            self.assertFalse(bot.waits_for_watch({**a, "started_at": (now - dt.timedelta(hours=5)).isoformat()}))
+        with m.patch.object(bot.sb, "mine", lambda *x: ""), m.patch.object(bot.sb, "call", lambda *x: (200, [])):
+            self.assertFalse(bot.waits_for_watch(a))
+
+
 class Alternates(unittest.TestCase):
     TYPES = {"press": {"measure": "reps", "load": "hands"}, "plank": {"measure": "sec"}, "lunge": {"measure": "reps", "per": "leg", "load": "one"},
              "dead-bug": {"measure": "reps", "per": "side"}, "push-ups": {"measure": "reps", "load": "body"}}
@@ -212,8 +383,8 @@ class Alternates(unittest.TestCase):
         for bad, load in (({"dumbbell_kg": 40}, "hands"), ("40kg", "hands"), ({"band": "pink"}, "band"), ({"stack_kg": 900}, "stack")):
             with self.assertRaises(ValueError):
                 p(bad, {}, load)
-        self.assertEqual(set(loads.LOADS), {e["load"] for e in json.loads((actions.REPO / "drafts/exercise-types.json").read_text()).values() if e["load"]}
-                         if (actions.REPO / "drafts/exercise-types.json").exists() else set(loads.LOADS))
+        self.assertEqual(p({"in_bag_kg": 4}, {"in_bag_kg": 5}, "bag"), "4kg → aim 5kg")
+        self.assertEqual(set(loads.LOADS), {e["load"] for e in json.loads((actions.REPO / "db/shared_exercises.json").read_text()) if e["load"]} | {"band"})
 
     def test_coach_must_name_the_weight(self):
         ex = [{"id": "press", "load": "hands"}]
@@ -273,6 +444,7 @@ class UserProfile(unittest.TestCase):
         import user_profile
         self.assertEqual(user_profile.view(self.OLD)["injuries"], [{"kind": "injury", "name": "Knee"}])
         self.assertNotIn("_updated_at", user_profile.view(self.OLD))
+        self.assertNotIn("home_equipment", user_profile.view({**self.OLD, "home_equipment": {"items": ["bands"]}}))      # removed, but still saved on older profiles
 
 
 def person(goals=("run", "gym"), **run):
@@ -747,6 +919,7 @@ class PaidApi(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "without answering"):
             self.go(self.llm.CAREFUL, files={"a.md": "x"})
 
+    @unittest.mock.patch("sb.PRODUCTION", False)               # whichever .env is on this machine
     def test_the_developer_version_uses_claude_code(self):
         import claude_code, sb
         run, env, got = claude_code.run, dict(sb.ENV), []

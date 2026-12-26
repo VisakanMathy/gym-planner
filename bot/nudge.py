@@ -133,7 +133,7 @@ def findings(activities, sets, today, leg_days=frozenset({"lower"}), leg_slots=f
                         "Rulebook 5.1: no heavy legs within 48h before football or a key run.")
         if a["type"] == "gym":
             ss = [s for s in by_act.get(a["id"], []) if s.get("reps") is not None]
-            rir = [s["reps_in_tank"] for s in ss if s.get("reps_in_tank") is not None]
+            rir = [5 if s.get("felt") else s["reps_in_tank"] for s in ss if s.get("felt") or s.get("reps_in_tank") is not None]
             if len(rir) >= 3 and min(rir) >= 4:
                 add(f"easygym:{a['id']}", "too little",
                     f"Gym on {day}: every set logged with {min(rir)}+ reps in the tank. Rulebook 2: upper 1-3, lower 2-3; "
@@ -171,7 +171,7 @@ def fetch(today, days=35):
     gym = [a["id"] for a in acts if a["type"] == "gym" and (today - d(a["day"])).days < NEW_DAYS]
     sets = []
     if gym:
-        s, sets = sb.call("GET", sb.mine("sets", "select=activity_id,slot,exercise,reps,weight_kg,reps_in_tank,note"
+        s, sets = sb.call("GET", sb.mine("sets", "select=activity_id,slot,exercise,reps,weight_kg,reps_in_tank,felt,note"
                                  f"&activity_id=in.({','.join(gym)})"))
         if s != 200:
             raise RuntimeError(f"Supabase {s}: {sets}")

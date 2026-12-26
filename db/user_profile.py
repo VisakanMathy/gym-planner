@@ -1,4 +1,4 @@
-"""A user's profile, from the database (the only copy): the `profile` row (about me, home equipment, and the coach's own
+"""A user's profile, from the database (the only copy): the `profile` row (about me, and the coach's own
 notes) plus their activities, goals and injuries.
 
     .venv/bin/python db/user_profile.py        # print it the way the coach sees it
@@ -15,7 +15,8 @@ FIELDS = {   # what may be changed; `activity` on a goal stands for activity_id
     "activities": {"name", "status", "often", "days", "months", "level", "details", "garmin_types", "coach"},
     "goals": {"position", "activity", "goal", "due", "lifts"},
     "injuries": {"kind", "name", "side", "since", "severity", "flares", "triggers", "exercises", "gap", "coach"}}
-HIDE = {"id", "user_id", "activity_id", "guide_id", "created_at", "updated_at"}
+GONE = {"home_equipment"}      # a removed feature: older profiles still have it saved, and the coach isn't shown it
+HIDE = {"routine", "id", "user_id", "activity_id", "guide_id", "created_at", "updated_at"}
 
 
 class Bad(ValueError):
@@ -50,7 +51,7 @@ def view(doc):
     """What the coach reads: no ids or timestamps, and nothing that's empty."""
     full = lambda d: {k: v for k, v in d.items() if v not in (None, "", [], {})}
     return full({k: [full({f: v for f, v in x.items() if f not in HIDE}) for x in v] if k in TABLES else v
-                 for k, v in doc.items() if not k.startswith("_")})
+                 for k, v in doc.items() if not k.startswith("_") and k not in GONE})
 
 
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -141,6 +142,8 @@ def changes(old, new):
                         raise Bad(f"{d['key']} is already in the profile")
                 out.append((table, None, d, None))
     data = lambda d: {k: v for k, v in d.items() if k not in TABLES and not k.startswith("_")}
+    if any(old.get(k) != new.get(k) for k in ("health", "setup")):
+        raise Bad("only the person can change what they share, or their setup")
     if data(old) != data(new):
         out.append(("profile", None, data(new), old["_updated_at"]))
     return out

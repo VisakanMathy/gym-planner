@@ -1,12 +1,14 @@
-// My profile: cards that edit in place (about me, activities, home equipment). Goals, injuries and improvements are in the Coach
+// My profile: cards that edit in place (about me, activities). Goals, injuries and improvements are in the Coach
 // tab (coach-chat.js), with their forms and saving here. Inside an open
 // card everything is on show; the pencil on a row turns that row into its form.
-// About me and equipment live in the `profile` row; the rest are rows of profile_activities, profile_goals, profile_injuries.
+// About me lives in the `profile` row; the rest are rows of profile_activities, profile_goals, profile_injuries.
 // `coach` on a row is the coach's part: shown here, never written from here (the database refuses it).
-/* global db, esc, toast, ask, view:writable, setTabs, showPicker, pickTo:writable, renderPicks, EXERCISES, lastSets, MY_ACTS:writable, activityKey, exKey, LOADS, PENCIL, ICON, slugify, todayISO, backIcon, coachAt:writable, coachBody, onChat, redrawTop, CI, showCoach */
+/* global db, esc, toast, ask, view:writable, setTabs, showPicker, pickTo:writable, renderPicks, EXERCISES, lastSets, MY_ACTS:writable, activityKey, exKey, LOADS, PENCIL, ICON, slugify, todayISO, backIcon, coachAt:writable, coachBody, onChat, redrawTop, CI, showCoach, renderSetup */
 
 const PF = {   // what's stored -> what I read
   exp: [['new','New to it'],['under_a_year','Under a year'],['1_to_3_years','1 to 3 years'],['over_3_years','Over 3 years']],
+  conf: [['new','Just starting'],['basics','I know the basics'],['confident','Confident']],
+  start: [['machines','Machines'],['dumbbells','Dumbbells'],['home','No equipment, just things at home'],['unsure','Not sure']],
   wUnit: [['kg','kg'],['lb','lb'],['stone','st, lb']], hUnit: [['ft_in','ft, in'],['cm','cm']],
   status: [['active','Actively in life'],['wanted','Want to add to life'],['inactive','Not actively in life']],
   often: [['most_days','Most days'],['few_a_week','2 to 3 a week'],['weekly','Weekly'],['monthly','About monthly'],['yearly','A trip a year'],['seasonal','Seasonal'],['','Not sure']],
@@ -20,13 +22,12 @@ const PF = {   // what's stored -> what I read
   flares: [['most_days','Most days'],['weekly','Weekly'],['monthly','Monthly'],['rarely','Rarely'],['not_any_more','Not any more']],
   triggers: ['Running','Jumping','Squatting','Bending','Sitting','Pushing','Pulling','Overhead','Gripping'].map(t => [t.toLowerCase(),t]),
   gap: [['slight','Slight'],['clear','Clear'],['large','Large']],
-  items: [['dumbbells','Dumbbells'],['kettlebells','Kettlebells'],['bands','Resistance bands'],['pull_up_bar','Pull-up bar'],['bench','Bench']],
 };
 const pfName = (list, v) => PF[list].find(x => x[0] === (v ?? ''))?.[1] || '';
 
 // open: which cards are open; forms: what's being typed, per card. Forms are kept when I
 // look at another screen and come back; only Save and Cancel end them.
-let pf = { row:null, about:{}, kit:{}, acts:[], goals:[], issues:[], open:{ acts:true }, forms:{}, busy:false };
+let pf = { row:null, about:{}, acts:[], goals:[], issues:[], open:{ acts:true }, forms:{}, busy:false };
 
 async function loadProfile(){
   const [p, a, g, i] = await Promise.all([
@@ -36,7 +37,7 @@ async function loadProfile(){
     db.from('profile_injuries').select('*').order('created_at').order('id'),
   ]);
   const err = [p,a,g,i].find(x => x.error)?.error; if(err) return err;
-  pf.row = p.data[0] || null; pf.about = pf.row?.data.about || {}; pf.kit = pf.row?.data.home_equipment || {};
+  pf.row = p.data[0] || null; pf.about = pf.row?.data.about || {};
   pf.acts = a.data; pf.goals = g.data; pf.issues = i.data;
   MY_ACTS = PF.status.flatMap(([s]) => withGoals(pf.acts, pf.goals).filter(x => x.status === s)); schedAt = 0;      // the days or goals may have changed, so Train reads the schedule again; what "Log an activity" offers
 }
@@ -45,7 +46,6 @@ async function showProfile(){
   document.getElementById('root').innerHTML = '<div class="loading">Loading&hellip;</div>';
   const err = await loadProfile(); if(view !== 'profile') return;
   if(err){ document.getElementById('root').innerHTML = `<div class="empty">Couldn't load your profile.<br>${esc(err.message)}</div>`; return; }
-  if(pfNew() && !pf.forms.about){ pf.open = { about:true }; pfEditAbout(); return; }
   renderProfile(); pfWait();
 }
 // The coach fills in its part of an injury or improvement after it's added or changed (bot/issues.py): look for it now and then
@@ -67,7 +67,6 @@ async function pfLook(n){
 }
 // the screens these forms are on: the profile, and the Coach tab's own pages (not a conversation)
 const pfOn = () => view === 'profile' || (view === 'coach' && coachAt.page !== 'chat');
-const pfNew = () => !pf.about.weight_kg && !pf.acts.length && !pf.goals.length && !pf.issues.length;
 
 // ---------------------------------------------------------------- pieces
 const pfIcon = open => `<svg class="pf-turn${open ? ' on' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
@@ -101,6 +100,10 @@ function pfToggle(card){ pf.open[card] = !pf.open[card]; renderProfile(); }
 async function pfTrySave(card, save){
   const m = pfMissing(card); if(m) return toast(m, true);
   if(pf.busy) return;
+  if(card === 'issues' && pf.forms.issues.kind === 'injury' && !pfHealthOn()){
+    if(!await pfAskHealth()) return;
+    const err = await pfSetHealth(true); if(err) return toast('Not saved: ' + err.message, true);
+  }
   pf.busy = true;
   try {
     const job = pf.forms[card].job, err = await save(pf.forms[card]);
@@ -111,9 +114,11 @@ async function pfTrySave(card, save){
   } catch(e){ toast('Not saved: ' + e.message, true); }
   finally { pf.busy = false; if(pfOn()){ renderProfile(); pfWait(); } }
 }
-function pfMissing(card){
+function pfMissing(card, step){                           // step: which setup screen (onboarding.js)
   const f = pf.forms[card]; if(!f) return '';
-  if(card === 'about') return pfWeight(f) == null ? `Add your weight, e.g. ${{ kg:'70', lb:'154', stone:'11 stone 2' }[f.wUnit]}` : pfHeight(f) == null ? `Add your height, e.g. ${f.hUnit === 'cm' ? '175' : '5 feet 9'}` : '';
+  const typed = (...boxes) => boxes.some(k => String(f[k] || '').trim());
+  if(card === 'ob') return step === 'injury' && f.hurt === 'yes' ? (!f.hurtName.trim() ? 'Give it a name' : f.severity ? '' : 'Say how bad it is') : step === 'about' && f.health && typed('weight', 'st', 'lbs') && pfWeight(f) == null ? 'Check your weight' : '';
+  if(card === 'about') return typed('weight', 'st', 'lbs') && pfWeight(f) == null ? `Check your weight, e.g. ${{ kg:'70', lb:'154', stone:'11 stone 2' }[f.wUnit]}` : typed('height', 'ft', 'inch') && pfHeight(f) == null ? `Check your height, e.g. ${f.hUnit === 'cm' ? '175' : '5 feet 9'}` : '';
   if(card === 'acts'){
     if(pf.adding){
       if(!f.name.trim()) return 'Say which activity it is';
@@ -130,20 +135,19 @@ function pfMissing(card){
   }
   if(card === 'issues') return f.kind === 'injury' ? (!f.name.trim() ? 'Give it a name' : !f.severity ? 'Say how bad it is' : !f.flares ? 'Say how often it flares up' : f.otherTrigger != null && !f.otherTrigger.trim() ? 'Say what else sets it off' : '')
     : f.kind === 'improvement' ? (f.name.trim() ? '' : 'Give it a name') : !['left','right'].includes(f.side) ? 'Say which side is weaker' : !f.exercises.length ? 'Choose where you notice it' : '';
-  return card === 'kit' && f.items.includes('bands') && f.bands.some(b => b.name.trim() && String(b.kg ?? '').trim() && !(pfNum(b.kg) > 0)) ? 'Check the band weights' : '';
+  return '';
 }
 
 // ---------------------------------------------------------------- the page
 function renderProfile(){
+  if(view === 'setup') return renderSetup();
   const at = document.activeElement?.id, y = window.scrollY, root = document.getElementById('root');
   if(view === 'coach') root.innerHTML = coachBody();
   else if(pf.adding){ root.innerHTML = pfAddActivity(); }
   else {
-    const fresh = pfNew();
-    root.innerHTML = `<div class="pf"><div class="pf-top"><h1 class="ex-name">${fresh ? 'Set up your profile' : 'My profile'}</h1><p>${fresh ? 'About me and one activity are enough to start.' : 'What the coach plans around.'}</p></div>
-      ${pfCard('about', 'About me', pfAboutSum() || 'The basics, so advice fits you.', pfAbout, !pf.about.weight_kg && 'Start here')}
-      ${pfCard('acts', 'Activities', pfActSum() || 'Any sport or exercise you do.', pfActs, !pf.acts.length && 'Add')}
-      ${pfCard('kit', 'Home equipment', pfKitSum() || 'Optional. The coach assumes you have a gym.', pfKit, !pf.kit.items?.length && 'Add')}${intsRow()}</div>`;
+    root.innerHTML = `<div class="pf"><div class="pf-top"><div><h1 class="ex-name">My profile</h1><p>What the coach plans around.</p></div>${settingsCog()}</div>
+      ${pfCard('about', 'About me', pfAboutSum() || 'The basics, so advice fits you.', pfAbout, !pfAboutSum() && 'Add')}
+      ${pfCard('acts', 'Activities', pfActSum() || 'Any sport or exercise you do.', pfActs, !pf.acts.length && 'Add')}</div>`;
   }
   window.scrollTo(0, y);
   if(at) document.getElementById(at)?.focus({ preventScroll:true });
@@ -182,19 +186,19 @@ function pfHeight(f){
 const pfUnits = () => ({ w: pf.about.weight_unit || 'kg', h: pf.about.height_unit || 'cm' });
 const pfWeightText = () => { const u = pfUnits().w, t = pfShowWeight(pf.about.weight_kg, u); return t && (u === 'stone' ? t : t + ' ' + u); };
 const pfHeightText = () => { const u = pfUnits().h, t = pfShowHeight(pf.about.height_cm, u); return t && (u === 'cm' ? t + ' cm' : t); };
-const pfAboutSum = () => [pfWeightText(), pfHeightText(), pf.about.city].filter(Boolean).join(', ');
+const pfAboutSum = () => [pfWeightText(), pfHeightText(), pf.about.city].filter(Boolean).join(', ') || pf.about.name || pfName('conf', pf.about.gym_confidence);
 function pfAbout(){
-  if(!pf.forms.about) return pfFacts([['Name', pf.about.name], ['Weight', pfWeightText()], ['Height', pfHeightText()], ['City', pf.about.city], ['Gym experience', pfName('exp', pf.about.gym_experience)]])
-    + pfBtn(pf.about.weight_kg ? 'Edit' : 'Add', 'pfEditAbout()');
+  if(!pf.forms.about) return pfFacts([['Name', pf.about.name], ['Weight', pfWeightText()], ['Height', pfHeightText()], ['City', pf.about.city], ['Confidence in the gym', pfName('conf', pf.about.gym_confidence)], ['Gym experience', pfName('exp', pf.about.gym_experience)], ['Health details', pfHealthOn() ? 'The coach can use them' : 'Not shared']])
+    + pfBtn(pfAboutSum() ? 'Edit' : 'Add', 'pfEditAbout()') + `<button type="button" class="pf-remove" onclick="pfFlipHealth()">${pfHealthOn() ? 'Stop sharing health details' : 'Share health details'}</button>`;
   const c = 'about', stone = pf.forms.about.wUnit === 'stone', ft = pf.forms.about.hUnit === 'ft_in', num = 'inputmode="decimal"';
   return `${pfInput(c, 'name', 'Name', 'maxlength="60" placeholder="What should the coach call you?"')}
-    <div class="pf-row">${stone ? pfInput(c, 'st', 'Stone', num + ' placeholder="11"') + pfInput(c, 'lbs', 'Pounds', num + ' placeholder="2"') : pfInput(c, 'weight', 'Weight', num + ' placeholder="e.g. 70"')}${pfSelect(c, 'wUnit', 'Weight in', PF.wUnit)}</div>
-    <div class="pf-row">${ft ? pfInput(c, 'ft', 'Feet', num + ' placeholder="5"') + pfInput(c, 'inch', 'Inches', num + ' placeholder="9"') : pfInput(c, 'height', 'Height', num + ' placeholder="e.g. 175"')}${pfSelect(c, 'hUnit', 'Height in', PF.hUnit)}</div>
-    ${pfInput(c, 'city', 'City', 'maxlength="60" placeholder="Optional"')}${pfSelect(c, 'exp', 'Gym experience', PF.exp)}${pfSaveRow(c, 'pfSaveAbout')}`;
+    ${!pfHealthOn() ? '' : `<div class="pf-row">${stone ? pfInput(c, 'st', 'Stone', num + ' placeholder="11"') + pfInput(c, 'lbs', 'Pounds', num + ' placeholder="2"') : pfInput(c, 'weight', 'Weight', num + ' placeholder="e.g. 70"')}${pfSelect(c, 'wUnit', 'Weight in', PF.wUnit)}</div>
+    <div class="pf-row">${ft ? pfInput(c, 'ft', 'Feet', num + ' placeholder="5"') + pfInput(c, 'inch', 'Inches', num + ' placeholder="9"') : pfInput(c, 'height', 'Height', num + ' placeholder="e.g. 175"')}${pfSelect(c, 'hUnit', 'Height in', PF.hUnit)}</div>`}
+    ${pfInput(c, 'city', 'City', 'maxlength="60" placeholder="Optional"')}${pfSelect(c, 'conf', 'Confidence in the gym', [['', 'Not said'], ...PF.conf])}${pfSelect(c, 'exp', 'Gym experience', [['', 'Not said'], ...PF.exp])}${pfSaveRow(c, 'pfSaveAbout')}`;
 }
 function pfEditAbout(){
   const a = pf.about, u = pfUnits();
-  pf.forms.about = { name:a.name||'', kg:a.weight_kg, cm:a.height_cm, wUnit:u.w, hUnit:u.h, ...pfWeightBoxes(a.weight_kg, u.w), ...pfHeightBoxes(a.height_cm, u.h), city:a.city||'', exp:a.gym_experience||'new' };
+  pf.forms.about = { name:a.name||'', kg:a.weight_kg, cm:a.height_cm, wUnit:u.w, hUnit:u.h, ...pfWeightBoxes(a.weight_kg, u.w), ...pfHeightBoxes(a.height_cm, u.h), city:a.city||'', conf:a.gym_confidence||'', exp:a.gym_experience||'' };
   renderProfile();
 }
 function pfUnit(card, field, v){                          // changing the unit converts what's typed
@@ -205,17 +209,34 @@ function pfUnit(card, field, v){                          // changing the unit c
   renderProfile();
 }
 // The profile row also holds what the coach keeps, so one part is replaced in the newest copy. If it changed in between, once more.
-async function pfPutPart(part, value){
+const pfPutPart = (part, value) => pfPutParts({ [part]:value });
+async function pfPutParts(parts){
   for(let n = 0; n < 2; n++){
     const { data:rows, error } = await db.from('profile').select('data,updated_at').limit(1); if(error) return error;
-    if(!rows.length) return (await db.from('profile').insert({ data:{ [part]:value } })).error;
-    const { data:done, error:e } = await db.from('profile').update({ data:{ ...rows[0].data, [part]:value } }).eq('updated_at', rows[0].updated_at).select('updated_at');
+    if(!rows.length) return (await db.from('profile').insert({ data:parts })).error;
+    const { data:done, error:e } = await db.from('profile').update({ data:{ ...rows[0].data, ...parts } }).eq('updated_at', rows[0].updated_at).select('updated_at');
     if(e) return e;
     if(done.length) return null;
   }
   return { message:'it changed somewhere else at the same time. Try again' };
 }
-const pfSaveAbout = f => pfPutPart('about', { ...pf.about, name:f.name.trim(), weight_kg:pfWeight(f), height_cm:pfHeight(f), city:f.city.trim(), gym_experience:f.exp, weight_unit:f.wUnit, height_unit:f.hUnit });
+const pfSaveAbout = f => pfPutPart('about', { ...pf.about, name:f.name.trim(), weight_kg:pfWeight(f), height_cm:pfHeight(f), city:f.city.trim(), gym_experience:f.exp || null, gym_confidence:f.conf || null, weight_unit:f.wUnit, height_unit:f.hUnit });
+
+// Health details (body weight, height, injuries) are only kept while I say the coach can use them: stopping deletes them. Asked
+// when someone sets up (onboarding.js); accounts from before that question count as yes.
+const pfHealthOn = () => pf.row?.data.health?.ok !== false;
+async function pfSetHealth(ok){
+  if(!ok){ const { error } = await db.from('profile_injuries').delete().eq('kind', 'injury'); if(error) return error; }
+  return pfPutParts({ health:{ ok, at:new Date().toISOString() }, ...(!ok && { about:{ ...pf.about, weight_kg:null, height_cm:null } }) });
+}
+const pfAskHealth = () => ask('Share health details?', '<p>That means injuries, height and body weight. The coach is an AI and uses them to plan your training. It isn\'t a doctor or a physio.</p>', [['', 'Not now'], ['go', 'Share them', 'go']]).then(x => x === 'go');
+async function pfFlipHealth(){
+  const on = pfHealthOn(), n = pf.issues.filter(x => x.kind === 'injury').length;
+  if(!(on ? await ask('Stop sharing health details?', `<p>This deletes your body weight and height${n ? `, and your ${n === 1 ? 'injury' : n + ' injuries'}` : ''} from your profile. Conversations with the coach and past sessions stay.</p>`, [['', 'Keep sharing'], ['go', 'Delete them', 'go']]) === 'go' : await pfAskHealth())) return;
+  const err = await pfSetHealth(!on) || await loadProfile();
+  if(err) toast('Not saved: ' + err.message, true); else { delete pf.forms.about; toast(on ? 'Deleted' : 'Saved'); }
+  if(pfOn()) renderProfile();
+}
 
 // ---------------------------------------------------------------- activities
 // In my life now, wanted in it, or not; then how often: the often decides how much the coach plans around it. Done every
@@ -460,22 +481,4 @@ async function pfSaveIssue(f){
   const row = { kind:f.kind, name:f.kind === 'weaker_side' ? null : f.name.trim(), side:f.kind === 'improvement' ? null : f.side, since:inj ? since : null, severity:inj ? f.severity : null, flares:inj ? f.flares : null, triggers:inj ? [...new Set([...f.triggers, ...(f.otherTrigger || '').split(',').map(t => t.trim()).filter(Boolean)])] : [], exercises:inj ? [] : f.exercises, gap:f.kind === 'weaker_side' ? f.gap : null };
   const q = db.from('profile_injuries');
   return (await (f.id ? q.update(row).eq('id', f.id) : q.insert(row))).error;
-}
-
-// ---------------------------------------------------------------- home equipment
-const pfKitSum = () => (pf.kit.items||[]).map(k => k === 'bands' && pf.kit.bands?.length ? `${pf.kit.bands.length} resistance band${pf.kit.bands.length === 1 ? '' : 's'}` : pfName('items', k)).join(', ');
-function pfKit(){
-  const k = pf.kit, f = pf.forms.kit, intro = pfHint('The coach assumes you have a gym. Add what you have at home, for home sessions.');
-  if(!f) return intro + (k.items?.length ? pfFacts(k.items.flatMap(x => x === 'bands' && k.bands?.length ? k.bands.map(b => [`${b.name} band`, b.kg ? `${b.kg} kg` : 'Yes']) : [[pfName('items', x), ['dumbbells','kettlebells'].includes(x) ? k[x] || 'Weights not added' : 'Yes']]))
-                                         : '<p class="pf-note">Nothing added.</p>') + pfBtn(k.items?.length ? 'Edit' : 'Add equipment', 'pfEditKit()');
-  return intro + pfChips('kit', 'items', PF.items, 'What do you have at home?', { many:true }) + (f.items.includes('dumbbells') ? pfInput('kit', 'dumbbells', 'Dumbbell weights', 'maxlength="80" placeholder="e.g. 5, 10 and 15 kg"') : '')
-    + (f.items.includes('kettlebells') ? pfInput('kit', 'kettlebells', 'Kettlebell weights', 'maxlength="80" placeholder="e.g. 12 and 16 kg"') : '')
-    + (f.items.includes('bands') ? `<div class="pf-field"><h4>Which bands?</h4>${f.bands.map((b, i) => `<div class="pf-band"><input id="pf-band-${i}" aria-label="Band colour" placeholder="Colour" maxlength="30" value="${esc(b.name)}" oninput="pf.forms.kit.bands[${i}].name=this.value"><input id="pf-bandkg-${i}" inputmode="decimal" aria-label="Band resistance in kg" placeholder="0" value="${esc(b.kg ?? '')}" oninput="pf.forms.kit.bands[${i}].kg=this.value;pfReady('kit')"><em>kg</em><button type="button" aria-label="Remove ${esc(b.name || 'band')}" onclick="pf.forms.kit.bands.splice(${i},1);renderProfile()">&times;</button></div>`).join('')}
-        <button type="button" class="pf-sug plain" onclick="pf.forms.kit.bands.push({name:'',kg:''});renderProfile();document.getElementById('pf-band-'+(pf.forms.kit.bands.length-1)).focus()">Add a band</button></div>` : '') + pfSaveRow('kit', 'pfSaveKit');
-}
-function pfEditKit(){ const k = pf.kit; pf.forms.kit = { items:[...(k.items||[])], dumbbells:k.dumbbells||'', kettlebells:k.kettlebells||'', bands:(k.bands||[]).map(b => ({ ...b })) }; renderProfile(); }
-function pfSaveKit(f){
-  const has = k => f.items.includes(k);
-  return pfPutPart('home_equipment', { items:f.items, ...(has('dumbbells') && { dumbbells:f.dumbbells.trim() }), ...(has('kettlebells') && { kettlebells:f.kettlebells.trim() }),
-                                       ...(has('bands') && { bands:f.bands.filter(b => b.name.trim()).map(b => ({ name:b.name.trim(), kg:pfNum(b.kg) || null })) }) });
 }

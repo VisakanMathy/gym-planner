@@ -5,7 +5,7 @@
 
 create extension if not exists pgcrypto;
 
--- About me, home equipment, and what the coach keeps for itself (preferences, week rules).
+-- About me, and what the coach keeps for itself (preferences, week rules).
 -- Activities, goals and injuries have their own tables: profile_activities, profile_goals, profile_injuries.
 create table if not exists profile (
   user_id     uuid primary key default auth.uid() references auth.users on delete cascade,
@@ -82,7 +82,7 @@ create table if not exists exercises (
 -- What kind of exercise it is, so the draft editor only offers amounts that make sense. Null = not said yet.
 alter table exercises add column if not exists measure text check (measure in ('reps', 'sec', 'min'));                   -- counted in
 alter table exercises add column if not exists per text check (per in ('leg', 'arm', 'side', 'way'));                    -- "each leg"; null = both together
-alter table exercises add column if not exists load text check (load in ('hands', 'one', 'stack', 'plates', 'bar', 'body', 'band'));  -- null = nothing to add
+alter table exercises add column if not exists load text check (load in ('hands', 'one', 'stack', 'plates', 'bar', 'body', 'band', 'bag'));  -- null = nothing to add
 
 -- The app's own list (db/shared_exercises.json, loaded with db/shared_exercises.py). Everyone signed in can read it, nobody can change it from the app.
 -- An id is never reused or removed: people's plans and history point at it.
@@ -100,12 +100,15 @@ create table if not exists shared_exercises (
   aliases     text[] not null default '{}',
   measure     text not null check (measure in ('reps', 'sec', 'min')),
   per         text check (per in ('leg', 'arm', 'side', 'way')),
-  load        text check (load in ('hands', 'one', 'stack', 'plates', 'bar', 'body', 'band')),
+  load        text check (load in ('hands', 'one', 'stack', 'plates', 'bar', 'body', 'band', 'bag')),
   updated_at  timestamptz not null default now()
 );
 alter table shared_exercises enable row level security;
 drop policy if exists read_shared_exercises on shared_exercises;
 create policy read_shared_exercises on shared_exercises for select to authenticated using (true);
+-- 'bag' (a backpack) came later than the tables
+alter table exercises drop constraint if exists exercises_load_check, add constraint exercises_load_check check (load in ('hands', 'one', 'stack', 'plates', 'bar', 'body', 'band', 'bag'));
+alter table shared_exercises drop constraint if exists shared_exercises_load_check, add constraint shared_exercises_load_check check (load in ('hands', 'one', 'stack', 'plates', 'bar', 'body', 'band', 'bag'));
 revoke all on shared_exercises from public, anon, authenticated;
 grant select on shared_exercises to authenticated;
 grant all on shared_exercises to service_role;
@@ -129,6 +132,7 @@ create table if not exists sets (
 );
 create index if not exists sets_activity on sets (activity_id);
 create index if not exists sets_exercise on sets (user_id, exercise, created_at desc);
+alter table sets add column if not exists felt text check (felt in ('barely'));      -- 'barely': too easy to say how many were left
 alter table sets add column if not exists exercise_id text;     -- for databases made before the catalogue
 create index if not exists sets_exercise_id on sets (user_id, exercise_id);
 alter table sets drop constraint if exists sets_exercise_fk;    -- it can be a shared exercise or one of my own; sets_fill_exercise makes sure it's one of them
@@ -213,7 +217,7 @@ create table if not exists coach_jobs (
 create index if not exists coach_jobs_open on coach_jobs (user_id, created_at) where status <> 'closed';
 -- chat: a message typed in the app's chat (the reply is also saved to messages); approve: my tap on a change it suggested there
 alter table coach_jobs drop constraint if exists coach_jobs_kind_check;
-alter table coach_jobs add constraint coach_jobs_kind_check check (kind in ('progression', 'routine', 'alternates', 'chat', 'approve', 'research'));
+alter table coach_jobs add constraint coach_jobs_kind_check check (kind in ('progression', 'routine', 'alternates', 'chat', 'approve', 'research', 'split'));
 
 -- One row per day from Garmin: sleep, HRV, resting HR, Body Battery, readiness, training load, VO2max.
 -- The columns are what the weekly review reads; `data` keeps the rest of Garmin's daily summary.
@@ -269,6 +273,8 @@ create table if not exists profile_activities (
   unique (user_id, key),
   unique (user_id, id)
 );
+-- the coach's warm-up and cool-down for a session around this activity: {"warmup": [{exercise, detail, why}], "cooldown": [...], "at"}
+alter table profile_activities add column if not exists routine jsonb check (jsonb_typeof(routine) = 'object');
 -- 2026-12: in my life now, wanted in it, or not (no more 'occasional': how often says that), and seasonal is a how-often
 alter table profile_activities drop constraint if exists profile_activities_status_check;
 update profile_activities set status = 'active' where status = 'occasional';

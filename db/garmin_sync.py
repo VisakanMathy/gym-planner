@@ -8,6 +8,7 @@
 - Activities -> `activities` (source 'garmin', external_id = Garmin activity id, so re-runs update, never duplicate).
 - A watch-recorded strength session on a day I also logged a gym session in the app is merged into that app session
   (its heart rate, calories and Garmin details go into the app row) instead of becoming a second activity.
+- An activity started in the app (a run, football, climbing...) is linked to the recording of the same sport that overlaps it in time.
 - Sleep, HRV, resting HR, Body Battery, stress, steps, VO2max -> `daily_metrics`, one row per day, plus training load
   worked out from the activities (load_7d ~ Garmin's acute load, load_28d ~ chronic). The personal API has no training
   readiness or training status, so those columns only hold history from before the switch (2026-11-15).
@@ -180,6 +181,51 @@ def activity_row(a, uid, own):
     }
 
 
+SLACK = dt.timedelta(minutes=10)       # between the app's clock and the watch's
+
+
+def when(r, minutes):
+    start = dt.datetime.fromisoformat(r["started_at"].replace("Z", "+00:00"))
+    return start, start + dt.timedelta(minutes=float(minutes))
+
+
+def app_session(row, sessions):
+    """(the app's session this recording belongs to or None, whether to wait for one that's still open). Same sport and overlapping in
+    time, so this morning's run never lands on tonight's."""
+    ext = row["external_id"]
+    if mine := next((r for r in sessions if r["external_id"] == ext), None):
+        return mine, False
+    if not row["started_at"]:
+        return None, False
+    start, end = when(row, row["duration_min"] or 0)
+    best, most, wait = None, None, False
+    for r in sessions:
+        if r["type"] != row["type"] or r["external_id"] or not r["started_at"]:
+            continue
+        a, b = when(r, r["duration_min"] or 360)       # no length: still open, or longer than the app counts
+        shared = min(end, b) - max(start, a)
+        if shared < -SLACK:
+            continue
+        if r["status"] == "in_progress":
+            wait = True
+        elif most is None or shared > most:
+            best, most = r, shared
+    return best, wait and not best
+
+
+def link(app, row, uid, copies, dry):
+    """Put the recording's numbers on the app's session, and drop the copy an earlier sync stored on its own."""
+    patch = {"external_id": row["external_id"], "avg_hr": app["avg_hr"] or row["avg_hr"], "data": dict(app["data"] or {}, garmin=row["data"]["garmin"])}
+    if row["type"] != "gym":                           # the app's time includes the warm-up; pace and load need the recording's own
+        patch |= {k: row[k] for k in ("distance_km", "duration_min") if row[k] is not None}
+    if dry:
+        return print("  link to app session", app["day"], app["type"], row["title"], row["avg_hr"])
+    must("merge", sb.call("PATCH", sb.mine("activities", f"id=eq.{app['id']}", uid), patch, prefer="return=minimal"))
+    for r in copies:
+        if r["source"] == "garmin":
+            must("drop duplicate", sb.call("DELETE", sb.mine("activities", f"id=eq.{r['id']}", uid)))
+
+
 def sync_activities(c, uid, start, end, dry):
     acts = all_activities(c, start, end)
     if not acts:
@@ -192,8 +238,9 @@ def sync_activities(c, uid, start, end, dry):
     for r in known:
         by_ext.setdefault(r["external_id"], []).append(r)
     days = sorted({a["startTimeLocal"][:10] for a in acts})
-    app_gym = must("read gym sessions", sb.call("GET", sb.mine("activities", "select=id,day,started_at,status,external_id,avg_hr,data"
-                                                         f"&source=eq.app&type=eq.gym&day=in.({','.join(days)})", uid)))
+    from_app = must("read app sessions", sb.call("GET", sb.mine("activities", "select=id,day,type,started_at,duration_min,status,external_id,avg_hr,data"
+                                                          f"&source=eq.app&day=in.({','.join(days)})", uid)))
+    app_gym, app_acts = [r for r in from_app if r["type"] == "gym"], [r for r in from_app if r["type"] != "gym"]
     new = merged = 0
     for a in acts:
         row, ext = activity_row(a, uid, own), str(a["activityId"])
@@ -209,15 +256,16 @@ def sync_activities(c, uid, start, end, dry):
                         return 0
                     return abs((dt.datetime.fromisoformat(r["started_at"]) - t0).total_seconds())
                 app = min(cands, key=gap)
-                patch = {"external_id": ext, "avg_hr": app["avg_hr"] or row["avg_hr"],
-                         "data": dict(app["data"] or {}, garmin=row["data"]["garmin"])}
-                if dry:
-                    print("  merge into app session", app["day"], row["title"], row["avg_hr"])
-                else:
-                    must("merge", sb.call("PATCH", sb.mine("activities", f"id=eq.{app['id']}", uid), patch, prefer="return=minimal"))
-                    for r in by_ext.get(ext, []):        # an earlier sync stored it on its own: drop that copy
-                        if r["source"] == "garmin":
-                            must("drop duplicate", sb.call("DELETE", sb.mine("activities", f"id=eq.{r['id']}", uid)))
+                link(app, {**row, "type": "gym"}, uid, by_ext.get(ext, []), dry)
+                app["external_id"] = ext
+                merged += 1
+                continue
+        else:
+            app, wait = app_session(row, app_acts)
+            if wait:
+                continue                     # still going: link it once the session is finished
+            if app:
+                link(app, row, uid, by_ext.get(ext, []), dry)
                 app["external_id"] = ext
                 merged += 1
                 continue
@@ -333,7 +381,7 @@ def main(state):
         if left <= 7 and state.get("expiry_warned") != expires:
             tell(f"🔑 The Garmin key for the gym app expires on {expires} ({left} days). " + NEW_KEY)
             state["expiry_warned"] = expires
-    return f"{new} new activities, {merged} merged into app gym sessions, {len(rows)} days of metrics"
+    return f"{new} new activities, {merged} linked to app sessions, {len(rows)} days of metrics"
 
 
 def tell_owner(text):

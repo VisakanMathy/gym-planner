@@ -147,12 +147,12 @@ def fmt_set(x):
     w = "" if x.get("weight_kg") is None else f"{float(x['weight_kg']):g}kg"
     r = (f"x{x['reps']}" if x.get("reps") is not None else
          f" {x['seconds']}s" if x.get("seconds") is not None else "")
-    rir = f" RIR{x['reps_in_tank']}" if x.get("reps_in_tank") is not None else ""
+    rir = f" RIR{x['reps_in_tank']}" if x.get("reps_in_tank") is not None else " (barely felt it)" if x.get("felt") else ""
     return (w + r + rir).strip() or "done"
 
 
 def gym_sets(activity_id):
-    s, r = sb.call("GET", sb.mine("sets", "select=exercise,exercise_id,slot,set_no,weight_kg,reps,seconds,reps_in_tank,note,created_at"
+    s, r = sb.call("GET", sb.mine("sets", "select=exercise,exercise_id,slot,set_no,weight_kg,reps,seconds,reps_in_tank,felt,note,created_at"
                           f"&activity_id=eq.{activity_id}&order=created_at,set_no"))
     return r if s == 200 else []
 
@@ -166,6 +166,21 @@ def by_exercise(sets):
         if x.get("note"):
             e["notes"].append(x["note"])
     return out
+
+
+WHY = {"hard": "too hard", "easy": "too easy", "hurts": "it hurts", "dislike": "they don't like it", "kit": "they had no equipment for it"}
+
+
+def swaps_today(a):
+    """What they swapped or left out in the app during this session (swap.js), by slot."""
+    return {k: v for k, v in ((a.get("data") or {}).get("swaps") or {}).items() if isinstance(v, dict) and (v.get("to") or v.get("out"))}
+
+
+def swap_ops(ops, swaps, main):
+    """The review's changes with what each swap replaces, for the question in the app. Something that hurt is never made heavier or suggested again."""
+    hurt = {k for k, v in swaps.items() if v.get("why") == "hurts"}
+    ops = [o for o in ops if not (o.get("slot") in hurt and (o.get("op") == "set" or o.get("exercise") == main.get(o.get("slot"))))]
+    return [{**o, "was": main[o["slot"]]} if o.get("op") == "swap" and o.get("slot") in main else o for o in ops]
 
 
 def session_detail(a):
@@ -212,11 +227,15 @@ def session_detail(a):
                      + f" | logged: {', '.join(fmt_set(x) for x in numbers) or 'no numbers'}"
                      + (f" | last time: {', '.join(fmt_set(x) for x in last['sets'])}" if last else "")
                      + (f" | note: {' / '.join(e['notes'])}" if e["notes"] else ""))
+    swaps = swaps_today(a)
+    for k, v in swaps.items():
+        name, why = plan.get(k, {}).get("exercise", k), WHY.get(v.get("why"), "no reason given")
+        lines.append(f"- [{k}] " + (f"they swapped {name} for {v['to']} today: {why}" if v.get("to") else f"they left out {name} today: {why}"))
     short = (a.get("data") or {}).get("fit") or {}
     if short.get("keep"):
         lines.append(f"They only had {short.get('mins')} min, so you fitted the session to that. What you left out isn't skipped: don't mention it as missed.")
     skipped = [x.get("exercise", k).replace("-", " ") for k, x in plan.items()
-               if k.startswith(f"{a.get('session_key')}:") and x.get("stage") == "main" and k not in now and (not short.get("keep") or k in short["keep"])]
+               if k.startswith(f"{a.get('session_key')}:") and x.get("stage") == "main" and k not in now and k not in swaps and (not short.get("keep") or k in short["keep"])]
     if skipped:
         lines.append("Planned main exercises with nothing logged (skipped): " + ", ".join(skipped))
     return "\n".join(lines)
@@ -233,12 +252,23 @@ def set_review(activity_id, **fields):
     sb.call("PATCH", sb.mine("activities", f"id=eq.{activity_id}"), {"data": {**data, "review": review}}, prefer="return=minimal")
 
 
+def waits_for_watch(a):
+    """An activity started in the app, whose recording may still be on its way: the sync is hourly, and a review without it knows little."""
+    if a.get("source") != "app" or a["type"] == "gym" or a.get("external_id") or not a.get("started_at"):
+        return False
+    end = dt.datetime.fromisoformat(a["started_at"]) + dt.timedelta(minutes=float(a.get("duration_min") or 0))
+    if dt.datetime.now(dt.timezone.utc) - end > dt.timedelta(hours=3):
+        return False
+    s, r = sb.call("GET", sb.mine("activities", f"select=id&external_id=not.is.null&day=gte.{dt.date.today() - dt.timedelta(days=30)}&limit=1"))
+    return s == 200 and bool(r)                        # nobody without a watch is kept waiting
+
+
 def review_sessions(dry=False, only=None, limit=2):
     """Review newly finished sessions. First run only records what already exists, so history isn't reviewed."""
     today = dt.date.today()
     st = plans.state("reviewed", None)
     s, acts = sb.call("GET", sb.mine("activities", "select=id,day,type,session_key,title,status,distance_km,duration_min,"
-                             f"avg_hr,data&status=eq.done&" + (f"id=eq.{only}" if only else f"day=gte.{today - dt.timedelta(days=2)}")
+                             f"avg_hr,source,external_id,started_at,data&status=eq.done&" + (f"id=eq.{only}" if only else f"day=gte.{today - dt.timedelta(days=2)}")
                              + "&order=day,started_at"))
     if s != 200:
         raise RuntimeError(f"Supabase {s}: {acts}")
@@ -246,7 +276,7 @@ def review_sessions(dry=False, only=None, limit=2):
         plans.keep("reviewed", [a["id"] for a in acts])
         return log(f"reviews: starting point recorded ({len(acts)} recent activities)")
     done, profile = set(st or []), user_profile.load()
-    todo = [a for a in acts if (a["id"] == only if only else a["id"] not in done)]
+    todo = [a for a in acts if (a["id"] == only if only else a["id"] not in done and not waits_for_watch(a))]
     for a in todo[:limit]:
         done.add(a["id"])
         if not dry:
@@ -278,6 +308,7 @@ def review_sessions(dry=False, only=None, limit=2):
                 set_review(a["id"], partial=m.group(1).strip())
         try:
             reply, ops = parse(coach(prompt, on_text=show, **about))
+            ops = swap_ops(ops, swaps_today(a), {x["id"]: x["exercise"] for ss in plans.live()["days"].values() for x in ss})
         except Exception as e:
             log("review failed:", e)
             set_review(a["id"], status="failed", error=str(e)[:300])
@@ -398,6 +429,7 @@ def review_approve(q):
             reply = actions.saved(v, ops)
         except Exception as e:
             reply = f"⚠️ Couldn't apply it: {e}"
+            set_review(q["activity"], decided="failed")
     remember("agent", reply, "app", topic)
     return {"reply": reply}
 

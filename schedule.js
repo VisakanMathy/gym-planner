@@ -91,7 +91,8 @@ function reason(what, at, taken, c){
 }
 
 // What to add for this week and next, and where to move what I missed. c = { today, now: the part of the day it is (0-3,
-// 4 = too late today), rows, acts, split: session keys, sessions: every session key, legs: leg-day keys, sports, open: the session in progress }
+// 4 = too late today), rows, acts, split: session keys, sessions: every session key, legs: leg-day keys, sports, noDays: the split's sessions aren't put on days,
+// open: the session in progress }
 function suggest(c){
   const add = [], move = [], done = doneRows(c.rows, c.acts), have = new Set(c.rows.map(r => r.slot).filter(Boolean)), weeks = [weekOf(c.today), addDays(weekOf(c.today), 7)];
   const taken = [...openRows(c), ...c.acts.filter(a => a.day >= addDays(c.today, -2)).map(a => ({ ...a, part: a.started_at ? partOf(new Date(a.started_at).getHours()) : null }))];
@@ -115,8 +116,8 @@ function suggest(c){
   }
   for(const mon of weeks){
     const days = daysOf(mon); if(!days.length) continue;
-    // the split: every session once a week, leg days first because they have the fewest good days
-    const left = c.split.filter(k => !have.has(`${mon}|gym|${k}`) && !(mon === weeks[0] && k === c.open) && !mine({ type:'gym', session_key:k }, mon) && !c.acts.some(a => a.type === 'gym' && a.session_key === k && weekOf(a.day) === mon));
+    // the split, unless I do its sessions on whichever day suits me: every session once a week, leg days first because they have the fewest good days
+    const left = c.noDays ? [] : c.split.filter(k => !have.has(`${mon}|gym|${k}`) && !(mon === weeks[0] && k === c.open) && !mine({ type:'gym', session_key:k }, mon) && !c.acts.some(a => a.type === 'gym' && a.session_key === k && weekOf(a.day) === mon));
     for(const k of left.sort((a, b) => c.legs.includes(b) - c.legs.includes(a))){
       const what = { type:'gym', session_key:k, title:c.names?.[k] || k }, at = place(what, days, taken, c);
       if(at) put(what, at, `${mon}|gym|${k}`);

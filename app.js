@@ -14,8 +14,8 @@ const SPORTS = [['run','Run'],['cycle','Cycle'],['swim','Swim'],['football','Foo
 
 // cur = the one open session (null when none), saved to Supabase as an activity with status 'in_progress'.
 // Nothing exists until I press Start; that's when the date and the clock are set.
-// { id, mode:'plan'|'custom', session_key, day, started_at, items:[exercise added on the go],
-//   checked:{exId:true}, sets:{exId:[{w,r}]}, notes:{exId}, swaps:{exId:n} }
+// { id, mode:'plan'|'custom'|'activity', type:'gym' or the activity's key, session_key (gym only), day, started_at, items:[exercise added on the go],
+//   checked:{exId:true}, sets:{exId:[{w,r}]}, notes:{exId}, swaps:{exId:{to|out,why}} }
 let cur = null;
 let SPLIT = null;         // the live plan's split: { name, goal, days:[session keys] }, sessions that belong together
 let doneThisWeek = {};    // session key -> the day I last did it, this week (Mon-Sun)
@@ -42,16 +42,16 @@ db.auth.onAuthStateChange((ev) => { if(ev === 'SIGNED_IN' && !loaded) loadAll();
 // Google first; the emailed link is the way in if Google won't. Both lead to the same account, matched on my email. New accounts are switched off in Supabase.
 const GOOGLE_G = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
 function showLogin(sentTo, byEmail){
-  setTabs(null);
+  setTabs(null); document.body.classList.remove('setting-up');
   document.getElementById('root').innerHTML = `
     <div class="slide login">
-      <h2 class="ex-name">Sign in</h2>
-      ${sentTo ? `<p class="ex-detail">Check <b>${esc(sentTo)}</b> and tap <b>Sign in</b> in the email. Open it on this device, in this browser.</p>
+      <h2 class="ex-name">${sentTo ? 'Check your email' : 'Get better at the things you do'}</h2>
+      ${sentTo ? `<p class="ex-detail">It's gone to <b>${esc(sentTo)}</b>. Tap <b>Sign in</b> in the email. Open it on this device, in this browser.</p>
         <button class="login-alt" onclick="showLogin()">Back</button>`
-      : `<p class="ex-detail">Your sessions are saved to your own account, on any device. Gym planner is invite only for now.</p>
+      : `<p class="ex-detail">Gym sessions built around your activities, to help you improve and avoid injuries.</p>
         <button class="login-google" onclick="googleLogin(this)">${GOOGLE_G}Sign in with Google</button>
         ${byEmail ? `<div class="log-row"><input id="email" type="email" autocomplete="email" aria-label="Email" placeholder="Email"><button class="small-btn" onclick="sendLink()">Send link</button></div>`
-        : `<button class="login-alt" onclick="showLogin('', true)">Email me a link instead</button>`}`}
+        : `<button class="login-alt" onclick="showLogin('', true)">Email me a link instead</button>`}<p class="login-note">Invite only. Use the email you were invited with.</p>`}
     </div>`;
   if(byEmail) document.getElementById('email').focus();
 }
@@ -85,18 +85,19 @@ async function signOut(){ await db.auth.signOut(); loaded=false; showLogin(); }
 
 // ---------------------------------------------------------------- load + save
 async function loadAll(){
-  const [{ data:plans, error:e1 }, { data:open, error:e2 }, { data:sets, error:e3 }, { data:exs, error:e4 }, { data:week, error:e5 }, { data:acts, error:e6 }, { data:goals, error:e7 }, { data:shared, error:e8 }, sched] = await Promise.all([
+  const [{ data:plans, error:e1 }, { data:open, error:e2 }, { data:sets, error:e3 }, { data:exs, error:e4 }, { data:week, error:e5 }, { data:acts, error:e6 }, { data:goals, error:e7 }, { data:shared, error:e8 }, { data:me, error:e9 }, sched] = await Promise.all([
     db.from('plans').select('id,version,plan').eq('active', true).limit(1),
-    db.from('activities').select('id,day,session_key,started_at,data').eq('type','gym').eq('status','in_progress').order('started_at',{ascending:false}).limit(1),
+    db.from('activities').select('id,day,type,session_key,started_at,data').eq('source','app').eq('status','in_progress').order('started_at',{ascending:false}).limit(1),
     db.from('last_sets').select('exercise_id,exercise,weight_kg,reps,seconds,set_no,day'),
     db.from('exercises').select('id,name,target,groups,imgs,caps,cues,vid,yt,svgs,aliases,source,measure,per,load'),
     db.from('activities').select('session_key,day').eq('type','gym').eq('status','done').gte('day', mondayISO()),
-    db.from('profile_activities').select('id,key,name,status,often,days,months').order('created_at').order('id'),
+    db.from('profile_activities').select('id,key,name,status,often,days,months,routine').order('created_at').order('id'),
     db.from('profile_goals').select('activity_id,goal,due').order('position').order('id'),
     db.from('shared_exercises').select('id,name,target,groups,imgs,caps,cues,vid,yt,svgs,aliases,measure,per,load').order('id').limit(1000),
-    fetchSched(), loadFlags(),
+    db.from('profile').select('data').limit(1),
+    fetchSched(), loadFlags(), loadActJobs(), loadBuild(),
   ]);
-  const err = e1||e2||e3||e4||e5||e6||e7||e8;
+  const err = e1||e2||e3||e4||e5||e6||e7||e8||e9;
   if(err){ document.getElementById('root').innerHTML = `<div class="empty">Couldn't load your data.<br>${esc(err.message)}</div>`; return; }
   MY_ACTS = ['active','occasional','wanted','thinking','inactive'].flatMap(s => withGoals(acts, goals).filter(a => a.status === s));      // in my life first (occasional, thinking: older rows)
   EXERCISES = {}; for(const e of [...shared, ...exs]) EXERCISES[e.id] = e;      // everyone's, then mine: my own version of one wins
@@ -109,7 +110,7 @@ async function loadAll(){
   // per-day drafts from the old version of the app: gone, there's only ever one session now
   for(const day of Object.keys(PLAN)) clearLocal(day);
   const remote = open[0] ? Object.assign(emptyDraft(), { mode: PLAN[open[0].session_key] ? 'plan' : 'custom' }, open[0].data||{},
-                                         { id:open[0].id, day:open[0].day, session_key:open[0].session_key, started_at:open[0].started_at }) : null;
+                                         { id:open[0].id, day:open[0].day, type:open[0].type, session_key:open[0].session_key, started_at:open[0].started_at }) : null;
   const local = readLocal(CUR_KEY);                     // unsaved edits from a dropped connection
   if(local && local.id && (!remote || remote.id !== local.id)) clearLocal(CUR_KEY);   // finished or discarded elsewhere
   else if(local && (!remote || (local.saved_at||0) > (remote.saved_at||0))) { cur = Object.assign(emptyDraft(), remote||{}, local); }
@@ -123,7 +124,9 @@ async function loadAll(){
   }
   for(const k in lastSets) lastSets[k].sets.sort((a,b)=>a.set_no-b.set_no);
   applySched(sched);
-  loaded = true; plans.length || cur || acts.length || goals.length || sets.length ? goHome() : showProfile();      // someone new starts with their profile
+  loaded = true;
+  const setup = me[0]?.data.setup;                      // someone new, or part-way through setting up, starts there (onboarding.js)
+  !cur && (setup ? !setup.done : !(plans.length || acts.length || goals.length || sets.length)) ? showSetup(setup?.step) : goHome();
 }
 // Plan slots point at the catalogue: { id, stage, detail, log, prog, tips, startW, exercise, ...day-specific overrides,
 // alts:[{ exercise, ...overrides }] }. Rebuild the full card the rest of the app uses: catalogue fields first,
@@ -152,7 +155,7 @@ function endPreview(){ if(preview){ idx = preview.back; preview = null; stopTick
 function draft(){ return preview ? preview.state : cur; }
 // the exercises in the open session: the plan day's cards (if any) followed by anything added on the go
 function list(){ if(preview) return preview.items; if(!cur) return []; return (cur.mode==='plan' ? (cur.fit?.keep ? fitSlots(PLAN[cur.session_key]||[], cur.fit.keep) : PLAN[cur.session_key]||[]) : []).concat(cur.items||[]); }
-function sessTitle(){ return !cur ? '' : cur.mode==='plan' ? (SPLIT?.days.includes(cur.session_key) ? `${SPLIT.name}: ${SESSION_LABEL[cur.session_key]||cur.session_key}` : (SESSION_LABEL[cur.session_key]||cur.session_key)+' day') : 'Built as I go'; }
+function sessTitle(){ return !cur ? '' : cur.mode==='activity' ? activityName(cur.type) : cur.mode==='plan' ? (SPLIT?.days.includes(cur.session_key) ? `${SPLIT.name}: ${SESSION_LABEL[cur.session_key]||cur.session_key}` : (SESSION_LABEL[cur.session_key]||cur.session_key)+' day') : 'Built as I go'; }
 function readLocal(day){ try { return JSON.parse(localStorage.getItem('gym-draft-'+day) || 'null'); } catch(e){ return null; } }
 function writeLocal(day, d){ try { localStorage.setItem('gym-draft-'+day, JSON.stringify(d)); } catch(e){} }
 function clearLocal(day){ try { localStorage.removeItem('gym-draft-'+day); } catch(e){} }
@@ -174,7 +177,7 @@ async function pushDraft(){
     let res;
     if(id){ res = await db.from('activities').update({ data }).eq('id', id); }
     else {
-      res = await db.from('activities').insert({ day:d.day, type:'gym', session_key:d.session_key, title:sessTitle(), status:'in_progress',
+      res = await db.from('activities').insert({ day:d.day, type:d.type||'gym', session_key:d.session_key, title:sessTitle(), status:'in_progress',
                                                 started_at:d.started_at, plan_id:PLAN_ID, source:'app', data }).select('id').single();
       if(!res.error) d.id = res.data.id;
     }
@@ -187,56 +190,6 @@ window.addEventListener('online', () => { if(cur) pushDraft(); });
 
 // ---------------------------------------------------------------- start / resume / discard
 function goHome(){ endPreview(); if(cur) { view='workout'; list().length ? renderSlide() : showPicker(); } else showStart(); }
-function openSess(d){                                  // one summary open at a time; again to close
-  clearTimeout(reviewPoll);
-  document.querySelectorAll('.sess-item[data-day]').forEach(el => {
-    const b = el.querySelector('.sess'), open = el.dataset.day === d && b.getAttribute('aria-expanded') !== 'true';
-    b.setAttribute('aria-expanded', open); el.querySelector('.pd-sum').hidden = !open;
-    if(open && doneThisWeek[d]) loadReview(d);
-  });
-}
-// ---------------------------------------------------------------- a done session's review, on the Train page
-// The coach reviews a session a few minutes after it's saved (bot.py, review_sessions) and keeps the state on the
-// session: data.review = { status: working → done | failed | skipped, partial while it writes, text, suggest, decided }.
-// Reviews from before that are found by their text in messages ("[review of 2026-12-22 gym lower] …").
-let reviewPoll = null, reviewAsked = new Set();
-const REVIEW_RE = /^\[review of (\d{4}-\d\d-\d\d) ([a-z0-9-]+)(?: ([A-Za-z0-9_-]+))?\] /;
-async function loadReview(d){
-  clearTimeout(reviewPoll);
-  const day = doneThisWeek[d], box = () => document.querySelector(`.sess-item[data-day="${d}"] .pd-sum`);
-  if(!box()) return;
-  if(!box().dataset.loaded) box().innerHTML = '<div class="loading">Loading&hellip;</div>';
-  const [{ data:acts }, { data:msgs }] = await Promise.all([
-    db.from('activities').select('id,day,started_at,duration_min,data,sets(exercise,set_no,weight_kg,reps,seconds,done,note)')
-      .eq('type','gym').eq('status','done').eq('session_key', d).eq('day', day).order('started_at', { ascending:false }).limit(1),
-    db.from('messages').select('text,created_at').like('text', `[review of ${day} gym%`).order('created_at', { ascending:false }).limit(5)]);
-  const el = box(); if(!el || el.hidden || view !== 'start') return;
-  const a = acts?.[0], rv = a?.data?.review || {};
-  const old = (msgs||[]).map(m => m.text.match(REVIEW_RE) && { key:m.text.match(REVIEW_RE)[3], text:m.text.replace(REVIEW_RE, '') }).filter(Boolean);
-  const legacy = (old.find(m => m.key === d) || old.find(m => !m.key))?.text;
-  const name = SESSION_LABEL[d] || d, ended = a?.started_at ? new Date(a.started_at).getTime() + (a.duration_min||0)*60000 : 0;
-  let body, poll = 0;
-  if(rv.status === 'done' || (!rv.status && legacy)){
-    // the coach's short summary; a review from before summaries: its opening sentence or two
-    body = `<p>${esc(rv.summary || shortReview(rv.text || legacy))}</p>`
-      + (rv.suggest?.length && !rv.decided ? `<p class="rv-note">It suggested a change to your plan. <a class="rv-inline" onclick="openTopic('session:${a.id}')">Answer it in chat &rsaquo;</a></p>` : '');
-  } else if(rv.status === 'working'){
-    body = `<p class="rv-working">${rv.partial ? esc(rv.partial) : 'Your coach is reviewing this session&hellip;'}</p>`; poll = 2500;
-  } else if(rv.status === 'failed') body = '<p class="rv-note">The coach couldn\'t review this session. Ask about it in chat instead.</p>';
-  else if(rv.status === 'skipped') body = '<p class="rv-note">Nothing with numbers to review in this session.</p>';
-  else if(a && Date.now() - ended < 45*60000){ body = `<p class="rv-working">Waiting for your coach to review this session. ${esc(WAITING.replace('Waiting for the coach. ', ''))}</p>`; poll = 5000; }
-  else body = '<p class="rv-note">No review for this session.</p>';
-  const lines = a ? setLines(a.sets) : [], logged = lines.filter(x => x.logged), ticked = lines.length - logged.length;
-  const did = a && lines.length ? `<details class="rv-did"><summary>What you did <span>${[a.duration_min && a.duration_min + ' min', lines.length + ' exercise' + (lines.length === 1 ? '' : 's')].filter(Boolean).map(esc).join(' &middot; ')}</span></summary>
-      <div class="rv-grid">${logged.map(x => `<span>${esc(x.name)}</span><span>${esc(x.text)}</span>`).join('')}${ticked ? `<span class="rv-mute">Warm-up and stretches</span><span class="rv-mute">${ticked} ticked</span>` : ''}</div>
-      <a class="rv-link" onclick="showHistory('${a.id}')">See in Plan &rsaquo;</a></details>` : '';
-  const open = el.querySelector('.rv-did')?.open;
-  el.innerHTML = `<div class="rv-box"><span class="rv-label">${'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg>'} Coach's review</span>${body}
-    ${rv.status === 'done' || (!rv.status && legacy) ? `<a class="rv-link" onclick="${a ? `openTopic('session:${a.id}')` : "coachPage('sessions')"}">Read the full review &rsaquo;</a>` : ''}</div>${did}`;
-  if(open) el.querySelector('.rv-did').open = true;
-  el.dataset.loaded = '1';
-  if(poll) reviewPoll = setTimeout(() => loadReview(d), poll);
-}
 function shortReview(t){
   const first = String(t||'').trim().split(/\n\s*\n/)[0];
   let out = '';
@@ -249,44 +202,10 @@ async function reviewDecide(activity, ok){
   if(error) return toast(error.message, true);
   reviewAsked.add(activity); loadChat();
 }
-function showStart(){
-  view='start'; setTabs('start');
-  const order = (PLAN_META.day_order || Object.keys(PLAN)).filter(d => PLAN[d]);
-  const mine = SPLIT ? order.filter(d => SPLIT.days.includes(d)) : order, extra = order.filter(d => !mine.includes(d));
-  const done = mine.filter(d => doneThisWeek[d]).length;
-  const today = comingUp().filter(r => r.type === 'gym' && r.day === todayISO()).map(r => r.session_key);
-  const play = (name, call) => `<button class="sess-play" aria-label="Start ${esc(name)}" onclick="${call}"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></button>`;
-  // the name opens what's in it (or the coach's review once it's done); play starts it, done or not. Only what's planned for today stands out
-  const row = d => { const name = SESSION_LABEL[d]||d, done = doneThisWeek[d], mins = about({ type:'gym', session_key:d }), f = done ? null : fitToday(d), n = f?.keep ? fitSlots(PLAN[d], f.keep).length : PLAN[d].length;
-    return `<div class="sess-item ${today.includes(d) ? 'on' : ''}" data-day="${d}"><div class="sess-top"><button class="sess" aria-expanded="false" onclick="openSess('${d}')"><span>${esc(name)}
-      ${done ? `<b>&#10003; done ${esc(fmtDay(done))}</b>` : `<small>${n} exercise${n === 1 ? '' : 's'}${f ? `, fitted to ${fmtMins(f.mins)}` : mins ? ', ' + mins.toLowerCase() : ''}</small>`}</span>${done ? `<span class="sess-more">Review
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></span>` : ''}</button>${play(done ? name + ' again' : name, `startSession('plan','${d}')`)}</div>${mine.includes(d) && SPLIT && !done ? planBar(d) : ''}
-    <div class="pd-sum" hidden>${done ? '' : f?.keep ? `<p>${esc(f.note)}</p>${pdSummary({ ...PLAN_META, days:{ ...PLAN_META.days, [d]:fitSlots(PLAN_META.days[d], f.keep) } }, d)}` : pdSummary(PLAN_META, d)}</div></div>`; };
-  const custom = `<div class="sess-item"><div class="sess-top"><span class="sess"><span>Build as I go<small>Pick exercises as you do them</small></span></span>${play('and build as I go', "startSession('custom')")}</div></div>`;
-  document.getElementById('root').innerHTML = `
-    <div class="slide">
-      ${SPLIT ? `<p class="home-eyebrow">You're on &middot; week of ${esc(fmtDay(mondayISO()))}</p>
-      <div class="home-split"><h2 class="ex-name">${esc(SPLIT.name)}</h2><button id="switch-btn" aria-expanded="false" aria-controls="switch" onclick="toggleSwitch()">Switch</button></div>
-      <div id="switch" hidden></div>
-      ${SPLIT.goal ? `<p class="ex-detail">${esc(SPLIT.goal)}</p>` : ''}
-      <div class="week-bar" aria-hidden="true">${mine.map(d => `<i class="${doneThisWeek[d] ? 'on' : ''}"></i>`).join('')}</div>
-      <p class="week-text">${done === mine.length ? `All ${done} sessions done this week` : `${done} of ${mine.length} sessions done this week`}</p>`
-      : order.length ? `<h2 class="ex-name">Start a session</h2>`
-      : `<h2 class="ex-name">Make your first split</h2><p class="ex-detail">A split is the set of sessions you repeat each week. Build it yourself or have the coach draft it, or just start and pick exercises as you go.</p>
-        <button class="small-btn" onclick="showDrafts()">Make a split</button>`}
-      <div class="pick-list">${mine.map(row).join('')}${SPLIT ? '' : custom}</div>
-    </div>
-    ${homeComing()}
-    ${SPLIT ? `<div class="slide home-more">
-      <h2 class="ex-name">Additional sessions</h2>
-      <p class="ex-detail">Do these any time, whichever split you're on.</p>
-      <div class="pick-list">${extra.map(row).join('')}${custom}</div>
-    </div>` : ''}`;
-  chatDot(); refreshHome();
-}
 async function startSession(mode, key){
   endPreview();
-  cur = Object.assign(emptyDraft(), { mode, session_key: mode==='plan' ? key : 'custom', day: todayISO(), started_at: new Date().toISOString() });
+  cur = Object.assign(emptyDraft(), { mode, type: mode==='activity' ? key : 'gym', session_key: mode==='plan' ? key : mode==='activity' ? null : 'custom', day: todayISO(), started_at: new Date().toISOString() });
+  if(mode === 'activity') cur.items = actItems(key);      // the coach's warm-up and cool-down, around the activity (activity-sessions.js)
   const f = mode === 'plan' && fitToday(key); if(f?.keep) cur.fit = { mins:f.mins, keep:f.keep };      // I only have so long today
   cur.saved_at = Date.now(); writeLocal(CUR_KEY, cur);
   idx=0; dir=1; pickGroups=[];
@@ -506,22 +425,11 @@ function removeItem(){
 function exId(){ return list()[idx].id; }
 function activeEx(){
   const base = list()[idx];
-  const v = draft().swaps[base.id];
-  if(!v || !base.alts || !base.alts[v-1]) return base;
-  const a = base.alts[v-1];
+  const sw = draft().swaps[base.id]; if(!sw?.to) return base;
+  const a = swappedTo(base, sw);
   return { id:base.id, stage:base.stage, detail:(a.detail||base.detail), log:(a.log ?? base.log), rest:(a.rest||base.rest), prog:a.prog, tips:(a.tips||base.tips),
            exercise:exKey(a), name:a.name, target:a.target, startW:a.startW, imgs:a.imgs, svgs:a.svgs, caps:a.caps, cues:a.cues, vid:a.vid, yt:a.yt, alts:base.alts };
 }
-function cycleSwap(){
-  const base = list()[idx];
-  if(!base.alts || !base.alts.length) return;
-  const cur = draft().swaps[base.id]||0;
-  draft().swaps[base.id] = (cur+1) % (base.alts.length+1);
-  delete draft().sets[base.id];                  // a different exercise: start its sets fresh
-  saveState(); renderSlide();
-}
-function resetSwap(){ draft().swaps[exId()]=0; delete draft().sets[exId()]; saveState(); renderSlide(); }
-
 function go(d){ const n=idx+d; if(n<0||n>=list().length) return; dir=d; idx=n; renderSlide(); }
 // Ticking done moves on to the next card (after a beat, so the tick registers); unticking stays put.
 function toggleDone(){
@@ -550,9 +458,8 @@ function refreshDone(id){
   const on = !!cur.checked[id], el = document.querySelector('.done-toggle');
   if(el){ el.className = 'done-toggle' + (on?' checked':''); el.querySelector('input').checked = on; el.lastChild.textContent = on ? 'Done' : 'Mark as done'; }
 }
-function addSet(){ const ex=activeEx(); const s=setsFor(ex); const last=s[s.length-1]||{w:'',r:''}; s.push({ w:last.w, r:'' }); saveState(); renderSlide(); }
-function removeSet(){ const ex=activeEx(); const s=setsFor(ex); if(s.length>1){ s.pop(); saveState(); renderSlide(); } }
-function applyWeight(w){ const ex=activeEx(); setsFor(ex).forEach(s=>{ if(!s.w) s.w=w; }); saveState(); renderSlide(); }
+function addSet(){ const ex=activeEx(); const s=setsFor(ex); s.push({ w:'', r:'' }); delete draft().checked[ex.id]; saveState(); redrawSets(); }
+function removeSet(){ const ex=activeEx(); const s=setsFor(ex); if(s.length>1){ s.pop(); saveState(); redrawSets(); } }
 
 const num = v => { const m = String(v||'').replace(',', '.').match(/-?\d+(\.\d+)?/); return m ? parseFloat(m[0]) : null; };
 function fmtKg(x){ return x==null ? '' : (Math.round(x*10)/10)+'kg'; }
@@ -587,6 +494,11 @@ function suggestion(ex, u='kg'){
   return { text:`Last time (${dayTxt}): ${w!=null?fmtW(w,u)+each+' × ':''}${what}`, w, next, each };
 }
 
+function setRow(activity_id, exercise, exercise_id, slot, s, k, hold){
+  const r = num(s.r), n = r == null ? null : Math.round(r);
+  return { activity_id, exercise, exercise_id, slot, set_no:k+1, weight_kg:num(s.w), reps: hold ? null : n, seconds: hold ? n : null,
+           reps_in_tank: hold || num(s.rir)==null ? null : Math.max(0, Math.round(num(s.rir))), felt: !hold && s.rir === FELT ? 'barely' : null, done:true, note:null };
+}
 async function finishSession(){
   const d = cur, items = list();
   if(!d) return;
@@ -596,18 +508,20 @@ async function finishSession(){
   if(!d.id) return toast('Couldn\'t save — check your connection and try again', true);
   const rows = [], keepIdx = idx;
   items.forEach((base, i) => {
+    if(base.activity) return;                            // the activity itself is the session, not an exercise
     idx = i; const ex = activeEx();
     const sets = d.sets[base.id] || [];
     const hold = parseHold(ex.detail||'') !== null;
     const slot = base.added ? (base.slot||null) : base.id;
+    const sw = d.swaps[base.id];
+    // what I'd done of an exercise before swapping it: kept under its own name, not as today's go at this place in the plan
+    for(const x of sw?.did || []) x.sets.forEach((s, k) => rows.push(setRow(d.id, x.name, x.ex, null, s, k, x.hold)));
+    if(sw?.out) return;
     const before = rows.length;
     sets.forEach((s, k) => {
       const w = num(s.w), r = num(s.r);
       if(w==null && r==null) return;
-      rows.push({ activity_id:d.id, exercise:ex.name, exercise_id:exKey(ex), slot, set_no:k+1, weight_kg:w,
-                  reps: hold ? null : (r==null?null:Math.round(r)), seconds: hold ? (r==null?null:Math.round(r)) : null,
-                  reps_in_tank: hold || num(s.rir)==null ? null : Math.max(0, Math.round(num(s.rir))),
-                  done: d.checked[base.id] !== false, note: k===0 ? (d.notes[base.id]||null) : null });
+      rows.push({ ...setRow(d.id, ex.name, exKey(ex), slot, s, k, hold), done: d.checked[base.id] !== false, note: k===0 ? (d.notes[base.id]||null) : null });
     });
     // ticked with no numbers (warm-ups, mobility, or a lift not written down): still a record of what I did
     if(rows.length === before && d.checked[base.id]){
@@ -701,8 +615,9 @@ document.addEventListener('visibilitychange', () => { if(!document.hidden) tick(
 window.addEventListener('pageshow', tick);
 function resetCardTimer(){ const ti=timerInfo(activeEx()); resetTimer(ti.seconds, ti.mode, ti.label); }
 function updateTimerUI(done){
+  showRest(done);
   const disp=document.getElementById('timer-display'), btn=document.getElementById('timer-btn'), ring=document.getElementById('timer-ring');
-  if(!disp) return;
+  if(!disp || disp.closest('.sc-rest')){ if(disp && !done){ if(timer.running) timer.remaining = timeLeft(); disp.textContent = fmtTime(timer.remaining); } return; }
   const head=document.getElementById('timer-head');
   if(head) head.innerHTML = `${timer.mode==='hold' ? 'Hold timer' : 'Rest timer'} &middot; <span class="timer-label">${esc(timer.label)}</span>`;
   if(!done && timer.running) timer.remaining = timeLeft();
@@ -783,40 +698,23 @@ function renderSlide(){
   const aR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>';
 
   const doneToggle = preview ? '' : `<label class="done-toggle ${isDone?'checked':''}"><input type="checkbox" ${isDone?'checked':''} onchange="toggleDone()">${isDone?'Done':'Mark as done'}</label>`;
+  const one = ex.log && !preview;                        // logged one set at a time (set-card.js)
   let logBlock;
-  if(ex.log){
+  if(one) logBlock = setCard(ex, u, T);
+  else if(ex.log){
     const sets = setsFor(ex), sp = setPlan(ex.detail), hold = parseHold(ex.detail) !== null;
-    const n = esc(d.notes[baseEx.id]||'');
     const sug = suggestion(ex, u);
-    const anyW = sets.some(s=>s.w);
-    // the weight to tap in: the coach's current one when it has one, so it always matches the note; otherwise my own last
-    // sets, moving up once every set hit the top of the range (double progression)
-    const coachW = num(String(ex.startW||'').split('→')[0]), hands = loadOf(ex) === LOADS.hands ? ' each hand' : '';
-    let fill = '';
-    if(!preview && !anyW){
-      if(coachW != null) fill = `<div class="wt-hint" onclick="applyWeight('${coachW}')">Use ${fmtW(coachW,u)}${hands} &middot; tap to fill</div>`;
-      else if(sug?.next != null) fill = `<div class="wt-hint" onclick="applyWeight('${sug.next}')">Every set hit ${sp.hi} last time — try ${fmtW(sug.next,u)}${sug.each} &middot; tap to use</div>`;
-      else if(sug?.w != null) fill = `<div class="wt-hint" onclick="applyWeight('${sug.w}')">Use ${fmtW(sug.w,u)}${sug.each} again &middot; tap to fill</div>`;
-    }
+    const hands = loadOf(ex) === LOADS.hands ? ' each hand' : '';
     const last = sug ? `<div class="wt-hint suggest">${esc(sug.text)}</div>` : '';
     const hint = ex.startW || ex.prog
-      ? `<div class="wt-plan"><span class="prog-label">Progression</span>${ex.startW ? `<b>${esc(T(ex.startW))}${hands && !/each hand/.test(ex.startW) ? hands : ''}</b>` : ''}${ex.prog ? `<p>${esc(T(ex.prog))}</p>` : ''}${last}${fill}</div>`
-      : last + fill;
+      ? `<div class="wt-plan"><span class="prog-label">Progression</span>${ex.startW ? `<b>${esc(T(ex.startW))}${hands && !/each hand/.test(ex.startW) ? hands : ''}</b>` : ''}${ex.prog ? `<p>${esc(T(ex.prog))}</p>` : ''}${last}</div>`
+      : last;
     const repPh = hold ? 'secs' : (sp.lo ? (sp.lo===sp.hi ? String(sp.lo) : sp.lo+'-'+sp.hi) : 'reps');
-    const off = preview ? 'disabled' : '';
-    const rows = sets.map((s,i)=>`<div class="set-row"><span class="set-no">${i+1}</span>
-        <input ${off} inputmode="decimal" placeholder="${u}" value="${esc(boxW(s.w, u))}" oninput="setVal(${i},'w',this.value)">
-        <span class="x">×</span>
-        <input ${off} inputmode="numeric" placeholder="${repPh}" value="${esc(s.r)}" oninput="setVal(${i},'r',this.value)">${hold?'':`
-        <input ${off} class="rir" inputmode="numeric" placeholder="RIR" title="Reps left in the tank" value="${esc(s.rir||'')}" oninput="setVal(${i},'rir',this.value)">`}</div>`).join('');
+    const rows = sets.map((s,i)=>`<div class="set-row"><span class="set-no">${i+1}</span><input disabled placeholder="${u}"><span class="x">×</span><input disabled placeholder="${repPh}">${hold?'':'<input disabled class="rir" placeholder="RIR">'}</div>`).join('');
     logBlock=`<div class="log-block">
       ${hint}
       <div class="sets${hold?'':' with-rir'}"><div class="set-head"><span>Set</span><span>${esc(loadOf(ex)?.unit === 'band' ? 'Weight' : T(loadOf(ex)?.unit || 'Weight').replace(/^kg\b/, u))}</span><span></span><span>${hold?'Seconds':'Reps'}</span>${hold?'':'<span title="Reps left in the tank">In tank</span>'}</div>
-      ${rows}</div>
-      ${ex.log && loadOf(ex) === LOADS.hands && !preview ? '<p class="wt-each">Two dumbbells: write the weight of one.</p>' : ''}
-      ${preview ? '' : `<div class="set-tools"><button onclick="addSet()">+ set</button>${sets.length>1?'<button onclick="removeSet()">− set</button>':''}</div>`}
-      ${preview ? '' : `<div class="log-row"><input type="text" placeholder="How it felt" value="${n}" oninput="setN(this.value)"></div>`}
-      ${doneToggle}</div>`;
+      ${rows}</div></div>`;
   } else {
     const note = ex.prog ? `<div class="wt-plan"><span class="prog-label">Progression</span><p>${esc(T(ex.prog))}</p></div>` : '';
     logBlock = preview ? note : `<div class="log-block">${note}${doneToggle}</div>`;
@@ -830,18 +728,11 @@ function renderSlide(){
                        : `<a class="extra-link" onclick="showPicker()">+ Add an exercise${d.mode==='plan' && nAdded ? ` (${nAdded} added)` : ''}</a>`;
   const removeLink = baseEx.added ? `<a class="extra-link" onclick="removeItem()">Remove from this session</a>` : '';
 
-  let swapControl='';
-  if(baseEx.alts && baseEx.alts.length){
-    const cur = d.swaps[baseEx.id]||0, total = baseEx.alts.length+1, isAlt = cur>0;
-    const label = isAlt ? ('Swapped &middot; '+cur+' of '+(total-1)+' &mdash; tap to change') : 'Swap this exercise';
-    const swapIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>';
-    swapControl = `<button class="swap-btn ${isAlt?'swapped':''}" onclick="cycleSwap()">${swapIcon}<span>${label}</span></button>` +
-      (isAlt ? `<button class="swap-reset" onclick="resetSwap()">Back to original</button>` : '');
-  }
+  const swapControl = swapButton(baseEx), out = !!d.swaps[baseEx.id]?.out;      // swap.js
 
   const ti = timerInfo(ex), circ = 2*Math.PI*52;
   let timerBlock = '', restPresets = '';
-  if(ti.mode!=='none'){
+  if(ti.mode!=='none' && !out && !(one && ti.mode==='rest')){
     if(ti.mode==='rest'){ restPresets = `<div class="rest-presets"><button onclick="setRest(30)">30s</button><button onclick="setRest(60)">60s</button><button onclick="setRest(90)">90s</button><button onclick="setRest(120)">2m</button><button onclick="setRest(150)">2:30</button></div>`; }
     timerBlock = `<div class="timer-wrap">
       <div class="timer-head" id="timer-head">${ti.mode==='hold'? 'Hold timer':'Rest timer'} &middot; <span class="timer-label">${ti.label}</span></div>
@@ -872,11 +763,11 @@ function renderSlide(){
       ${ex.detail ? `<p class="ex-detail">${esc(T(ex.detail))}</p>` : ''}
       ${ex.target ? `<div class="target-pill">${esc(ex.target)}</div>` : ''}
       ${swapControl}
-      ${howTo(u === 'lb' ? { ...ex, cues:T(cueList(ex.cues)), tips:T(cueList(ex.tips)) } : ex, 'card', videoView)}
-      <a class="videolink" href="${ex.yt ? 'https://www.youtube.com/watch?v='+ex.yt : videoUrl(ex.vid||ex.name)}" target="_blank" rel="noopener">${playIcon} ${ex.yt ? 'Open on YouTube' : 'Watch a real demo'}</a>
-      ${logBlock}
+      ${howTo(u === 'lb' && !out ? { ...ex, cues:T(cueList(ex.cues)), tips:T(cueList(ex.tips)) } : out ? { ...ex, cues:[], tips:[] } : ex, 'card', videoView)}
+      ${ex.activity || out ? '' : `<a class="videolink" href="${ex.yt ? 'https://www.youtube.com/watch?v='+ex.yt : videoUrl(ex.vid||ex.name)}" target="_blank" rel="noopener">${playIcon} ${ex.yt ? 'Open on YouTube' : 'Watch a real demo'}</a>`}
+      ${out ? leftOut(atEnd) : logBlock}
       ${timerBlock}
-      ${preview ? '' : `<button class="ask-coach" onclick="askAboutEx()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg> Ask about this exercise</button>`}
+      ${preview || ex.activity ? '' : `<button class="ask-coach" onclick="askAboutEx()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg> Ask about this exercise</button>`}
       ${nav}
       ${finish}
       ${removeLink}
@@ -935,7 +826,7 @@ async function showHistory(focus){
 async function loadMonth(month, day, pickLatest){
   const load = ++histLoad;
   const { data, error } = await db.from('activities')
-    .select('id,day,type,session_key,title,duration_min,distance_km,effort,notes,source,sets(exercise,set_no,weight_kg,reps,seconds,done,note)')
+    .select('id,day,type,session_key,title,duration_min,distance_km,effort,notes,source,external_id,sets(exercise,set_no,weight_kg,reps,seconds,done,note)')
     .eq('status','done').gte('day', month+'-01').lt('day', addMonths(month, 1)+'-01').order('day',{ascending:true}).order('created_at',{ascending:true});
   if(load !== histLoad || view !== 'history') return;      // I moved on while it loaded
   hist.going = null;
@@ -964,7 +855,7 @@ function histSummary(rows){
 function historyEntry(a){
   const bits = [a.duration_min?a.duration_min+' min':'', a.distance_km?a.distance_km+' km':'', a.effort?'effort '+a.effort+'/10':''].filter(Boolean).join(' · '), name = histName(a);
   let html = `<div class="history-entry${a.id===hist.focus ? ' focus' : ''}"><div class="history-date-row"><span class="history-date"><i class="cal-dot ${histKind(a)}"></i>${esc(name)}</span><span class="history-bits">${esc(bits)}</span></div>`;
-  const sub = [a.title && a.title !== name ? a.title : '', a.source==='garmin' ? 'Garmin' : ''].filter(Boolean).join(' · ');
+  const sub = [a.title && a.title !== name ? a.title : '', a.source==='garmin' ? 'Garmin' : a.external_id ? 'Garmin linked' : ''].filter(Boolean).join(' · ');
   if(sub) html += `<div class="history-sub">${esc(sub)}</div>`;
   for(const x of setLines(a.sets)){
     html += `<div class="history-item"><span class="n">${esc(x.name)}${x.done?'':' (not ticked)'}</span><span class="w">${esc(x.text)}</span></div>`;

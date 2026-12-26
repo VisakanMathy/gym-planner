@@ -292,7 +292,7 @@ const pdDayKey = () => 'day-' + Date.now().toString(36) + Math.random().toString
 const liveSplit = () => splitOf(PLAN_META);
 function splitOf(plan){                                  // just the live plan's split, without what runs alongside it
   const p = clone(plan), keep = p.split ? p.split.days : pdDays(p), pick = o => Object.fromEntries(keep.filter(k => o?.[k]).map(k => [k, o[k]]));
-  return { name:p.split?.name, goal:p.split?.goal, days:pick(p.days), day_order:pdDays(p).filter(k => keep.includes(k)), day_labels:pick(p.day_labels), stage_labels:p.stage_labels };
+  return { name:p.split?.name, goal:p.split?.goal, days:pick(p.days), day_order:pdDays(p).filter(k => keep.includes(k)), day_labels:pick(p.day_labels), stage_labels:p.stage_labels, ...(p.split?.no_days && { no_days:true }) };
 }
 let pdCreating = false;
 async function newDraft(copy){
@@ -322,6 +322,7 @@ function pdChoices(k){
     : ['A new split', 'drafted by the coach and saved here in Build', 'e.g. 3 days a week, more upper body, keep my legs fresh for football'];
   return `<button onclick="${one ? 'newSession()' : 'newDraft(false)'}"><b>Start empty</b><small>${one ? 'Pick its exercises yourself' : 'Build it day by day yourself'}</small></button>
     <button onclick="pdCopyList('${k}')"><b>Copy a${one ? ' session' : ' split'}</b><small>Pick one of yours to start from</small></button>
+    ${one ? '' : `<button class="coach" onclick="leaveDraft(() => showBuild())"><b>${STAR} Build from my answers</b><small>The coach fits it to your activities and goals</small></button>`}
     <button class="coach" onclick="leaveDraft(() => askAbout(${esc(JSON.stringify(coach[0]))}, ${esc(JSON.stringify(coach[1]))}, ${esc(JSON.stringify(coach[2]))}, null, 'splits'))"><b>${STAR} Draft with the coach</b><small>Say what you want; it saves a draft here</small></button>`;
 }
 function pdMenu(k, open){
@@ -481,7 +482,7 @@ function pdFields(s, i, busy){
   const type = hasType(s) ? '' : `<div class="pd-type"><p>New exercise: how is it done?</p>
       <label>Counted in<select onchange="pdSetType(${i},'measure',this.value)">${pdPick1([['reps','Reps'],['sec','Seconds'],['min','Minutes']], t.measure)}</select></label>
       <label>Done on<select onchange="pdSetType(${i},'per',this.value)">${pdPick1([['','Both together'],['leg','Each leg'],['arm','Each arm'],['side','Each side'],['way','Each way']], t.per||'')}</select></label>
-      <label>Weight<select onchange="pdSetType(${i},'load',this.value)">${pdPick1([['','None'],['hands','Dumbbell in each hand'],['one','One dumbbell'],['stack','Machine or cable'],['plates','Plates'],['bar','Barbell'],['body','Bodyweight'],['band','Band']], t.load||'')}</select></label></div>`;
+      <label>Weight<select onchange="pdSetType(${i},'load',this.value)">${pdPick1([['','None'],['hands','Dumbbell in each hand'],['one','One dumbbell'],['stack','Machine or cable'],['plates','Plates'],['bar','Barbell'],['body','Bodyweight'],['band','Band'],['bag','Backpack']], t.load||'')}</select></label></div>`;
   const sr = `<div class="pd-f"><span>Set/rep</span><div class="pd-sr" role="group" aria-label="Set/rep for ${name}">
       <select aria-label="Sets" data-f="n" onchange="pdSetSR(${i})">${pdOpts(range(1,8), v?.n ?? '', '–')}</select><i>${v?.n === 1 ? 'set of' : 'sets of'}</i>
       <select aria-label="${unit}, from" data-f="lo" onchange="pdSetSR(${i})">${pdOpts(AMOUNTS[t.measure], v?.lo ?? '', '–')}</select><i>to</i>
@@ -569,9 +570,9 @@ async function checkJobs(){
   if(error) return pollJobs();
   const was = new Map(pdJobs.map(j => [j.id, j.status]));
   if(pdJobs.some(j => j.kind === 'alternates' && !data.some(x => x.id === j.id))) await refreshPlan();      // the bot closed it itself: they're in the live plan
-  pdJobs = data;
-  for(const j of data.filter(x => x.status === 'failed' || (x.status === 'done' && x.kind !== 'routine'))) await finishJob(j);
-  if(pd && view === 'drafts' && data.some(j => j.kind === 'routine' && j.input.draft === pd.id && (j.status === 'done' || isWaiting(j)) && (was.get(j.id) !== j.status || isWaiting(j)))) redrawDraft();
+  pdJobs = data.filter(j => !j.input.activity);        // an activity's warm-up is shown on Train (activity-sessions.js)
+  for(const j of pdJobs.filter(x => x.status === 'failed' || (x.status === 'done' && x.kind !== 'routine'))) await finishJob(j);
+  if(pd && view === 'drafts' && pdJobs.some(j => j.kind === 'routine' && j.input.draft === pd.id && (j.status === 'done' || isWaiting(j)) && (was.get(j.id) !== j.status || isWaiting(j)))) redrawDraft();
   const el = document.getElementById('pd-jobs'); if(el) el.textContent = pdJobText();
   pollJobs();
 }
@@ -805,12 +806,13 @@ async function askAlts(inputs){                         // the coach writes them
   return !inputs.length ? '' : bad ? ' The coach couldn\'t be asked for alternates.' : ' The coach is updating the alternates.';
 }
 // Ready → Active, or a ready session onto the Train page
-const useDraft = d => withLive(d, async () => {
+// sure: I've just looked at it and said yes (build-split.js)
+const useDraft = (d, sure) => withLive(d, async () => {
   if(gaps(d).length){ if(await askDemote(d)){ pd = null; listDrafts(); } else editDraft(d); return; }
   if(isSession(d) && !SPLIT) return toast('Make a split first. Additional sessions go beside it', true);
   const one = isSession(d), name = dName(d), act = DRAFTS.find(x => !isSession(x) && !x.virtual && isLive(x)), was = SPLIT ? SPLIT.days : pdDays(PLAN_META);
   const stay = pdDays(PLAN_META).filter(k => !was.includes(k) && !d.plan.days[k]);
-  if(!confirm((one ? [`Add ${name} to your Train page?`, 'Your split stays as it is.']
+  if(!sure && !confirm((one ? [`Add ${name} to your Train page?`, 'Your split stays as it is.']
     : [`Switch to “${name}”?`, `Sessions: ${names(d.plan, pdDays(d.plan))}.`, was.length ? `“${SPLIT?.name || 'My plan'}” (${names(PLAN_META, was)}) goes back to Ready with the weights you've reached, so you can switch back.` : '',
        act && pending(act) ? 'Your edits to it that aren\'t applied yet are kept as a separate draft.' : '',
        stay.length ? `Your additional sessions stay: ${names(PLAN_META, stay)}.` : '']).filter(Boolean).join('\n\n'))) return;
@@ -853,7 +855,7 @@ function withExtras(p, draft){                               // the new split, p
   const before = extra.filter(k => order.indexOf(k) < at), after = extra.filter(k => !before.includes(k));
   const labels = Object.fromEntries(days.map(k => [k, pdLabel(p,k)])), kept = {};
   for(const k of extra){ kept[k] = live.days[k]; labels[k] = live.day_labels?.[k] || k; }
-  return { name:p.name, split:{ name:p.name||'Untitled', goal:p.goal||'', days, draft }, days:{ ...p.days, ...kept },
+  return { name:p.name, split:{ name:p.name||'Untitled', goal:p.goal||'', days, draft, ...(p.no_days && { no_days:true }) }, days:{ ...p.days, ...kept },
            day_order:[...before, ...days, ...after], day_labels:labels, stage_labels:p.stage_labels || live.stage_labels };
 }
 // Before switching: the split I'm leaving goes back to Ready as it is now, with the weights I've reached. Edits I never

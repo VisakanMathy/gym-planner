@@ -25,6 +25,7 @@ t('legs never the day before football, gym never twice a day', () => { for(let i
   if(wd(c.today) < 6) assert.ok(!legs.some(l => ball.some(b => dayGap(l.day, b.day) === 1)), c.today);
   const gym = c.rows.filter(r => r.type === 'gym' && r.day >= c.today).map(r => r.day); if(wd(c.today) < 5) assert.equal(new Set(gym).size, gym.length, c.today + gym);
   const at = c.rows.map(r => r.day + r.part); assert.equal(new Set(at).size, at.length, c.today); assert.ok(c.rows.every(r => r.day >= c.today)); } });
+t('a split with no days: its sessions stay off the calendar, activities are still suggested', () => { const s = suggest(ctx({ noDays:true })); assert.ok(!s.add.some(r => r.type === 'gym')); assert.ok(s.add.some(r => r.type !== 'gym')); });
 t('asking again changes nothing', () => { const c = keep(ctx()); assert.deepEqual(suggest(c), { add:[], move:[] }); });
 t('moved to next week or skipped: not suggested again', () => {
   const c = keep(ctx()); Object.assign(find(c, '2026-12-21|gym|lower'), { day:'2026-12-30', source:'me' }); find(c, '2026-12-21|gym|upperV').status = 'skipped';
