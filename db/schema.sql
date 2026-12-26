@@ -82,7 +82,7 @@ create table if not exists exercises (
 -- What kind of exercise it is, so the draft editor only offers amounts that make sense. Null = not said yet.
 alter table exercises add column if not exists measure text check (measure in ('reps', 'sec', 'min'));                   -- counted in
 alter table exercises add column if not exists per text check (per in ('leg', 'arm', 'side', 'way'));                    -- "each leg"; null = both together
-alter table exercises add column if not exists load text check (load in ('hands', 'one', 'stack', 'plates', 'bar', 'body', 'band'));  -- null = nothing to add
+alter table exercises add column if not exists load text check (load in ('hands', 'one', 'stack', 'plates', 'bar', 'body', 'band', 'bag'));  -- null = nothing to add
 
 -- The app's own list (db/shared_exercises.json, loaded with db/shared_exercises.py). Everyone signed in can read it, nobody can change it from the app.
 -- An id is never reused or removed: people's plans and history point at it.
@@ -100,12 +100,15 @@ create table if not exists shared_exercises (
   aliases     text[] not null default '{}',
   measure     text not null check (measure in ('reps', 'sec', 'min')),
   per         text check (per in ('leg', 'arm', 'side', 'way')),
-  load        text check (load in ('hands', 'one', 'stack', 'plates', 'bar', 'body', 'band')),
+  load        text check (load in ('hands', 'one', 'stack', 'plates', 'bar', 'body', 'band', 'bag')),
   updated_at  timestamptz not null default now()
 );
 alter table shared_exercises enable row level security;
 drop policy if exists read_shared_exercises on shared_exercises;
 create policy read_shared_exercises on shared_exercises for select to authenticated using (true);
+-- 'bag' (a backpack) came later than the tables
+alter table exercises drop constraint if exists exercises_load_check, add constraint exercises_load_check check (load in ('hands', 'one', 'stack', 'plates', 'bar', 'body', 'band', 'bag'));
+alter table shared_exercises drop constraint if exists shared_exercises_load_check, add constraint shared_exercises_load_check check (load in ('hands', 'one', 'stack', 'plates', 'bar', 'body', 'band', 'bag'));
 revoke all on shared_exercises from public, anon, authenticated;
 grant select on shared_exercises to authenticated;
 grant all on shared_exercises to service_role;

@@ -462,7 +462,7 @@ function setsFor(ex){
 }
 // Sets with numbers count as done when I save (unless I've unticked the exercise), without ticking the box:
 // the tick stays mine, so tapping it always means "done, next card".
-function setVal(i, field, v){ const ex=activeEx(); setsFor(ex)[i][field] = field === 'w' ? fromBox(v, unitOf(ex)) : v; saveState(); }
+function setVal(i, field, v){ const ex=activeEx(); setsFor(ex)[i][field] = field === 'w' ? fromBox(v, unitOf(ex)) : v; saveState(); refreshFind(); }
 function hasNumbers(id){ return (draft().sets[id]||[]).some(s => String(s.w||'').trim() || String(s.r||'').trim()); }
 function exDone(id){ return draft().checked[id] === true || (draft().checked[id] !== false && hasNumbers(id)); }
 function refreshDone(id){
@@ -719,9 +719,9 @@ function renderSlide(){
       else if(sug?.w != null) fill = `<div class="wt-hint" onclick="applyWeight('${sug.w}')">Use ${fmtW(sug.w,u)}${sug.each} again &middot; tap to fill</div>`;
     }
     const last = sug ? `<div class="wt-hint suggest">${esc(sug.text)}</div>` : '';
-    const hint = ex.startW || ex.prog
+    const hint = findBox(ex, u) || (ex.startW || ex.prog
       ? `<div class="wt-plan"><span class="prog-label">Progression</span>${ex.startW ? `<b>${esc(T(ex.startW))}${hands && !/each hand/.test(ex.startW) ? hands : ''}</b>` : ''}${ex.prog ? `<p>${esc(T(ex.prog))}</p>` : ''}${last}${fill}</div>`
-      : last + fill;
+      : last + fill);
     const repPh = hold ? 'secs' : (sp.lo ? (sp.lo===sp.hi ? String(sp.lo) : sp.lo+'-'+sp.hi) : 'reps');
     const off = preview ? 'disabled' : '';
     const rows = sets.map((s,i)=>`<div class="set-row"><span class="set-no">${i+1}</span>

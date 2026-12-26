@@ -247,6 +247,34 @@ class Split(unittest.TestCase):
         with self.assertRaises(ValueError):                                   # only one main exercise is left without the machine
             self.build([self.reply(), self.reply()], {**self.Q, "start_on": "home"})
 
+    def test_a_backpack_exercise_swaps_for_one_that_needs_nothing(self):
+        import jobs
+        types = {e["id"]: e for e in json.loads((actions.REPO / "db/shared_exercises.json").read_text())}
+        self.assertTrue({"backpack-row", "pike-push-ups"} <= jobs.usable(types.values(), "home", []))
+        out = {}
+        for ex in ("backpack-row", "backpack-overhead-press", "backpack-curl", "push-ups"):
+            jobs.add_no_bag({"id": ex, "exercise": ex, "detail": "2 x 8-12"}, out, types, set())
+        self.assertEqual({k: [(a["exercise"], a["detail"]) for a in v[1]] for k, v in out.items()},
+                         {"backpack-row": [("face-down-y-t-raise", "2 x 6-12")], "backpack-overhead-press": [("pike-push-ups", "2 x 6-12")]})
+        out = {"r": ("backpack-row", [{"exercise": "push-ups"}, {"exercise": "face-down-y-t-raise", "detail": "3 x 8"}])}
+        jobs.add_no_bag({"id": "r", "exercise": "backpack-row"}, out, types, set())
+        self.assertEqual([a["exercise"] for a in out["r"][1]], ["face-down-y-t-raise", "push-ups"])
+        out = {}                                                              # already in the session: not offered as a swap
+        jobs.add_no_bag({"id": "r", "exercise": "backpack-row"}, out, types, {"face-down-y-t-raise"})
+        self.assertEqual(out, {})
+
+    def test_a_home_split_only_swaps_for_home_exercises(self):
+        import jobs, plans, sb, user_profile
+        ex = [{**e, "measure": "reps"} for e in self.EX] + [{"id": "push-ups", "name": "Push-ups", "load": "body"}]
+        for first, want in (("split-squat", ["push-ups"]), ("leg-press", ["calf-raise", "push-ups"])):
+            live = {"days": {"a": [{"id": "a:x", "stage": "main", "exercise": first, "detail": "3 x 8"}]}}
+            reply = json.dumps([{"slot": "a:x", "alts": [{"exercise": e, "n": 3, "lo": 8, "hi": 8} for e in ("calf-raise", "push-ups")]}])
+            with unittest.mock.patch.multiple(plans, live=lambda: live, exercises=lambda: ex), unittest.mock.patch.object(user_profile, "load", lambda: {}), \
+                 unittest.mock.patch.object(sb, "call", lambda *a, **k: (200, [])), unittest.mock.patch.object(sb, "mine", lambda *a: ""), \
+                 unittest.mock.patch.object(jobs.texts, "text", lambda *a, **k: ""):
+                out = jobs.run_alternates({}, lambda p: reply)
+            self.assertEqual([a["exercise"] for a in out["a:x"][1]], want)
+
     def test_withdrawn_or_bad_answers_save_nothing(self):
         import jobs
         with self.assertRaises(RuntimeError):
@@ -328,8 +356,8 @@ class Alternates(unittest.TestCase):
         for bad, load in (({"dumbbell_kg": 40}, "hands"), ("40kg", "hands"), ({"band": "pink"}, "band"), ({"stack_kg": 900}, "stack")):
             with self.assertRaises(ValueError):
                 p(bad, {}, load)
-        self.assertEqual(set(loads.LOADS), {e["load"] for e in json.loads((actions.REPO / "drafts/exercise-types.json").read_text()).values() if e["load"]}
-                         if (actions.REPO / "drafts/exercise-types.json").exists() else set(loads.LOADS))
+        self.assertEqual(p({"in_bag_kg": 4}, {"in_bag_kg": 5}, "bag"), "4kg → aim 5kg")
+        self.assertEqual(set(loads.LOADS), {e["load"] for e in json.loads((actions.REPO / "db/shared_exercises.json").read_text()) if e["load"]} | {"band"})
 
     def test_coach_must_name_the_weight(self):
         ex = [{"id": "press", "load": "hands"}]

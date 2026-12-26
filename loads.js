@@ -8,5 +8,6 @@ const LOADS = {
   "plates": {"unit": "kg", "info": "plates added", "means": "a plate-loaded machine; the number is all the plates added, without the machine", "fields": {"plates_kg": 1}, "step": 5},
   "bar":    {"unit": "kg", "info": "including the bar", "means": "a barbell; the number is the plates plus the 20kg bar", "fields": {"bar_and_plates_kg": 1}, "step": 5},
   "body":   {"unit": "kg added", "info": "", "means": "bodyweight; the number is only extra weight added, 0 for none", "fields": {"added_kg": 1}, "step": null},
+  "bag":    {"unit": "kg in bag", "info": "in the bag", "means": "a backpack with things in; the number is what was put in it, 0 for an empty one", "fields": {"in_bag_kg": 1}, "step": 1},
   "band":   {"unit": "band", "info": "", "means": "a resistance band, named by colour", "fields": {"band": null}, "step": null}
 };

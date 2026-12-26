@@ -482,7 +482,7 @@ function pdFields(s, i, busy){
   const type = hasType(s) ? '' : `<div class="pd-type"><p>New exercise: how is it done?</p>
       <label>Counted in<select onchange="pdSetType(${i},'measure',this.value)">${pdPick1([['reps','Reps'],['sec','Seconds'],['min','Minutes']], t.measure)}</select></label>
       <label>Done on<select onchange="pdSetType(${i},'per',this.value)">${pdPick1([['','Both together'],['leg','Each leg'],['arm','Each arm'],['side','Each side'],['way','Each way']], t.per||'')}</select></label>
-      <label>Weight<select onchange="pdSetType(${i},'load',this.value)">${pdPick1([['','None'],['hands','Dumbbell in each hand'],['one','One dumbbell'],['stack','Machine or cable'],['plates','Plates'],['bar','Barbell'],['body','Bodyweight'],['band','Band']], t.load||'')}</select></label></div>`;
+      <label>Weight<select onchange="pdSetType(${i},'load',this.value)">${pdPick1([['','None'],['hands','Dumbbell in each hand'],['one','One dumbbell'],['stack','Machine or cable'],['plates','Plates'],['bar','Barbell'],['body','Bodyweight'],['band','Band'],['bag','Backpack']], t.load||'')}</select></label></div>`;
   const sr = `<div class="pd-f"><span>Set/rep</span><div class="pd-sr" role="group" aria-label="Set/rep for ${name}">
       <select aria-label="Sets" data-f="n" onchange="pdSetSR(${i})">${pdOpts(range(1,8), v?.n ?? '', '–')}</select><i>${v?.n === 1 ? 'set of' : 'sets of'}</i>
       <select aria-label="${unit}, from" data-f="lo" onchange="pdSetSR(${i})">${pdOpts(AMOUNTS[t.measure], v?.lo ?? '', '–')}</select><i>to</i>
