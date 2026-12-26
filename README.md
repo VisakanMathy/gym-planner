@@ -5,7 +5,7 @@ Mobile web app that guides gym sessions one exercise at a time. Data (plan, sess
 - `requirements.txt`: exact Python package versions for the `db/` scripts (`.venv/bin/pip install -r requirements.txt`)
 - `index.html` + `app.js`: the app (static, served by GitHub Pages)
 - `plan-drafts.js`: My splits: build and edit splits in the app (`plans` rows with version `draft`). A split is a Draft until it's marked Ready; switching to a Ready one makes it Active (the next major version of the live plan), and edits to the active one go live with Update (a minor version).
-- `profile.js`: My profile: about me, activities, home equipment; and the forms and saving for goals (in my own words, drag to set priority; gym ones can track exercises from logged sets), injuries and improvements, which show in the Coach tab. Rows edit in place.
+- `profile.js`: My profile: about me and activities; and the forms and saving for goals (in my own words, drag to set priority; gym ones can track exercises from logged sets), injuries and improvements, which show in the Coach tab. Rows edit in place.
 - `build-split.js`: building a split from my answers, first or again: how often and how long, the coach drafts it (`coach_jobs` kind `split`), then I look before using it. A first split has `no_days`: Train offers the next session instead of putting them on days.
 - `start-weights.js`: what to try on the first set of an exercise I've no weight for, in the card's Progression box; it changes after each set. First weights and ratios are in its table.
 - `onboarding.js`: setting up, for someone new: consent for health details, about me, activities, a goal and injuries, one screen at a time. Saves each screen and picks up where they left off.
@@ -21,7 +21,7 @@ Mobile web app that guides gym sessions one exercise at a time. Data (plan, sess
 - `db/calendar_timer.sql`: runs that service once a minute.
 - `privacy.html`: the public privacy page, which Google links to from its sign-in screen. **Update it, and its date, in the same change** whenever this changes: what data is kept or where, who handles it (Supabase, the AI model, GitHub, Google, Garmin…), what we ask Google for, or how to disconnect and delete.
 - `db/schema.sql`: database tables and row-level security
-- `db/user_profile.py`: the profile (about me, home equipment, activities, goals, injuries), read from and saved to the database, the only copy. `guides`: shared ones every user can read, and private ones (`user_id` set), which Claude Code wrote on one person's subscription and only they can read. Only the coach writes them.
+- `db/user_profile.py`: the profile (about me, activities, goals, injuries), read from and saved to the database, the only copy. `guides`: shared ones every user can read, and private ones (`user_id` set), which Claude Code wrote on one person's subscription and only they can read. Only the coach writes them.
 - `db/sb.py`: `sb.mine(table, query)` is the path for one user's rows. The scripts' key skips row security, so every read, change and delete uses it.
 - `db/shared_exercises.json` + `db/shared_exercises.py`: the exercises everyone has (table `shared_exercises`), and loading them. What a person adds stays in `exercises`, seen only by them; their own version of one wins. Shared guides may only point at the shared list.
 - `tools/people.py`: who can use the app: list, invite and remove people. Sign-ups are off, so only invited emails get in.

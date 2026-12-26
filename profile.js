@@ -1,7 +1,7 @@
-// My profile: cards that edit in place (about me, activities, home equipment). Goals, injuries and improvements are in the Coach
+// My profile: cards that edit in place (about me, activities). Goals, injuries and improvements are in the Coach
 // tab (coach-chat.js), with their forms and saving here. Inside an open
 // card everything is on show; the pencil on a row turns that row into its form.
-// About me and equipment live in the `profile` row; the rest are rows of profile_activities, profile_goals, profile_injuries.
+// About me lives in the `profile` row; the rest are rows of profile_activities, profile_goals, profile_injuries.
 // `coach` on a row is the coach's part: shown here, never written from here (the database refuses it).
 /* global db, esc, toast, ask, view:writable, setTabs, showPicker, pickTo:writable, renderPicks, EXERCISES, lastSets, MY_ACTS:writable, activityKey, exKey, LOADS, PENCIL, ICON, slugify, todayISO, backIcon, coachAt:writable, coachBody, onChat, redrawTop, CI, showCoach, renderSetup */
 
@@ -22,13 +22,12 @@ const PF = {   // what's stored -> what I read
   flares: [['most_days','Most days'],['weekly','Weekly'],['monthly','Monthly'],['rarely','Rarely'],['not_any_more','Not any more']],
   triggers: ['Running','Jumping','Squatting','Bending','Sitting','Pushing','Pulling','Overhead','Gripping'].map(t => [t.toLowerCase(),t]),
   gap: [['slight','Slight'],['clear','Clear'],['large','Large']],
-  items: [['dumbbells','Dumbbells'],['kettlebells','Kettlebells'],['bands','Resistance bands'],['pull_up_bar','Pull-up bar'],['bench','Bench']],
 };
 const pfName = (list, v) => PF[list].find(x => x[0] === (v ?? ''))?.[1] || '';
 
 // open: which cards are open; forms: what's being typed, per card. Forms are kept when I
 // look at another screen and come back; only Save and Cancel end them.
-let pf = { row:null, about:{}, kit:{}, acts:[], goals:[], issues:[], open:{ acts:true }, forms:{}, busy:false };
+let pf = { row:null, about:{}, acts:[], goals:[], issues:[], open:{ acts:true }, forms:{}, busy:false };
 
 async function loadProfile(){
   const [p, a, g, i] = await Promise.all([
@@ -38,7 +37,7 @@ async function loadProfile(){
     db.from('profile_injuries').select('*').order('created_at').order('id'),
   ]);
   const err = [p,a,g,i].find(x => x.error)?.error; if(err) return err;
-  pf.row = p.data[0] || null; pf.about = pf.row?.data.about || {}; pf.kit = pf.row?.data.home_equipment || {};
+  pf.row = p.data[0] || null; pf.about = pf.row?.data.about || {};
   pf.acts = a.data; pf.goals = g.data; pf.issues = i.data;
   MY_ACTS = PF.status.flatMap(([s]) => withGoals(pf.acts, pf.goals).filter(x => x.status === s)); schedAt = 0;      // the days or goals may have changed, so Train reads the schedule again; what "Log an activity" offers
 }
@@ -136,7 +135,7 @@ function pfMissing(card, step){                           // step: which setup s
   }
   if(card === 'issues') return f.kind === 'injury' ? (!f.name.trim() ? 'Give it a name' : !f.severity ? 'Say how bad it is' : !f.flares ? 'Say how often it flares up' : f.otherTrigger != null && !f.otherTrigger.trim() ? 'Say what else sets it off' : '')
     : f.kind === 'improvement' ? (f.name.trim() ? '' : 'Give it a name') : !['left','right'].includes(f.side) ? 'Say which side is weaker' : !f.exercises.length ? 'Choose where you notice it' : '';
-  return card === 'kit' && f.items.includes('bands') && f.bands.some(b => b.name.trim() && String(b.kg ?? '').trim() && !(pfNum(b.kg) > 0)) ? 'Check the band weights' : '';
+  return '';
 }
 
 // ---------------------------------------------------------------- the page
@@ -148,8 +147,7 @@ function renderProfile(){
   else {
     root.innerHTML = `<div class="pf"><div class="pf-top"><div><h1 class="ex-name">My profile</h1><p>What the coach plans around.</p></div>${settingsCog()}</div>
       ${pfCard('about', 'About me', pfAboutSum() || 'The basics, so advice fits you.', pfAbout, !pfAboutSum() && 'Add')}
-      ${pfCard('acts', 'Activities', pfActSum() || 'Any sport or exercise you do.', pfActs, !pf.acts.length && 'Add')}
-      ${pfCard('kit', 'Home equipment', pfKitSum() || 'Optional. The coach assumes you have a gym.', pfKit, !pf.kit.items?.length && 'Add')}</div>`;
+      ${pfCard('acts', 'Activities', pfActSum() || 'Any sport or exercise you do.', pfActs, !pf.acts.length && 'Add')}</div>`;
   }
   window.scrollTo(0, y);
   if(at) document.getElementById(at)?.focus({ preventScroll:true });
@@ -483,22 +481,4 @@ async function pfSaveIssue(f){
   const row = { kind:f.kind, name:f.kind === 'weaker_side' ? null : f.name.trim(), side:f.kind === 'improvement' ? null : f.side, since:inj ? since : null, severity:inj ? f.severity : null, flares:inj ? f.flares : null, triggers:inj ? [...new Set([...f.triggers, ...(f.otherTrigger || '').split(',').map(t => t.trim()).filter(Boolean)])] : [], exercises:inj ? [] : f.exercises, gap:f.kind === 'weaker_side' ? f.gap : null };
   const q = db.from('profile_injuries');
   return (await (f.id ? q.update(row).eq('id', f.id) : q.insert(row))).error;
-}
-
-// ---------------------------------------------------------------- home equipment
-const pfKitSum = () => (pf.kit.items||[]).map(k => k === 'bands' && pf.kit.bands?.length ? `${pf.kit.bands.length} resistance band${pf.kit.bands.length === 1 ? '' : 's'}` : pfName('items', k)).join(', ');
-function pfKit(){
-  const k = pf.kit, f = pf.forms.kit, intro = pfHint('The coach assumes you have a gym. Add what you have at home, for home sessions.');
-  if(!f) return intro + (k.items?.length ? pfFacts(k.items.flatMap(x => x === 'bands' && k.bands?.length ? k.bands.map(b => [`${b.name} band`, b.kg ? `${b.kg} kg` : 'Yes']) : [[pfName('items', x), ['dumbbells','kettlebells'].includes(x) ? k[x] || 'Weights not added' : 'Yes']]))
-                                         : '<p class="pf-note">Nothing added.</p>') + pfBtn(k.items?.length ? 'Edit' : 'Add equipment', 'pfEditKit()');
-  return intro + pfChips('kit', 'items', PF.items, 'What do you have at home?', { many:true }) + (f.items.includes('dumbbells') ? pfInput('kit', 'dumbbells', 'Dumbbell weights', 'maxlength="80" placeholder="e.g. 5, 10 and 15 kg"') : '')
-    + (f.items.includes('kettlebells') ? pfInput('kit', 'kettlebells', 'Kettlebell weights', 'maxlength="80" placeholder="e.g. 12 and 16 kg"') : '')
-    + (f.items.includes('bands') ? `<div class="pf-field"><h4>Which bands?</h4>${f.bands.map((b, i) => `<div class="pf-band"><input id="pf-band-${i}" aria-label="Band colour" placeholder="Colour" maxlength="30" value="${esc(b.name)}" oninput="pf.forms.kit.bands[${i}].name=this.value"><input id="pf-bandkg-${i}" inputmode="decimal" aria-label="Band resistance in kg" placeholder="0" value="${esc(b.kg ?? '')}" oninput="pf.forms.kit.bands[${i}].kg=this.value;pfReady('kit')"><em>kg</em><button type="button" aria-label="Remove ${esc(b.name || 'band')}" onclick="pf.forms.kit.bands.splice(${i},1);renderProfile()">&times;</button></div>`).join('')}
-        <button type="button" class="pf-sug plain" onclick="pf.forms.kit.bands.push({name:'',kg:''});renderProfile();document.getElementById('pf-band-'+(pf.forms.kit.bands.length-1)).focus()">Add a band</button></div>` : '') + pfSaveRow('kit', 'pfSaveKit');
-}
-function pfEditKit(){ const k = pf.kit; pf.forms.kit = { items:[...(k.items||[])], dumbbells:k.dumbbells||'', kettlebells:k.kettlebells||'', bands:(k.bands||[]).map(b => ({ ...b })) }; renderProfile(); }
-function pfSaveKit(f){
-  const has = k => f.items.includes(k);
-  return pfPutPart('home_equipment', { items:f.items, ...(has('dumbbells') && { dumbbells:f.dumbbells.trim() }), ...(has('kettlebells') && { kettlebells:f.kettlebells.trim() }),
-                                       ...(has('bands') && { bands:f.bands.filter(b => b.name.trim()).map(b => ({ name:b.name.trim(), kg:pfNum(b.kg) || null })) }) });
 }

@@ -62,13 +62,10 @@ def person(p, plan_text, notes="", full=True, guides=None):
             hurts.append(f"- INJURY, {name}: " + ", ".join(f"{k} {i[k]}" for k in ("severity", "flares", "triggers", "since", "notes") if i.get(k)) + (f". {plan}" if plan else ""))
         else:
             build.append(f"- Building up, {name}: {plan}")
-    kit = p.get("home_equipment") or {}
-    bands = ", ".join(f"{b['name']} {b['kg']}kg" for b in kit.get("bands") or [])
     return "\n\n".join(filter(None, (
         section("The user", [", ".join(filter(None, (a.get("sex"), f"{a['height_cm']:g} cm" if a.get("height_cm") else "", f"{a['weight_kg']:g} kg" if a.get("weight_kg") else "",
                                                       "lifting for " + a["gym_experience"].replace("_", " ") if a.get("gym_experience") else "",
                                                       {"new": "just starting in the gym, so keep it simple and explain gym words", "basics": "knows the gym basics", "confident": "confident in the gym"}.get(a.get("gym_confidence"), "")))),
-                             "At home: " + ", ".join(filter(None, [x for x in kit.get("items") or [] if x != "bands"] + ([f"bands ({bands})"] if bands else []))) if kit.get("items") else "",
                              *[f"- {x}" for x in p.get("preferences") or []]]),
         section("Goals, most important first", goals),
         section("Injuries and things to build up", hurts + build + ([f"- Healed, train normally: {', '.join(past)}"] if past else [])),

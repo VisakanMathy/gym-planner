@@ -204,11 +204,10 @@ class Split(unittest.TestCase):
         return json.dumps({"name": "Runner", "goal": "Run further", "why": ["Because."], "sessions": [{"name": "A", "helps": "Calves for running", "warmup": [{"exercise": "plank", "n": 1, "lo": 20, "hi": 20}],
             "main": [{"exercise": "leg-press", "n": 3, "lo": 8, "hi": 12, "weight": {"now": {"plates_kg": 100}}}, {"exercise": "made-up", "n": 3, "lo": 8}, {"exercise": "split-squat", "n": 2, "lo": 8, "hi": 10, "tip": "2 left"}], **more}] * n})
 
-    def build(self, replies, q=None, live=None, kit=(), still=lambda: True):
-        import jobs, plans, user_profile
+    def build(self, replies, q=None, live=None, still=lambda: True):
+        import jobs, plans
         saved, asked, say = [], [], iter(replies)
         with unittest.mock.patch.multiple(plans, live=lambda: live or self.LIVE, exercises=lambda: self.EX), \
-             unittest.mock.patch.object(user_profile, "load", lambda: {"home_equipment": {"items": list(kit)}}), \
              unittest.mock.patch.object(actions, "put_draft", lambda p: saved.append(p) or "d1"):
             out = jobs.do("split", q or self.Q, lambda p: asked.append(p) or next(say), still)
         return out, saved[0], asked
@@ -241,16 +240,15 @@ class Split(unittest.TestCase):
 
     def test_at_home(self):
         import jobs
-        self.assertEqual(jobs.usable(self.EX, "home", []), {"split-squat", "plank"})
-        self.assertEqual(jobs.usable(self.EX, "home", ["dumbbells"]), {"split-squat", "plank", "calf-raise"})
-        self.assertEqual(len(jobs.usable(self.EX, "machines", [])), 5)
+        self.assertEqual(jobs.usable(self.EX, "home"), {"split-squat", "plank"})
+        self.assertEqual(len(jobs.usable(self.EX, "machines")), 5)
         with self.assertRaises(ValueError):                                   # only one main exercise is left without the machine
             self.build([self.reply(), self.reply()], {**self.Q, "start_on": "home"})
 
     def test_a_backpack_exercise_swaps_for_one_that_needs_nothing(self):
         import jobs
         types = {e["id"]: e for e in json.loads((actions.REPO / "db/shared_exercises.json").read_text())}
-        self.assertTrue({"backpack-row", "pike-push-ups"} <= jobs.usable(types.values(), "home", []))
+        self.assertTrue({"backpack-row", "pike-push-ups"} <= jobs.usable(types.values(), "home"))
         out = {}
         for ex in ("backpack-row", "backpack-overhead-press", "backpack-curl", "push-ups"):
             jobs.add_no_bag({"id": ex, "exercise": ex, "detail": "2 x 8-12"}, out, types, set())
@@ -264,12 +262,12 @@ class Split(unittest.TestCase):
         self.assertEqual(out, {})
 
     def test_a_home_split_only_swaps_for_home_exercises(self):
-        import jobs, plans, sb, user_profile
+        import jobs, plans, sb
         ex = [{**e, "measure": "reps"} for e in self.EX] + [{"id": "push-ups", "name": "Push-ups", "load": "body"}]
         for first, want in (("split-squat", ["push-ups"]), ("leg-press", ["calf-raise", "push-ups"])):
             live = {"days": {"a": [{"id": "a:x", "stage": "main", "exercise": first, "detail": "3 x 8"}]}}
             reply = json.dumps([{"slot": "a:x", "alts": [{"exercise": e, "n": 3, "lo": 8, "hi": 8} for e in ("calf-raise", "push-ups")]}])
-            with unittest.mock.patch.multiple(plans, live=lambda: live, exercises=lambda: ex), unittest.mock.patch.object(user_profile, "load", lambda: {}), \
+            with unittest.mock.patch.multiple(plans, live=lambda: live, exercises=lambda: ex), \
                  unittest.mock.patch.object(sb, "call", lambda *a, **k: (200, [])), unittest.mock.patch.object(sb, "mine", lambda *a: ""), \
                  unittest.mock.patch.object(jobs.texts, "text", lambda *a, **k: ""):
                 out = jobs.run_alternates({}, lambda p: reply)
@@ -417,6 +415,7 @@ class UserProfile(unittest.TestCase):
         import user_profile
         self.assertEqual(user_profile.view(self.OLD)["injuries"], [{"kind": "injury", "name": "Knee"}])
         self.assertNotIn("_updated_at", user_profile.view(self.OLD))
+        self.assertNotIn("home_equipment", user_profile.view({**self.OLD, "home_equipment": {"items": ["bands"]}}))      # removed, but still saved on older profiles
 
 
 def person(goals=("run", "gym"), **run):
