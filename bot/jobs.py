@@ -2,11 +2,12 @@
 answer up from the same row; the bot runs work() every few seconds. Three kinds:
 
     progression   current progressions (weight now and aim) for a list of exercises, from their logged sets
-    routine       a suggested warm-up or cool-down for one session, from its main lifts
+    routine       a suggested warm-up or cool-down for one session, from its main lifts. With input.activity: both, for a session
+                  around that activity (a run, football...), written straight to profile_activities.routine
     alternates    swaps for the live plan's exercises, with their own set/rep, progression and tip. Made when a split is
                   published and refreshed when a main exercise's numbers change; written to the live plan from here
 """
-import contextvars, json, re, textwrap
+import contextvars, datetime as dt, json, re, textwrap, uuid
 from concurrent.futures import ThreadPoolExecutor
 import loads, plans, sb, texts
 
@@ -95,18 +96,55 @@ def ask_routine(q, live):
 
 def parse_routine(reply, q, ids):
     m = re.search(r"\[.*\]", reply, re.S)
-    out, seen = [], set(q.get("have") or [])
-    for r in json.loads(m.group(0)) if m else []:
-        ex = r.get("exercise") if isinstance(r, dict) else None
-        if ex in ids and ex not in seen:
-            seen.add(ex)
-            out.append({"exercise": ex, "detail": str(r.get("detail") or "")[:40], "why": str(r.get("why") or "")[:160]})
+    out = picks(json.loads(m.group(0)) if m else [], ids, set(q.get("have") or []))
     if not out:
         raise ValueError("the coach had no usable suggestions")
     return out[:7]
 
 
+def picks(rows, ids, seen):
+    """The usable exercises in an answer: in the catalogue, and each only once."""
+    out = []
+    for r in rows if isinstance(rows, list) else []:
+        ex = r.get("exercise") if isinstance(r, dict) else None
+        if ex in ids and ex not in seen:
+            seen.add(ex)
+            out.append({"exercise": ex, "detail": textwrap.shorten(str(r.get("detail") or ""), 60, placeholder="…"), "why": str(r.get("why") or "")[:160]})
+    return out
+
+
+def ask_activity(a, live, now):
+    does = {p: sorted({s["exercise"] for ss in live["days"].values() for s in ss if s["stage"] == p}) for p in PARTS}
+    old = [f"{PARTS[p][0]}: " + ", ".join(x["exercise"] for x in now[p]) for p in PARTS if (now or {}).get(p)]
+    return (texts.text("routine-activity") + f"\n\nACTIVITY: {a['name']}" + (f"\nLEVEL: {a['level']}" if a.get("level") else "")
+            + "".join(f"\n{PARTS[p][0].upper()}S THEY DO IN THE GYM: {', '.join(v) or 'none'}" for p, v in does.items())
+            + ("\nWHAT THEY HAVE NOW, and asked you to replace:\n" + "\n".join(old) if old else ""))
+
+
+def parse_activity(reply, ids):
+    m = re.search(r"\{.*\}", reply, re.S)
+    got = json.loads(m.group(0)) if m else {}
+    out = {p: picks(got.get(p), ids, set())[:7] for p in PARTS}
+    if not all(out.values()):
+        raise ValueError("the coach had no usable suggestions")
+    return out
+
+
+def run_activity(q, coach):
+    where = sb.mine("profile_activities", f"id=eq.{uuid.UUID(str(q['activity']))}")
+    s, r = sb.call("GET", where + "&select=name,level,routine")
+    if s != 200 or not r:
+        raise RuntimeError("that activity isn't in the profile any more")
+    out = parse_activity(coach(ask_activity(r[0], plans.live(), r[0].get("routine"))), {e["id"] for e in plans.exercises()})
+    s, r = sb.call("PATCH", where, {"routine": {**out, "at": dt.datetime.now(dt.timezone.utc).isoformat()}}, prefer="return=minimal")
+    if s >= 300:
+        raise RuntimeError(f"warm-up not saved: {s} {r}")
+    return out
+
+
 def run_routine(q, coach):
+    if q.get("activity"):
+        return run_activity(q, coach)
     live, ex = plans.live(), plans.exercises()
     return parse_routine(coach(ask_routine(q, live)), q, {e["id"] for e in ex})
 
@@ -238,8 +276,8 @@ def work(coach, log=print):
         return False                                   # withdrawn in the meantime
     try:
         out = do(job["kind"], job["input"], lambda p: coach(p, kind=job["kind"]))
-        # answers to the app wait there for it; refreshed alternates are already in the live plan
-        patch(job, {"status": "closed" if job["input"].get("slots") else "done", "output": out})
+        # answers to the app wait there for it; refreshed alternates and an activity's warm-up are already saved
+        patch(job, {"status": "closed" if job["input"].get("slots") or job["input"].get("activity") else "done", "output": out})
         log("app job done:", job["kind"], len(out))
     except Exception as e:
         log("app job failed:", job["kind"], e)

@@ -15,7 +15,7 @@ FIELDS = {   # what may be changed; `activity` on a goal stands for activity_id
     "activities": {"name", "status", "often", "days", "months", "level", "details", "garmin_types", "coach"},
     "goals": {"position", "activity", "goal", "due", "lifts"},
     "injuries": {"kind", "name", "side", "since", "severity", "flares", "triggers", "exercises", "gap", "coach"}}
-HIDE = {"id", "user_id", "activity_id", "guide_id", "created_at", "updated_at"}
+HIDE = {"routine", "id", "user_id", "activity_id", "guide_id", "created_at", "updated_at"}
 
 
 class Bad(ValueError):

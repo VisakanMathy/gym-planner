@@ -9,7 +9,7 @@ async function fetchSched(){
   const saving = schedSaving; await saving;      // never read halfway through saving
   const [a, b] = await Promise.all([
     db.from('schedule').select('id,day,part,type,session_key,title,details,status,source,slot,created_at,mins,fit,start').gte('day', addDays(mondayISO(), -7)).order('day'),
-    db.from('activities').select('type,session_key,day,started_at,created_at,duration_min').eq('status','done').gte('day', addDays(todayISO(), -70)).order('day')]);
+    db.from('activities').select('id,type,session_key,title,day,started_at,created_at,duration_min,distance_km,source').eq('status','done').gte('day', addDays(todayISO(), -70)).order('day')]);
   if(saving !== schedSaving) return fetchSched();      // I added something while it loaded
   return a.error || b.error ? null : { rows:a.data || [], acts:b.data || [] };
 }
@@ -34,7 +34,7 @@ async function loadSched(){ applySched(await fetchSched()); }
 async function refreshHome(){
   if(!SCHED && schedAt || Date.now() - schedAt < 60000) return;
   const was = JSON.stringify(SCHED); await loadSched();
-  if(view === 'start' && JSON.stringify(SCHED) !== was && !document.querySelector('.sess[aria-expanded=true], #switch:not([hidden])') && !document.getElementById('move').open) showStart();
+  if(view === 'start' && JSON.stringify(SCHED) !== was && !document.querySelector('#switch:not([hidden])') && !document.getElementById('move').open) showStart(true);
 }
 // each activity with the first goal I have for it that isn't past its date: a goal is what gets it suggested (schedule.js)
 const withGoals = (acts, goals) => acts.map(a => ({ ...a, goal:goals.find(g => g.activity_id === a.id && (!g.due || g.due >= todayISO()))?.goal || null }));
@@ -63,7 +63,7 @@ function watchFit(n = 0){                                // the coach answers in
   fitPoll = setTimeout(async () => {
     if(document.hidden) return watchFit(n);
     const was = JSON.stringify(SCHED), got = await fetchSched(); if(got) SCHED = got.rows;
-    if(JSON.stringify(SCHED) !== was){ const box = document.getElementById('move'); if(!box.open){ if(!document.querySelector('.sess[aria-expanded=true]')) redrawPlan(); } else if(moving && SCHED.some(r => r.id === moving.id) && document.activeElement?.id !== 'mv-mins') drawMove(); }
+    if(JSON.stringify(SCHED) !== was){ const box = document.getElementById('move'); if(!box.open){ redrawPlan(); } else if(moving && SCHED.some(r => r.id === moving.id) && document.activeElement?.id !== 'mv-mins') drawMove(); }
     watchFit(n + 1);
   }, 3000);
 }
@@ -71,25 +71,15 @@ const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
 function about(r){ if(r.mins) return `You have ${fmtMins(r.mins)}${fitOf(r) && !r.fit.failed ? ', fitted' : fitWait(r) ? ', ' + fitWait(r) : ''}`; const m = usual(RECENT, r).mins; if(!m) return ''; const n = Math.max(5, Math.round(m / 5) * 5), h = Math.floor(n / 60); return 'About ' + [h && h + 'h', n % 60 && n % 60 + 'm'].filter(Boolean).join(' '); }
 
 // ---------------------------------------------------------------- on Train
-// this week's planned one of a session, on its card
+// this week's planned one of a session (train-page.js draws the page)
 const forThisWeek = r => r.slot ? r.slot.startsWith(mondayISO()) : r.day < addDays(mondayISO(), 7);
 const planFor = key => { const mine = comingUp().filter(r => r.type === 'gym' && r.session_key === key); return mine.find(forThisWeek) || mine[0]; };
 const skippedNow = key => !!SCHED?.some(r => r.slot === `${mondayISO()}|gym|${key}` && r.status === 'skipped');
-function planBar(key){
-  const r = planFor(key);
-  if(skippedNow(key) && !(r && forThisWeek(r))) return '<p class="sess-when off">Skipped this week</p>';
-  return !r ? '' : `<button class="sess-when" onclick="openMove('${r.id}')" aria-label="${esc(`${planName(r)} is planned for ${soon(r.day)}, ${r.part}. Move it`)}"><span><i class="cal-dot plan gym"></i>${esc(soon(r.day))}, ${esc(whenOf(r))}${r.mins ? `, ${fmtMins(r.mins)}` : ''}</span><b>Change</b></button>`;
-}
+const planBar = r => `<button class="sess-when" onclick="openMove('${r.id}')" aria-label="${esc(`${planName(r)} is planned for ${soon(r.day)}, ${r.part}. Move it`)}"><span>${esc(soon(r.day))}, ${esc(whenOf(r))}${r.mins ? `, ${fmtMins(r.mins)}` : ''}</span><b>Change</b></button>`;
 function planList(rows){
   return `<div class="up-list">${rows.map(r => { const far = r.day > addDays(todayISO(), 1), d = new Date(r.day + 'T12:00'), sub = about(r);
     return `<button onclick="openMove('${r.id}')" aria-label="${esc(`${planName(r)}, ${soon(r.day)}, ${r.part}. Move it`)}"><span class="up-day"><b>${far ? esc(d.toLocaleDateString(undefined, { weekday:'short' })) : soon(r.day)}</b>${esc(d.toLocaleDateString(undefined, far ? { day:'numeric', month:'short' } : { weekday:'short', day:'numeric' }))}</span>
       <span class="up-what"><i class="cal-dot plan ${planKind(r)}"></i>${esc(planName(r))}${sub ? `<small>${sub}</small>` : ''}</span><span class="up-part">${cap(esc(whenOf(r)))}</span><span class="up-go" aria-hidden="true">&rsaquo;</span></button>`; }).join('')}</div>`;
-}
-function homeComing(){
-  if(!SCHED) return '';
-  const onCard = (SPLIT?.days || []).filter(k => PLAN[k] && !doneThisWeek[k]).map(k => planFor(k)?.id);
-  const rows = comingUp().filter(r => r.day < addDays(todayISO(), 7) && (r.type !== 'gym' || ((!r.slot || forThisWeek(r)) && !onCard.includes(r.id)))).filter((r, i) => i < 3 || !r.slot);      // what I added always shows
-  return `<div class="up-head"><h3>Also coming up</h3><button onclick="leaveDraft(showHistory)">See the calendar</button></div>${rows.length ? planList(rows) : ''}${addButton()}`;
 }
 
 // ---------------------------------------------------------------- move, skip or ask
@@ -144,7 +134,7 @@ async function removePlanned(){
   if(error){ SCHED = [...SCHED.filter(x => x.id !== r.id), r]; redrawPlan(); return toast('Not removed: ' + error.message, true); }
   toast(`${planName(r)} removed`);
 }
-function redrawPlan(){ if(view === 'start') showStart(); else if(view === 'history') renderHistory(); }
+function redrawPlan(){ if(view === 'start') showStart(true); else if(view === 'history') renderHistory(); }
 function askMove(){
   const r = SCHED.find(x => x.id === moving.id); closeMove();
   askAbout(planName(r), `planned for ${fmtDay(r.day)}, ${r.part}`, 'e.g. can this move to the weekend?');

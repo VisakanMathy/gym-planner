@@ -269,6 +269,8 @@ create table if not exists profile_activities (
   unique (user_id, key),
   unique (user_id, id)
 );
+-- the coach's warm-up and cool-down for a session around this activity: {"warmup": [{exercise, detail, why}], "cooldown": [...], "at"}
+alter table profile_activities add column if not exists routine jsonb check (jsonb_typeof(routine) = 'object');
 -- 2026-12: in my life now, wanted in it, or not (no more 'occasional': how often says that), and seasonal is a how-often
 alter table profile_activities drop constraint if exists profile_activities_status_check;
 update profile_activities set status = 'active' where status = 'occasional';

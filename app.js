@@ -14,7 +14,7 @@ const SPORTS = [['run','Run'],['cycle','Cycle'],['swim','Swim'],['football','Foo
 
 // cur = the one open session (null when none), saved to Supabase as an activity with status 'in_progress'.
 // Nothing exists until I press Start; that's when the date and the clock are set.
-// { id, mode:'plan'|'custom', session_key, day, started_at, items:[exercise added on the go],
+// { id, mode:'plan'|'custom'|'activity', type:'gym' or the activity's key, session_key (gym only), day, started_at, items:[exercise added on the go],
 //   checked:{exId:true}, sets:{exId:[{w,r}]}, notes:{exId}, swaps:{exId:n} }
 let cur = null;
 let SPLIT = null;         // the live plan's split: { name, goal, days:[session keys] }, sessions that belong together
@@ -87,14 +87,14 @@ async function signOut(){ await db.auth.signOut(); loaded=false; showLogin(); }
 async function loadAll(){
   const [{ data:plans, error:e1 }, { data:open, error:e2 }, { data:sets, error:e3 }, { data:exs, error:e4 }, { data:week, error:e5 }, { data:acts, error:e6 }, { data:goals, error:e7 }, { data:shared, error:e8 }, sched] = await Promise.all([
     db.from('plans').select('id,version,plan').eq('active', true).limit(1),
-    db.from('activities').select('id,day,session_key,started_at,data').eq('type','gym').eq('status','in_progress').order('started_at',{ascending:false}).limit(1),
+    db.from('activities').select('id,day,type,session_key,started_at,data').eq('source','app').eq('status','in_progress').order('started_at',{ascending:false}).limit(1),
     db.from('last_sets').select('exercise_id,exercise,weight_kg,reps,seconds,set_no,day'),
     db.from('exercises').select('id,name,target,groups,imgs,caps,cues,vid,yt,svgs,aliases,source,measure,per,load'),
     db.from('activities').select('session_key,day').eq('type','gym').eq('status','done').gte('day', mondayISO()),
-    db.from('profile_activities').select('id,key,name,status,often,days,months').order('created_at').order('id'),
+    db.from('profile_activities').select('id,key,name,status,often,days,months,routine').order('created_at').order('id'),
     db.from('profile_goals').select('activity_id,goal,due').order('position').order('id'),
     db.from('shared_exercises').select('id,name,target,groups,imgs,caps,cues,vid,yt,svgs,aliases,measure,per,load').order('id').limit(1000),
-    fetchSched(), loadFlags(),
+    fetchSched(), loadFlags(), loadActJobs(),
   ]);
   const err = e1||e2||e3||e4||e5||e6||e7||e8;
   if(err){ document.getElementById('root').innerHTML = `<div class="empty">Couldn't load your data.<br>${esc(err.message)}</div>`; return; }
@@ -109,7 +109,7 @@ async function loadAll(){
   // per-day drafts from the old version of the app: gone, there's only ever one session now
   for(const day of Object.keys(PLAN)) clearLocal(day);
   const remote = open[0] ? Object.assign(emptyDraft(), { mode: PLAN[open[0].session_key] ? 'plan' : 'custom' }, open[0].data||{},
-                                         { id:open[0].id, day:open[0].day, session_key:open[0].session_key, started_at:open[0].started_at }) : null;
+                                         { id:open[0].id, day:open[0].day, type:open[0].type, session_key:open[0].session_key, started_at:open[0].started_at }) : null;
   const local = readLocal(CUR_KEY);                     // unsaved edits from a dropped connection
   if(local && local.id && (!remote || remote.id !== local.id)) clearLocal(CUR_KEY);   // finished or discarded elsewhere
   else if(local && (!remote || (local.saved_at||0) > (remote.saved_at||0))) { cur = Object.assign(emptyDraft(), remote||{}, local); }
@@ -152,7 +152,7 @@ function endPreview(){ if(preview){ idx = preview.back; preview = null; stopTick
 function draft(){ return preview ? preview.state : cur; }
 // the exercises in the open session: the plan day's cards (if any) followed by anything added on the go
 function list(){ if(preview) return preview.items; if(!cur) return []; return (cur.mode==='plan' ? (cur.fit?.keep ? fitSlots(PLAN[cur.session_key]||[], cur.fit.keep) : PLAN[cur.session_key]||[]) : []).concat(cur.items||[]); }
-function sessTitle(){ return !cur ? '' : cur.mode==='plan' ? (SPLIT?.days.includes(cur.session_key) ? `${SPLIT.name}: ${SESSION_LABEL[cur.session_key]||cur.session_key}` : (SESSION_LABEL[cur.session_key]||cur.session_key)+' day') : 'Built as I go'; }
+function sessTitle(){ return !cur ? '' : cur.mode==='activity' ? activityName(cur.type) : cur.mode==='plan' ? (SPLIT?.days.includes(cur.session_key) ? `${SPLIT.name}: ${SESSION_LABEL[cur.session_key]||cur.session_key}` : (SESSION_LABEL[cur.session_key]||cur.session_key)+' day') : 'Built as I go'; }
 function readLocal(day){ try { return JSON.parse(localStorage.getItem('gym-draft-'+day) || 'null'); } catch(e){ return null; } }
 function writeLocal(day, d){ try { localStorage.setItem('gym-draft-'+day, JSON.stringify(d)); } catch(e){} }
 function clearLocal(day){ try { localStorage.removeItem('gym-draft-'+day); } catch(e){} }
@@ -174,7 +174,7 @@ async function pushDraft(){
     let res;
     if(id){ res = await db.from('activities').update({ data }).eq('id', id); }
     else {
-      res = await db.from('activities').insert({ day:d.day, type:'gym', session_key:d.session_key, title:sessTitle(), status:'in_progress',
+      res = await db.from('activities').insert({ day:d.day, type:d.type||'gym', session_key:d.session_key, title:sessTitle(), status:'in_progress',
                                                 started_at:d.started_at, plan_id:PLAN_ID, source:'app', data }).select('id').single();
       if(!res.error) d.id = res.data.id;
     }
@@ -187,56 +187,6 @@ window.addEventListener('online', () => { if(cur) pushDraft(); });
 
 // ---------------------------------------------------------------- start / resume / discard
 function goHome(){ endPreview(); if(cur) { view='workout'; list().length ? renderSlide() : showPicker(); } else showStart(); }
-function openSess(d){                                  // one summary open at a time; again to close
-  clearTimeout(reviewPoll);
-  document.querySelectorAll('.sess-item[data-day]').forEach(el => {
-    const b = el.querySelector('.sess'), open = el.dataset.day === d && b.getAttribute('aria-expanded') !== 'true';
-    b.setAttribute('aria-expanded', open); el.querySelector('.pd-sum').hidden = !open;
-    if(open && doneThisWeek[d]) loadReview(d);
-  });
-}
-// ---------------------------------------------------------------- a done session's review, on the Train page
-// The coach reviews a session a few minutes after it's saved (bot.py, review_sessions) and keeps the state on the
-// session: data.review = { status: working → done | failed | skipped, partial while it writes, text, suggest, decided }.
-// Reviews from before that are found by their text in messages ("[review of 2026-12-22 gym lower] …").
-let reviewPoll = null, reviewAsked = new Set();
-const REVIEW_RE = /^\[review of (\d{4}-\d\d-\d\d) ([a-z0-9-]+)(?: ([A-Za-z0-9_-]+))?\] /;
-async function loadReview(d){
-  clearTimeout(reviewPoll);
-  const day = doneThisWeek[d], box = () => document.querySelector(`.sess-item[data-day="${d}"] .pd-sum`);
-  if(!box()) return;
-  if(!box().dataset.loaded) box().innerHTML = '<div class="loading">Loading&hellip;</div>';
-  const [{ data:acts }, { data:msgs }] = await Promise.all([
-    db.from('activities').select('id,day,started_at,duration_min,data,sets(exercise,set_no,weight_kg,reps,seconds,done,note)')
-      .eq('type','gym').eq('status','done').eq('session_key', d).eq('day', day).order('started_at', { ascending:false }).limit(1),
-    db.from('messages').select('text,created_at').like('text', `[review of ${day} gym%`).order('created_at', { ascending:false }).limit(5)]);
-  const el = box(); if(!el || el.hidden || view !== 'start') return;
-  const a = acts?.[0], rv = a?.data?.review || {};
-  const old = (msgs||[]).map(m => m.text.match(REVIEW_RE) && { key:m.text.match(REVIEW_RE)[3], text:m.text.replace(REVIEW_RE, '') }).filter(Boolean);
-  const legacy = (old.find(m => m.key === d) || old.find(m => !m.key))?.text;
-  const name = SESSION_LABEL[d] || d, ended = a?.started_at ? new Date(a.started_at).getTime() + (a.duration_min||0)*60000 : 0;
-  let body, poll = 0;
-  if(rv.status === 'done' || (!rv.status && legacy)){
-    // the coach's short summary; a review from before summaries: its opening sentence or two
-    body = `<p>${esc(rv.summary || shortReview(rv.text || legacy))}</p>`
-      + (rv.suggest?.length && !rv.decided ? `<p class="rv-note">It suggested a change to your plan. <a class="rv-inline" onclick="openTopic('session:${a.id}')">Answer it in chat &rsaquo;</a></p>` : '');
-  } else if(rv.status === 'working'){
-    body = `<p class="rv-working">${rv.partial ? esc(rv.partial) : 'Your coach is reviewing this session&hellip;'}</p>`; poll = 2500;
-  } else if(rv.status === 'failed') body = '<p class="rv-note">The coach couldn\'t review this session. Ask about it in chat instead.</p>';
-  else if(rv.status === 'skipped') body = '<p class="rv-note">Nothing with numbers to review in this session.</p>';
-  else if(a && Date.now() - ended < 45*60000){ body = `<p class="rv-working">Waiting for your coach to review this session. ${esc(WAITING.replace('Waiting for the coach. ', ''))}</p>`; poll = 5000; }
-  else body = '<p class="rv-note">No review for this session.</p>';
-  const lines = a ? setLines(a.sets) : [], logged = lines.filter(x => x.logged), ticked = lines.length - logged.length;
-  const did = a && lines.length ? `<details class="rv-did"><summary>What you did <span>${[a.duration_min && a.duration_min + ' min', lines.length + ' exercise' + (lines.length === 1 ? '' : 's')].filter(Boolean).map(esc).join(' &middot; ')}</span></summary>
-      <div class="rv-grid">${logged.map(x => `<span>${esc(x.name)}</span><span>${esc(x.text)}</span>`).join('')}${ticked ? `<span class="rv-mute">Warm-up and stretches</span><span class="rv-mute">${ticked} ticked</span>` : ''}</div>
-      <a class="rv-link" onclick="showHistory('${a.id}')">See in Plan &rsaquo;</a></details>` : '';
-  const open = el.querySelector('.rv-did')?.open;
-  el.innerHTML = `<div class="rv-box"><span class="rv-label">${'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg>'} Coach's review</span>${body}
-    ${rv.status === 'done' || (!rv.status && legacy) ? `<a class="rv-link" onclick="${a ? `openTopic('session:${a.id}')` : "coachPage('sessions')"}">Read the full review &rsaquo;</a>` : ''}</div>${did}`;
-  if(open) el.querySelector('.rv-did').open = true;
-  el.dataset.loaded = '1';
-  if(poll) reviewPoll = setTimeout(() => loadReview(d), poll);
-}
 function shortReview(t){
   const first = String(t||'').trim().split(/\n\s*\n/)[0];
   let out = '';
@@ -249,44 +199,10 @@ async function reviewDecide(activity, ok){
   if(error) return toast(error.message, true);
   reviewAsked.add(activity); loadChat();
 }
-function showStart(){
-  view='start'; setTabs('start');
-  const order = (PLAN_META.day_order || Object.keys(PLAN)).filter(d => PLAN[d]);
-  const mine = SPLIT ? order.filter(d => SPLIT.days.includes(d)) : order, extra = order.filter(d => !mine.includes(d));
-  const done = mine.filter(d => doneThisWeek[d]).length;
-  const today = comingUp().filter(r => r.type === 'gym' && r.day === todayISO()).map(r => r.session_key);
-  const play = (name, call) => `<button class="sess-play" aria-label="Start ${esc(name)}" onclick="${call}"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></button>`;
-  // the name opens what's in it (or the coach's review once it's done); play starts it, done or not. Only what's planned for today stands out
-  const row = d => { const name = SESSION_LABEL[d]||d, done = doneThisWeek[d], mins = about({ type:'gym', session_key:d }), f = done ? null : fitToday(d), n = f?.keep ? fitSlots(PLAN[d], f.keep).length : PLAN[d].length;
-    return `<div class="sess-item ${today.includes(d) ? 'on' : ''}" data-day="${d}"><div class="sess-top"><button class="sess" aria-expanded="false" onclick="openSess('${d}')"><span>${esc(name)}
-      ${done ? `<b>&#10003; done ${esc(fmtDay(done))}</b>` : `<small>${n} exercise${n === 1 ? '' : 's'}${f ? `, fitted to ${fmtMins(f.mins)}` : mins ? ', ' + mins.toLowerCase() : ''}</small>`}</span>${done ? `<span class="sess-more">Review
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg></span>` : ''}</button>${play(done ? name + ' again' : name, `startSession('plan','${d}')`)}</div>${mine.includes(d) && SPLIT && !done ? planBar(d) : ''}
-    <div class="pd-sum" hidden>${done ? '' : f?.keep ? `<p>${esc(f.note)}</p>${pdSummary({ ...PLAN_META, days:{ ...PLAN_META.days, [d]:fitSlots(PLAN_META.days[d], f.keep) } }, d)}` : pdSummary(PLAN_META, d)}</div></div>`; };
-  const custom = `<div class="sess-item"><div class="sess-top"><span class="sess"><span>Build as I go<small>Pick exercises as you do them</small></span></span>${play('and build as I go', "startSession('custom')")}</div></div>`;
-  document.getElementById('root').innerHTML = `
-    <div class="slide">
-      ${SPLIT ? `<p class="home-eyebrow">You're on &middot; week of ${esc(fmtDay(mondayISO()))}</p>
-      <div class="home-split"><h2 class="ex-name">${esc(SPLIT.name)}</h2><button id="switch-btn" aria-expanded="false" aria-controls="switch" onclick="toggleSwitch()">Switch</button></div>
-      <div id="switch" hidden></div>
-      ${SPLIT.goal ? `<p class="ex-detail">${esc(SPLIT.goal)}</p>` : ''}
-      <div class="week-bar" aria-hidden="true">${mine.map(d => `<i class="${doneThisWeek[d] ? 'on' : ''}"></i>`).join('')}</div>
-      <p class="week-text">${done === mine.length ? `All ${done} sessions done this week` : `${done} of ${mine.length} sessions done this week`}</p>`
-      : order.length ? `<h2 class="ex-name">Start a session</h2>`
-      : `<h2 class="ex-name">Make your first split</h2><p class="ex-detail">A split is the set of sessions you repeat each week. Build it yourself or have the coach draft it, or just start and pick exercises as you go.</p>
-        <button class="small-btn" onclick="showDrafts()">Make a split</button>`}
-      <div class="pick-list">${mine.map(row).join('')}${SPLIT ? '' : custom}</div>
-    </div>
-    ${homeComing()}
-    ${SPLIT ? `<div class="slide home-more">
-      <h2 class="ex-name">Additional sessions</h2>
-      <p class="ex-detail">Do these any time, whichever split you're on.</p>
-      <div class="pick-list">${extra.map(row).join('')}${custom}</div>
-    </div>` : ''}`;
-  chatDot(); refreshHome();
-}
 async function startSession(mode, key){
   endPreview();
-  cur = Object.assign(emptyDraft(), { mode, session_key: mode==='plan' ? key : 'custom', day: todayISO(), started_at: new Date().toISOString() });
+  cur = Object.assign(emptyDraft(), { mode, type: mode==='activity' ? key : 'gym', session_key: mode==='plan' ? key : mode==='activity' ? null : 'custom', day: todayISO(), started_at: new Date().toISOString() });
+  if(mode === 'activity') cur.items = actItems(key);      // the coach's warm-up and cool-down, around the activity (activity-sessions.js)
   const f = mode === 'plan' && fitToday(key); if(f?.keep) cur.fit = { mins:f.mins, keep:f.keep };      // I only have so long today
   cur.saved_at = Date.now(); writeLocal(CUR_KEY, cur);
   idx=0; dir=1; pickGroups=[];
@@ -596,6 +512,7 @@ async function finishSession(){
   if(!d.id) return toast('Couldn\'t save — check your connection and try again', true);
   const rows = [], keepIdx = idx;
   items.forEach((base, i) => {
+    if(base.activity) return;                            // the activity itself is the session, not an exercise
     idx = i; const ex = activeEx();
     const sets = d.sets[base.id] || [];
     const hold = parseHold(ex.detail||'') !== null;
@@ -873,10 +790,10 @@ function renderSlide(){
       ${ex.target ? `<div class="target-pill">${esc(ex.target)}</div>` : ''}
       ${swapControl}
       ${howTo(u === 'lb' ? { ...ex, cues:T(cueList(ex.cues)), tips:T(cueList(ex.tips)) } : ex, 'card', videoView)}
-      <a class="videolink" href="${ex.yt ? 'https://www.youtube.com/watch?v='+ex.yt : videoUrl(ex.vid||ex.name)}" target="_blank" rel="noopener">${playIcon} ${ex.yt ? 'Open on YouTube' : 'Watch a real demo'}</a>
+      ${ex.activity ? '' : `<a class="videolink" href="${ex.yt ? 'https://www.youtube.com/watch?v='+ex.yt : videoUrl(ex.vid||ex.name)}" target="_blank" rel="noopener">${playIcon} ${ex.yt ? 'Open on YouTube' : 'Watch a real demo'}</a>`}
       ${logBlock}
       ${timerBlock}
-      ${preview ? '' : `<button class="ask-coach" onclick="askAboutEx()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg> Ask about this exercise</button>`}
+      ${preview || ex.activity ? '' : `<button class="ask-coach" onclick="askAboutEx()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg> Ask about this exercise</button>`}
       ${nav}
       ${finish}
       ${removeLink}
@@ -935,7 +852,7 @@ async function showHistory(focus){
 async function loadMonth(month, day, pickLatest){
   const load = ++histLoad;
   const { data, error } = await db.from('activities')
-    .select('id,day,type,session_key,title,duration_min,distance_km,effort,notes,source,sets(exercise,set_no,weight_kg,reps,seconds,done,note)')
+    .select('id,day,type,session_key,title,duration_min,distance_km,effort,notes,source,external_id,sets(exercise,set_no,weight_kg,reps,seconds,done,note)')
     .eq('status','done').gte('day', month+'-01').lt('day', addMonths(month, 1)+'-01').order('day',{ascending:true}).order('created_at',{ascending:true});
   if(load !== histLoad || view !== 'history') return;      // I moved on while it loaded
   hist.going = null;
@@ -964,7 +881,7 @@ function histSummary(rows){
 function historyEntry(a){
   const bits = [a.duration_min?a.duration_min+' min':'', a.distance_km?a.distance_km+' km':'', a.effort?'effort '+a.effort+'/10':''].filter(Boolean).join(' · '), name = histName(a);
   let html = `<div class="history-entry${a.id===hist.focus ? ' focus' : ''}"><div class="history-date-row"><span class="history-date"><i class="cal-dot ${histKind(a)}"></i>${esc(name)}</span><span class="history-bits">${esc(bits)}</span></div>`;
-  const sub = [a.title && a.title !== name ? a.title : '', a.source==='garmin' ? 'Garmin' : ''].filter(Boolean).join(' · ');
+  const sub = [a.title && a.title !== name ? a.title : '', a.source==='garmin' ? 'Garmin' : a.external_id ? 'Garmin linked' : ''].filter(Boolean).join(' · ');
   if(sub) html += `<div class="history-sub">${esc(sub)}</div>`;
   for(const x of setLines(a.sets)){
     html += `<div class="history-item"><span class="n">${esc(x.name)}${x.done?'':' (not ticked)'}</span><span class="w">${esc(x.text)}</span></div>`;

@@ -569,9 +569,9 @@ async function checkJobs(){
   if(error) return pollJobs();
   const was = new Map(pdJobs.map(j => [j.id, j.status]));
   if(pdJobs.some(j => j.kind === 'alternates' && !data.some(x => x.id === j.id))) await refreshPlan();      // the bot closed it itself: they're in the live plan
-  pdJobs = data;
-  for(const j of data.filter(x => x.status === 'failed' || (x.status === 'done' && x.kind !== 'routine'))) await finishJob(j);
-  if(pd && view === 'drafts' && data.some(j => j.kind === 'routine' && j.input.draft === pd.id && (j.status === 'done' || isWaiting(j)) && (was.get(j.id) !== j.status || isWaiting(j)))) redrawDraft();
+  pdJobs = data.filter(j => !j.input.activity);        // an activity's warm-up is shown on Train (activity-sessions.js)
+  for(const j of pdJobs.filter(x => x.status === 'failed' || (x.status === 'done' && x.kind !== 'routine'))) await finishJob(j);
+  if(pd && view === 'drafts' && pdJobs.some(j => j.kind === 'routine' && j.input.draft === pd.id && (j.status === 'done' || isWaiting(j)) && (was.get(j.id) !== j.status || isWaiting(j)))) redrawDraft();
   const el = document.getElementById('pd-jobs'); if(el) el.textContent = pdJobText();
   pollJobs();
 }

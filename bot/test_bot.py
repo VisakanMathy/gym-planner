@@ -6,7 +6,7 @@ import datetime as dt, json, pathlib, sys, tempfile, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).parent)]
 import actions, loads, nudge, texts
 
-NAMES = ("coach chat new-split sources review nudge fit fit-gym fit-other injuries progression routine alternates alternates-new alternates-keep "
+NAMES = ("coach chat new-split sources review nudge fit fit-gym fit-other injuries progression routine routine-activity alternates alternates-new alternates-keep "
          "suggestions form-goal form-injury apply calendar waiting weekly guide-rules guide-check").split()
 TEXTS = {n: f"[{n}]" for n in NAMES} | {"alternates": "[alternates] {what}"}       # stand-ins: the real ones are in the database
 texts._got, texts._at = TEXTS, float("inf")
@@ -192,6 +192,60 @@ class Routine(unittest.TestCase):
         self.assertEqual([o["exercise"] for o in out], ["hip-circles"])
         with self.assertRaises(ValueError):
             jobs.parse_routine("[]", q, set())
+
+
+class ActivitySession(unittest.TestCase):
+    def test_warmup_and_cooldown(self):
+        import jobs
+        live = {"days": {"lower": [{"stage": "warmup", "exercise": "hip-circles"}, {"stage": "main", "exercise": "squat"}]}}
+        text = jobs.ask_activity({"name": "Football", "level": "casual"}, live, {"warmup": [{"exercise": "cat-cow"}]})
+        self.assertTrue(all(x in text for x in ("ACTIVITY: Football", "hip-circles", "asked you to replace", "cat-cow")))
+        self.assertNotIn("squat", text)
+        ids = {"hip-circles", "calf-stretch"}
+        out = jobs.parse_activity('Here: {"warmup":[{"exercise":"hip-circles","detail":"x 8","why":"w"},{"exercise":"made-up"}],"cooldown":[{"exercise":"calf-stretch"}]}', ids)
+        self.assertEqual([[x["exercise"] for x in out[p]] for p in ("warmup", "cooldown")], [["hip-circles"], ["calf-stretch"]])
+        for bad in ("sorry", '{"warmup":[{"exercise":"hip-circles"}]}'):
+            with self.assertRaises(ValueError):
+                jobs.parse_activity(bad, ids)
+
+    def test_recording_goes_to_the_session_at_that_time(self):
+        import garmin_sync as g
+        app = lambda i, at, mins, t="run", st="done", ext=None: {"id": i, "type": t, "started_at": f"2026-12-26T{at}:00+00:00", "duration_min": mins, "status": st, "external_id": ext}
+        rec = lambda at, mins=30, t="run": {"external_id": "9", "type": t, "started_at": f"2026-12-26T{at}:00Z", "duration_min": mins}
+        evening = app("e", "18:00", 50)
+        self.assertEqual(g.app_session(rec("18:10"), [evening]), (evening, False))
+        self.assertEqual(g.app_session(rec("08:00"), [evening]), (None, False))              # this morning's
+        self.assertEqual(g.app_session(rec("18:10", t="cycle"), [evening]), (None, False))   # another sport
+        self.assertEqual(g.app_session(rec("18:10"), [app("e", "18:00", 50, ext="8")]), (None, False))
+        self.assertEqual(g.app_session(rec("18:10"), [app("o", "18:00", None, st="in_progress")]), (None, True))
+        self.assertEqual(g.app_session(rec("08:00"), [app("o", "18:00", None, st="in_progress")]), (None, False))
+        linked = app("l", "12:00", 5, ext="9")
+        self.assertEqual(g.app_session(rec("18:10"), [evening, linked]), (linked, False))    # stays where it was
+
+    def test_linking_keeps_the_warmup_and_takes_the_recordings_numbers(self):
+        import garmin_sync as g
+        sent, m = [], unittest.mock
+        with m.patch.object(g.sb, "call", lambda *a, **k: (sent.append(a), (204, None))[1]):
+            g.link({"id": "e", "day": "2026-12-26", "type": "run", "avg_hr": None, "data": {"items": [1]}},
+                   {"external_id": "9", "type": "run", "title": "Run", "avg_hr": 150, "distance_km": 5.0, "duration_min": 25.0, "data": {"garmin": {"x": 1}}},
+                   "aaaaaaaa-0000-0000-0000-000000000001", [{"id": "copy", "source": "garmin"}], False)
+        self.assertEqual(sent[0][2], {"external_id": "9", "avg_hr": 150, "distance_km": 5.0, "duration_min": 25.0, "data": {"items": [1], "garmin": {"x": 1}}})
+        self.assertEqual((sent[1][0], "id=eq.copy" in sent[1][1], len(sent)), ("DELETE", True, 2))
+
+    def test_review_waits_for_the_recording(self):
+        import importlib.util                          # bot/bot.py, not the bot/ folder
+        spec = importlib.util.spec_from_file_location("coach_bot", pathlib.Path(__file__).parent / "bot.py")
+        bot = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bot)
+        now, m = dt.datetime.now(dt.timezone.utc), unittest.mock
+        a = {"source": "app", "type": "run", "external_id": None, "started_at": (now - dt.timedelta(hours=1)).isoformat(), "duration_min": 40}
+        with m.patch.object(bot.sb, "mine", lambda *x: ""), m.patch.object(bot.sb, "call", lambda *x: (200, [{"id": 1}])):
+            self.assertTrue(bot.waits_for_watch(a))
+            self.assertFalse(bot.waits_for_watch({**a, "external_id": "9"}))
+            self.assertFalse(bot.waits_for_watch({**a, "type": "gym"}))
+            self.assertFalse(bot.waits_for_watch({**a, "started_at": (now - dt.timedelta(hours=5)).isoformat()}))
+        with m.patch.object(bot.sb, "mine", lambda *x: ""), m.patch.object(bot.sb, "call", lambda *x: (200, [])):
+            self.assertFalse(bot.waits_for_watch(a))
 
 
 class Alternates(unittest.TestCase):

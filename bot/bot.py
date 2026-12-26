@@ -233,12 +233,23 @@ def set_review(activity_id, **fields):
     sb.call("PATCH", sb.mine("activities", f"id=eq.{activity_id}"), {"data": {**data, "review": review}}, prefer="return=minimal")
 
 
+def waits_for_watch(a):
+    """An activity started in the app, whose recording may still be on its way: the sync is hourly, and a review without it knows little."""
+    if a.get("source") != "app" or a["type"] == "gym" or a.get("external_id") or not a.get("started_at"):
+        return False
+    end = dt.datetime.fromisoformat(a["started_at"]) + dt.timedelta(minutes=float(a.get("duration_min") or 0))
+    if dt.datetime.now(dt.timezone.utc) - end > dt.timedelta(hours=3):
+        return False
+    s, r = sb.call("GET", sb.mine("activities", f"select=id&external_id=not.is.null&day=gte.{dt.date.today() - dt.timedelta(days=30)}&limit=1"))
+    return s == 200 and bool(r)                        # nobody without a watch is kept waiting
+
+
 def review_sessions(dry=False, only=None, limit=2):
     """Review newly finished sessions. First run only records what already exists, so history isn't reviewed."""
     today = dt.date.today()
     st = plans.state("reviewed", None)
     s, acts = sb.call("GET", sb.mine("activities", "select=id,day,type,session_key,title,status,distance_km,duration_min,"
-                             f"avg_hr,data&status=eq.done&" + (f"id=eq.{only}" if only else f"day=gte.{today - dt.timedelta(days=2)}")
+                             f"avg_hr,source,external_id,started_at,data&status=eq.done&" + (f"id=eq.{only}" if only else f"day=gte.{today - dt.timedelta(days=2)}")
                              + "&order=day,started_at"))
     if s != 200:
         raise RuntimeError(f"Supabase {s}: {acts}")
@@ -246,7 +257,7 @@ def review_sessions(dry=False, only=None, limit=2):
         plans.keep("reviewed", [a["id"] for a in acts])
         return log(f"reviews: starting point recorded ({len(acts)} recent activities)")
     done, profile = set(st or []), user_profile.load()
-    todo = [a for a in acts if (a["id"] == only if only else a["id"] not in done)]
+    todo = [a for a in acts if (a["id"] == only if only else a["id"] not in done and not waits_for_watch(a))]
     for a in todo[:limit]:
         done.add(a["id"])
         if not dry:
