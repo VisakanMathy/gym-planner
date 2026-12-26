@@ -15,7 +15,7 @@ const SPORTS = [['run','Run'],['cycle','Cycle'],['swim','Swim'],['football','Foo
 // cur = the one open session (null when none), saved to Supabase as an activity with status 'in_progress'.
 // Nothing exists until I press Start; that's when the date and the clock are set.
 // { id, mode:'plan'|'custom'|'activity', type:'gym' or the activity's key, session_key (gym only), day, started_at, items:[exercise added on the go],
-//   checked:{exId:true}, sets:{exId:[{w,r}]}, notes:{exId}, swaps:{exId:n} }
+//   checked:{exId:true}, sets:{exId:[{w,r}]}, notes:{exId}, swaps:{exId:{to|out,why}} }
 let cur = null;
 let SPLIT = null;         // the live plan's split: { name, goal, days:[session keys] }, sessions that belong together
 let doneThisWeek = {};    // session key -> the day I last did it, this week (Mon-Sun)
@@ -425,22 +425,11 @@ function removeItem(){
 function exId(){ return list()[idx].id; }
 function activeEx(){
   const base = list()[idx];
-  const v = draft().swaps[base.id];
-  if(!v || !base.alts || !base.alts[v-1]) return base;
-  const a = base.alts[v-1];
+  const sw = draft().swaps[base.id]; if(!sw?.to) return base;
+  const a = swappedTo(base, sw);
   return { id:base.id, stage:base.stage, detail:(a.detail||base.detail), log:(a.log ?? base.log), rest:(a.rest||base.rest), prog:a.prog, tips:(a.tips||base.tips),
            exercise:exKey(a), name:a.name, target:a.target, startW:a.startW, imgs:a.imgs, svgs:a.svgs, caps:a.caps, cues:a.cues, vid:a.vid, yt:a.yt, alts:base.alts };
 }
-function cycleSwap(){
-  const base = list()[idx];
-  if(!base.alts || !base.alts.length) return;
-  const cur = draft().swaps[base.id]||0;
-  draft().swaps[base.id] = (cur+1) % (base.alts.length+1);
-  delete draft().sets[base.id];                  // a different exercise: start its sets fresh
-  saveState(); renderSlide();
-}
-function resetSwap(){ draft().swaps[exId()]=0; delete draft().sets[exId()]; saveState(); renderSlide(); }
-
 function go(d){ const n=idx+d; if(n<0||n>=list().length) return; dir=d; idx=n; renderSlide(); }
 // Ticking done moves on to the next card (after a beat, so the tick registers); unticking stays put.
 function toggleDone(){
@@ -505,6 +494,11 @@ function suggestion(ex, u='kg'){
   return { text:`Last time (${dayTxt}): ${w!=null?fmtW(w,u)+each+' × ':''}${what}`, w, next, each };
 }
 
+function setRow(activity_id, exercise, exercise_id, slot, s, k, hold){
+  const r = num(s.r), n = r == null ? null : Math.round(r);
+  return { activity_id, exercise, exercise_id, slot, set_no:k+1, weight_kg:num(s.w), reps: hold ? null : n, seconds: hold ? n : null,
+           reps_in_tank: hold || num(s.rir)==null ? null : Math.max(0, Math.round(num(s.rir))), felt: !hold && s.rir === FELT ? 'barely' : null, done:true, note:null };
+}
 async function finishSession(){
   const d = cur, items = list();
   if(!d) return;
@@ -519,14 +513,15 @@ async function finishSession(){
     const sets = d.sets[base.id] || [];
     const hold = parseHold(ex.detail||'') !== null;
     const slot = base.added ? (base.slot||null) : base.id;
+    const sw = d.swaps[base.id];
+    // what I'd done of an exercise before swapping it: kept under its own name, not as today's go at this place in the plan
+    for(const x of sw?.did || []) x.sets.forEach((s, k) => rows.push(setRow(d.id, x.name, x.ex, null, s, k, x.hold)));
+    if(sw?.out) return;
     const before = rows.length;
     sets.forEach((s, k) => {
       const w = num(s.w), r = num(s.r);
       if(w==null && r==null) return;
-      rows.push({ activity_id:d.id, exercise:ex.name, exercise_id:exKey(ex), slot, set_no:k+1, weight_kg:w,
-                  reps: hold ? null : (r==null?null:Math.round(r)), seconds: hold ? (r==null?null:Math.round(r)) : null,
-                  reps_in_tank: hold || num(s.rir)==null ? null : Math.max(0, Math.round(num(s.rir))), felt: !hold && s.rir === FELT ? 'barely' : null,
-                  done: d.checked[base.id] !== false, note: k===0 ? (d.notes[base.id]||null) : null });
+      rows.push({ ...setRow(d.id, ex.name, exKey(ex), slot, s, k, hold), done: d.checked[base.id] !== false, note: k===0 ? (d.notes[base.id]||null) : null });
     });
     // ticked with no numbers (warm-ups, mobility, or a lift not written down): still a record of what I did
     if(rows.length === before && d.checked[base.id]){
@@ -733,18 +728,11 @@ function renderSlide(){
                        : `<a class="extra-link" onclick="showPicker()">+ Add an exercise${d.mode==='plan' && nAdded ? ` (${nAdded} added)` : ''}</a>`;
   const removeLink = baseEx.added ? `<a class="extra-link" onclick="removeItem()">Remove from this session</a>` : '';
 
-  let swapControl='';
-  if(baseEx.alts && baseEx.alts.length){
-    const cur = d.swaps[baseEx.id]||0, total = baseEx.alts.length+1, isAlt = cur>0;
-    const label = isAlt ? ('Swapped &middot; '+cur+' of '+(total-1)+' &mdash; tap to change') : 'Swap this exercise';
-    const swapIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>';
-    swapControl = `<button class="swap-btn ${isAlt?'swapped':''}" onclick="cycleSwap()">${swapIcon}<span>${label}</span></button>` +
-      (isAlt ? `<button class="swap-reset" onclick="resetSwap()">Back to original</button>` : '');
-  }
+  const swapControl = swapButton(baseEx), out = !!d.swaps[baseEx.id]?.out;      // swap.js
 
   const ti = timerInfo(ex), circ = 2*Math.PI*52;
   let timerBlock = '', restPresets = '';
-  if(ti.mode!=='none' && !(one && ti.mode==='rest')){
+  if(ti.mode!=='none' && !out && !(one && ti.mode==='rest')){
     if(ti.mode==='rest'){ restPresets = `<div class="rest-presets"><button onclick="setRest(30)">30s</button><button onclick="setRest(60)">60s</button><button onclick="setRest(90)">90s</button><button onclick="setRest(120)">2m</button><button onclick="setRest(150)">2:30</button></div>`; }
     timerBlock = `<div class="timer-wrap">
       <div class="timer-head" id="timer-head">${ti.mode==='hold'? 'Hold timer':'Rest timer'} &middot; <span class="timer-label">${ti.label}</span></div>
@@ -775,9 +763,9 @@ function renderSlide(){
       ${ex.detail ? `<p class="ex-detail">${esc(T(ex.detail))}</p>` : ''}
       ${ex.target ? `<div class="target-pill">${esc(ex.target)}</div>` : ''}
       ${swapControl}
-      ${howTo(u === 'lb' ? { ...ex, cues:T(cueList(ex.cues)), tips:T(cueList(ex.tips)) } : ex, 'card', videoView)}
-      ${ex.activity ? '' : `<a class="videolink" href="${ex.yt ? 'https://www.youtube.com/watch?v='+ex.yt : videoUrl(ex.vid||ex.name)}" target="_blank" rel="noopener">${playIcon} ${ex.yt ? 'Open on YouTube' : 'Watch a real demo'}</a>`}
-      ${logBlock}
+      ${howTo(u === 'lb' && !out ? { ...ex, cues:T(cueList(ex.cues)), tips:T(cueList(ex.tips)) } : out ? { ...ex, cues:[], tips:[] } : ex, 'card', videoView)}
+      ${ex.activity || out ? '' : `<a class="videolink" href="${ex.yt ? 'https://www.youtube.com/watch?v='+ex.yt : videoUrl(ex.vid||ex.name)}" target="_blank" rel="noopener">${playIcon} ${ex.yt ? 'Open on YouTube' : 'Watch a real demo'}</a>`}
+      ${out ? leftOut(atEnd) : logBlock}
       ${timerBlock}
       ${preview || ex.activity ? '' : `<button class="ask-coach" onclick="askAboutEx()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg> Ask about this exercise</button>`}
       ${nav}

@@ -97,6 +97,12 @@
   .wt-plan b { display:block; color:var(--ink); font-size:14px; }
   .wt-plan p { margin:3px 0 0; }
   .wt-plan .wt-hint { margin:6px 0 0; }
+  /* swapping an exercise (swap.js) */
+  #move.mid { width:min(420px, calc(100vw - 32px)); margin:auto; padding:16px; border-radius:18px; }
+  .sw-why { margin-top:10px; } .sw-op { display:flex; align-items:center; gap:12px; width:100%; min-height:72px; margin-bottom:8px; padding:8px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink); font-family:inherit; text-align:left; cursor:pointer; }
+  .sw-op .thumb { flex-shrink:0; } .sw-op b { display:block; font-size:15px; } .sw-op small { font-size:13px; line-height:1.35; color:var(--ink-soft); } .sw-none { margin-top:14px; } #move .extra-link, .sw-hurts .extra-link { min-height:44px; color:var(--moss); font-weight:600; background:none; border:none; font-family:inherit; }
+  .sw-hurts { margin-top:14px; padding:14px; border-radius:12px; background:var(--clay-soft); } .sw-hurts b { font-size:16px; } .sw-hurts p { margin:4px 0 12px; font-size:14.5px; line-height:1.45; } .sw-hurts .pf-btn, .sw-next { width:100%; min-height:50px; } .sw-next { margin-top:12px; } .sw-hurts .extra-link { margin:0; padding:0; background:none; border:none; font-family:inherit; }
+  .sw-ask { margin:12px 0; padding-top:12px; border-top:1px solid var(--line); } .sw-ask b { font-size:15.5px; } .sw-ask p { margin:4px 0 0; } .sw-ask div { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; } .sw-ask .pf-btn { min-height:48px; }
   /* one set at a time */
   .sc-line { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:46px; padding:4px 2px; border:none; border-bottom:1px solid var(--line); background:none; font-family:inherit; font-size:15px; color:var(--ink); text-align:left; } button.sc-line { cursor:pointer; } .sc-line span { text-align:right; }
   .sc-now { display:grid; gap:10px; margin:8px 0; padding:14px; border:2px solid var(--moss); border-radius:14px; } .sc-now h3 { margin:0; font-size:17px; } .sc-now p { margin:0; font-size:14px; line-height:1.4; color:var(--ink-soft); } .sc-now p.sc-err { color:#8a4526; } .sc-err:empty { display:none; } .sc-now .pf-btn, .sc-next { width:100%; min-height:50px; font-size:16px; } .sc-next { margin:12px 0 4px; }
@@ -758,6 +764,7 @@ const GYM_CONFIG = {"url": "https://gwwgluttupkbmtyjyfme.supabase.co", "key": "s
 <script src="onboarding.js"></script>
 <script src="start-weights.js"></script>
 <script src="set-card.js"></script>
+<script src="swap.js"></script>
 <script src="build-split.js"></script>
 <script src="coach-chat.js"></script>
 <script src="activity-guide.js"></script>

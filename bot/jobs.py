@@ -393,7 +393,7 @@ def work(coach, log=print):
     s, r = sb.call("GET", sb.mine("coach_jobs", "select=id,kind,input&status=eq.pending&kind=in.(progression,routine,alternates,split)&order=created_at&limit=10"))
     if s != 200 or not r:
         return False
-    # a session in progress remembers its swaps by position, so the live plan's alternates wait until it's finished
+    # a session in progress takes a swap's sets and tips from the live plan's alternates, so new ones wait until it's finished
     if any(j["kind"] == "alternates" for j in r) and training_now():
         r = [j for j in r if j["kind"] != "alternates"]
     if not r:
