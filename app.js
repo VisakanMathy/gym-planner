@@ -42,16 +42,16 @@ db.auth.onAuthStateChange((ev) => { if(ev === 'SIGNED_IN' && !loaded) loadAll();
 // Google first; the emailed link is the way in if Google won't. Both lead to the same account, matched on my email. New accounts are switched off in Supabase.
 const GOOGLE_G = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
 function showLogin(sentTo, byEmail){
-  setTabs(null);
+  setTabs(null); document.body.classList.remove('setting-up');
   document.getElementById('root').innerHTML = `
     <div class="slide login">
-      <h2 class="ex-name">Sign in</h2>
-      ${sentTo ? `<p class="ex-detail">Check <b>${esc(sentTo)}</b> and tap <b>Sign in</b> in the email. Open it on this device, in this browser.</p>
+      <h2 class="ex-name">${sentTo ? 'Check your email' : 'Get better at the things you do'}</h2>
+      ${sentTo ? `<p class="ex-detail">It's gone to <b>${esc(sentTo)}</b>. Tap <b>Sign in</b> in the email. Open it on this device, in this browser.</p>
         <button class="login-alt" onclick="showLogin()">Back</button>`
-      : `<p class="ex-detail">Your sessions are saved to your own account, on any device. Gym planner is invite only for now.</p>
+      : `<p class="ex-detail">Gym sessions built around your activities, to help you improve and avoid injuries.</p>
         <button class="login-google" onclick="googleLogin(this)">${GOOGLE_G}Sign in with Google</button>
         ${byEmail ? `<div class="log-row"><input id="email" type="email" autocomplete="email" aria-label="Email" placeholder="Email"><button class="small-btn" onclick="sendLink()">Send link</button></div>`
-        : `<button class="login-alt" onclick="showLogin('', true)">Email me a link instead</button>`}`}
+        : `<button class="login-alt" onclick="showLogin('', true)">Email me a link instead</button>`}<p class="login-note">Invite only. Use the email you were invited with.</p>`}
     </div>`;
   if(byEmail) document.getElementById('email').focus();
 }
@@ -85,7 +85,7 @@ async function signOut(){ await db.auth.signOut(); loaded=false; showLogin(); }
 
 // ---------------------------------------------------------------- load + save
 async function loadAll(){
-  const [{ data:plans, error:e1 }, { data:open, error:e2 }, { data:sets, error:e3 }, { data:exs, error:e4 }, { data:week, error:e5 }, { data:acts, error:e6 }, { data:goals, error:e7 }, { data:shared, error:e8 }, sched] = await Promise.all([
+  const [{ data:plans, error:e1 }, { data:open, error:e2 }, { data:sets, error:e3 }, { data:exs, error:e4 }, { data:week, error:e5 }, { data:acts, error:e6 }, { data:goals, error:e7 }, { data:shared, error:e8 }, { data:me, error:e9 }, sched] = await Promise.all([
     db.from('plans').select('id,version,plan').eq('active', true).limit(1),
     db.from('activities').select('id,day,type,session_key,started_at,data').eq('source','app').eq('status','in_progress').order('started_at',{ascending:false}).limit(1),
     db.from('last_sets').select('exercise_id,exercise,weight_kg,reps,seconds,set_no,day'),
@@ -94,9 +94,10 @@ async function loadAll(){
     db.from('profile_activities').select('id,key,name,status,often,days,months,routine').order('created_at').order('id'),
     db.from('profile_goals').select('activity_id,goal,due').order('position').order('id'),
     db.from('shared_exercises').select('id,name,target,groups,imgs,caps,cues,vid,yt,svgs,aliases,measure,per,load').order('id').limit(1000),
-    fetchSched(), loadFlags(), loadActJobs(),
+    db.from('profile').select('data').limit(1),
+    fetchSched(), loadFlags(), loadActJobs(), loadBuild(),
   ]);
-  const err = e1||e2||e3||e4||e5||e6||e7||e8;
+  const err = e1||e2||e3||e4||e5||e6||e7||e8||e9;
   if(err){ document.getElementById('root').innerHTML = `<div class="empty">Couldn't load your data.<br>${esc(err.message)}</div>`; return; }
   MY_ACTS = ['active','occasional','wanted','thinking','inactive'].flatMap(s => withGoals(acts, goals).filter(a => a.status === s));      // in my life first (occasional, thinking: older rows)
   EXERCISES = {}; for(const e of [...shared, ...exs]) EXERCISES[e.id] = e;      // everyone's, then mine: my own version of one wins
@@ -123,7 +124,9 @@ async function loadAll(){
   }
   for(const k in lastSets) lastSets[k].sets.sort((a,b)=>a.set_no-b.set_no);
   applySched(sched);
-  loaded = true; plans.length || cur || acts.length || goals.length || sets.length ? goHome() : showProfile();      // someone new starts with their profile
+  loaded = true;
+  const setup = me[0]?.data.setup;                      // someone new, or part-way through setting up, starts there (onboarding.js)
+  !cur && (setup ? !setup.done : !(plans.length || acts.length || goals.length || sets.length)) ? showSetup(setup?.step) : goHome();
 }
 // Plan slots point at the catalogue: { id, stage, detail, log, prog, tips, startW, exercise, ...day-specific overrides,
 // alts:[{ exercise, ...overrides }] }. Rebuild the full card the rest of the app uses: catalogue fields first,

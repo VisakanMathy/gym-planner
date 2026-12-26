@@ -15,7 +15,7 @@ async function fetchSched(){
 }
 function schedCtx(){
   const h = new Date().getHours();
-  return { today:todayISO(), now:h >= 20 ? 4 : PARTS.indexOf(partOf(h)), rows:SCHED || [], acts:RECENT, split:(SPLIT?.days || []).filter(k => PLAN[k]), sessions:Object.keys(PLAN),
+  return { today:todayISO(), now:h >= 20 ? 4 : PARTS.indexOf(partOf(h)), rows:SCHED || [], acts:RECENT, split:(SPLIT?.days || []).filter(k => PLAN[k]), noDays:!!SPLIT?.no_days, sessions:Object.keys(PLAN),
     legs:legDays(PLAN, s => EXERCISES[s.exercise]?.groups), names:SESSION_LABEL, sports:MY_ACTS.filter(a => a.status === 'active'), open:cur?.session_key || null };
 }
 // Take what was loaded and fill in whatever this week and next are missing

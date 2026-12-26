@@ -11,7 +11,7 @@ import message, plans, sb, texts, topics, user_profile, weekplan
 
 # What goes with each job, on top of the rules, goals, injuries, activities and active split. Chat and reviews go by topic (message.EXTRA).
 JOBS = {"nudge": {"training", "recovery", "coming"}, "fit to time": {"training", "coming"}, "injury notes": set(), "progression": set(),
-        "routine": {"exercises"}, "alternates": {"exercises"}, "suggestions": {"training", "coming", "guides", "details"},
+        "routine": {"exercises"}, "alternates": {"exercises"}, "split": {"exercises", "guides", "details"}, "suggestions": {"training", "coming", "guides", "details"},
         "weekly review": {"training", "recovery", "lifts", "coming", "tips", "details"}}
 TALKS = {"chat", "session review"}
 FORMS = {"goals": "form-goal", "injuries": "form-injury", "act": "apply"}

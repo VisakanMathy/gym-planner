@@ -324,9 +324,14 @@ def draft_plan(op, exercises, live):
 
 def save_draft(op):
     """Put the coach's draft into the app (tagged as the coach's: created_by agent). The live plan isn't touched."""
+    put_draft(draft_plan(op, plans.exercises(), plans.live()))
+
+
+def put_draft(plan):
+    """Saves a plan in the draft format, and gives back its id."""
     import sb
-    plan = draft_plan(op, plans.exercises(), plans.live())
     s, r = sb.call("POST", "/rest/v1/plans", {"user_id": sb.user_id(), "version": "draft", "active": False, "created_by": "agent",
-                                              "plan": plan}, prefer="return=minimal")
+                                              "plan": plan}, prefer="return=representation")
     if s >= 300:
         raise RuntimeError(f"{s} {r}")
+    return r[0]["id"]
