@@ -146,10 +146,10 @@ function renderProfile(){
   if(view === 'coach') root.innerHTML = coachBody();
   else if(pf.adding){ root.innerHTML = pfAddActivity(); }
   else {
-    root.innerHTML = `<div class="pf"><div class="pf-top"><h1 class="ex-name">My profile</h1><p>What the coach plans around.</p></div>
+    root.innerHTML = `<div class="pf"><div class="pf-top"><div><h1 class="ex-name">My profile</h1><p>What the coach plans around.</p></div>${settingsCog()}</div>
       ${pfCard('about', 'About me', pfAboutSum() || 'The basics, so advice fits you.', pfAbout, !pfAboutSum() && 'Add')}
       ${pfCard('acts', 'Activities', pfActSum() || 'Any sport or exercise you do.', pfActs, !pf.acts.length && 'Add')}
-      ${pfCard('kit', 'Home equipment', pfKitSum() || 'Optional. The coach assumes you have a gym.', pfKit, !pf.kit.items?.length && 'Add')}${intsRow()}</div>`;
+      ${pfCard('kit', 'Home equipment', pfKitSum() || 'Optional. The coach assumes you have a gym.', pfKit, !pf.kit.items?.length && 'Add')}</div>`;
   }
   window.scrollTo(0, y);
   if(at) document.getElementById(at)?.focus({ preventScroll:true });
