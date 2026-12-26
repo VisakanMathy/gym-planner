@@ -1,8 +1,8 @@
-"""The app on this Mac against the developer database, with buttons to be each of the made-up people (tools/dev_people.py).
+"""The app on this Mac against the developer database, and the coach that answers in it, with buttons to be each of the made-up people (tools/dev_people.py).
 
     .venv/bin/python tools/dev_app.py [port]        # default 8770, only reachable from this Mac
 """
-import http.server, json, pathlib, re, sys
+import atexit, http.server, json, pathlib, re, signal, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "db"))
 import sb
@@ -44,4 +44,8 @@ if __name__ == "__main__":
     page()
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8770
     print(f"http://localhost:{port}", flush=True)
-    http.server.ThreadingHTTPServer(("127.0.0.1", port), App).serve_forever()
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), App)      # first: if the port is taken there's a coach already
+    coach = subprocess.Popen([sys.executable, "-u", str(ROOT / "bot" / "bot.py"), "run"])
+    atexit.register(coach.terminate)                         # they start and stop together
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit())
+    server.serve_forever()

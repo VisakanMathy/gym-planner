@@ -19,6 +19,7 @@ Mobile web app that guides gym sessions one exercise at a time. Data (plan, sess
 - `db/user_profile.py`: the profile (about me, home equipment, activities, goals, injuries), read from and saved to the database, the only copy. `guides`: shared ones every user can read, and private ones (`user_id` set), which Claude Code wrote on one person's subscription and only they can read. Only the coach writes them.
 - `db/sb.py`: `sb.mine(table, query)` is the path for one user's rows. The scripts' key skips row security, so every read, change and delete uses it.
 - `db/shared_exercises.json` + `db/shared_exercises.py`: the exercises everyone has (table `shared_exercises`), and loading them. What a person adds stays in `exercises`, seen only by them; their own version of one wins. Shared guides may only point at the shared list.
+- `tools/people.py`: who can use the app: list, invite and remove people. Sign-ups are off, so only invited emails get in.
 - `db/import_plan.py`: load `exercises.json` into the exercise catalogue and `plan.json` as a new plan version, leaving the profile alone (`--inactive` to store without switching)
 - `tools/extract_plan.mjs`: pull the plan out of the original single-file app
 - `db/garmin_key.py`: copy the Garmin personal API key (Garmin's official, read-only API) from 1Password to `~/.garminconnect/personal-api.json`; re-run after making a new key

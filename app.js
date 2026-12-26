@@ -48,7 +48,7 @@ function showLogin(sentTo, byEmail){
       <h2 class="ex-name">Sign in</h2>
       ${sentTo ? `<p class="ex-detail">Check <b>${esc(sentTo)}</b> and tap <b>Sign in</b> in the email. Open it on this device, in this browser.</p>
         <button class="login-alt" onclick="showLogin()">Back</button>`
-      : `<p class="ex-detail">Your sessions are saved to your own account, on any device.</p>
+      : `<p class="ex-detail">Your sessions are saved to your own account, on any device. Gym planner is invite only for now.</p>
         <button class="login-google" onclick="googleLogin(this)">${GOOGLE_G}Sign in with Google</button>
         ${byEmail ? `<div class="log-row"><input id="email" type="email" autocomplete="email" aria-label="Email" placeholder="Email"><button class="small-btn" onclick="sendLink()">Send link</button></div>`
         : `<button class="login-alt" onclick="showLogin('', true)">Email me a link instead</button>`}`}
@@ -61,17 +61,18 @@ async function googleLogin(btn){
   if(error){ btn.disabled = false; toast('Couldn\'t open Google. Try again, or use the email link', true); }
 }
 // Back from signing in without getting in: Supabase puts why in the address (the calendar's own sign-in always has a state, and isn't this)
+const INVITE_ONLY = 'Gym planner is invite only for now, and that email isn\'t on the list. Try another one';
 function loginRefused(){
   const q = new URLSearchParams(location.search), h = new URLSearchParams(location.hash.slice(1)), code = q.get('error_code') || h.get('error_code'), why = q.get('error') || h.get('error');
   if(!why || (q.get('state') && !code)) return '';
   history.replaceState(null, '', location.origin + location.pathname);
-  return code === 'signup_disabled' ? 'That Google account doesn\'t have a Gym planner account. Try another one' : code === 'otp_expired' ? 'That link has expired. Ask for a new one' : why === 'access_denied' ? 'You cancelled, so you\'re not signed in' : 'That didn\'t work. Try again, or use the email link';
+  return code === 'signup_disabled' ? INVITE_ONLY : code === 'otp_expired' ? 'That link has expired. Ask for a new one' : why === 'access_denied' ? 'You cancelled, so you\'re not signed in' : 'That didn\'t work. Try again, or use the email link';
 }
 async function sendLink(){
   const email = document.getElementById('email').value.trim();
   if(!email) return;
   const { error } = await db.auth.signInWithOtp({ email, options:{ shouldCreateUser:false, emailRedirectTo: location.origin + location.pathname } });
-  if(error) return toast(error.message, true);
+  if(error) return toast(/signups? not allowed/i.test(error.message) ? INVITE_ONLY : 'Couldn\'t send the link. Try signing in with Google', true);
   showLogin(email);
 }
 async function verifyCode(email){
