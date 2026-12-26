@@ -8,6 +8,7 @@ Mobile web app that guides gym sessions one exercise at a time. Data (plan, sess
 - `profile.js`: My profile: about me, activities, home equipment; and the forms and saving for goals (in my own words, drag to set priority; gym ones can track exercises from logged sets), injuries and improvements, which show in the Coach tab. Rows edit in place.
 - `build-split.js`: building a split from my answers, first or again: how often and how long, the coach drafts it (`coach_jobs` kind `split`), then I look before using it. A first split has `no_days`: Train offers the next session instead of putting them on days.
 - `set-card.js`: the sets on a workout card, one at a time, under the how-to; "Set done" starts the rest and opens the next.
+- `swap.js`: "Swap this exercise": say why, do something that fits today, or leave it out if it hurts. The coach asks about changing it for good after the session.
 - `start-weights.js`: what to try on the first set of an exercise I've no weight for; it changes after each set. First weights and ratios are in its table.
 - `onboarding.js`: setting up, for someone new: consent for health details, about me, activities, a goal and injuries, one screen at a time. Saves each screen and picks up where they left off.
 - `coach-chat.js`: the Coach tab: my week, goals, injuries, sessions, exercises and splits, with a separate conversation for each (`messages.topic`). Goals and injuries are added and edited here by hand, or described to the coach, who fills in the form for me to check. Only I set the order of my goals.

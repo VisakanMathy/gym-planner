@@ -294,6 +294,25 @@ class BarelyFelt(unittest.TestCase):
         self.assertNotIn("felt", jobs.fmt({**s, "felt": None}) + bot.fmt_set({**s, "felt": None, "reps_in_tank": 2}))
 
 
+class Swaps(unittest.TestCase):
+    def test_the_coach_is_told_and_pain_is_never_pushed(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("coach_bot", pathlib.Path(__file__).parent / "bot.py")
+        bot = importlib.util.module_from_spec(spec); spec.loader.exec_module(bot)
+        live = {"days": {"a": [{"id": f"a:{x}", "exercise": x, "stage": "main", "detail": "3 x 8"} for x in ("squat", "row", "curl")]}}
+        a = {"id": "1", "day": "2026-12-26", "type": "gym", "session_key": "a", "data": {"swaps": {
+            "a:squat": {"to": "leg-press", "why": "hard"}, "a:row": {"out": True, "why": "hurts"}, "a:curl": 1, "a:gone": {"did": []}}}}
+        with unittest.mock.patch.object(bot.plans, "live", return_value=live), unittest.mock.patch.object(bot.sb, "call", return_value=(200, [])), unittest.mock.patch.object(bot.sb, "mine", return_value=""):
+            text = bot.session_detail(a)
+        self.assertIn("- [a:squat] they swapped squat for leg-press today: too hard", text)
+        self.assertIn("- [a:row] they left out row today: it hurts", text)
+        self.assertTrue(text.endswith("(skipped): curl"))
+        ops = [{"op": "set", "slot": "a:row", "field": "startW", "value": 1}, {"op": "swap", "slot": "a:row", "exercise": "row"},
+               {"op": "swap", "slot": "a:row", "exercise": "band-row"}, {"op": "set", "slot": "a:curl", "field": "prog", "value": "x"}]
+        got = bot.swap_ops(ops, bot.swaps_today(a), {"a:row": "row", "a:curl": "curl"})
+        self.assertEqual(got, [{**ops[2], "was": "row"}, ops[3]])
+
+
 class ActivitySession(unittest.TestCase):
     def test_warmup_and_cooldown(self):
         import jobs

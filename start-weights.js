@@ -49,7 +49,7 @@ function fromSimilar(ex, u){
   const id = exKey(ex), mine = FIRST[id], hit = [], days = d => (new Date(todayISO()) - new Date(d)) / 864e5;
   if(!mine || !mine[1]) return null;
   for(const [k, l] of Object.entries(lastSets)) if(days(l.day) < 180) for(const s of l.sets) if(num(s.weight_kg) > 0 && s.reps) hit.push([k, l.day, s.weight_kg, s.reps + (s.reps_in_tank || 0)]);
-  if(cur) for(const b of list()) for(const s of cur.sets[b.id] || []) if(!cur.swaps[b.id] && b.log && num(s.w) > 0 && num(s.r) > 0) hit.push([exKey(b), todayISO(), num(s.w), num(s.r) + (num(s.rir) || 0)]);
+  if(cur) for(const b of list()) for(const s of cur.sets[b.id] || []) if(!cur.swaps[b.id]?.to && b.log && num(s.w) > 0 && num(s.r) > 0) hit.push([exKey(b), todayISO(), num(s.w), num(s.r) + (num(s.rir) || 0)]);
   const near = hit.filter(h => h[0] !== id && FIRST[h[0]] && rootOf(h[0]) === rootOf(id) && EXERCISES[h[0]]?.measure === 'reps').sort((a, b) => b[1].localeCompare(a[1]));
   if(!near.length) return null;
   const best = Math.max(...near.filter(h => h[0] === near[0][0] && h[1] === near[0][1]).map(h => h[2] * (1 + Math.min(h[3], 15) / 30)));
@@ -66,7 +66,7 @@ function findWeight(ex, u){
     const last = old.length ? { w:toUnit(Number(old.at(-1).weight_kg), u) } : null, like = last || fromSimilar(ex, u), step = stepOf(ex, toUnit(first[2], u), u);
     const w = like ? like.w : first[2] ? Math.max(lightest(ex, u), step, Math.round(toUnit(first[2], u) / step) * step) : 0;
     return { fill:w, say:say(w), text:(last ? 'What you finished on last time.' : like ? `Worked out from your ${like.name.toLowerCase()}, and set a bit low.` : 'A safe guess, light on purpose. It changes to suit you after each set.')
-      + (isBag(ex) ? ` A litre of water weighs 1kg. No bag? ${ex.alts?.length ? 'Swap it for one that needs nothing.' : 'Skip this one.'}` : '') };
+      + (isBag(ex) ? ` A litre of water weighs 1kg. No bag? Swap it for one that needs nothing.` : '') };
   }
   const n = afterSet(ex, sets[over ? sets.length - 1 : at - 1], u);
   return { fill:n.w, say:say(n.w), over, text:over && n.way === 'stay' ? 'Start here next time.' : n.text };

@@ -133,7 +133,8 @@ async function loadReview(id){
   if(rv.status === 'done' || (!rv.status && legacy)){
     // the coach's short summary; a review from before summaries: its opening sentence or two
     body = `<p>${esc(rv.summary || shortReview(rv.text || legacy))}</p>`
-      + (rv.suggest?.length && !rv.decided ? `<p class="rv-note">It suggested a change to your plan. <a class="rv-inline" onclick="openTopic('session:${id}')">Answer it in chat &rsaquo;</a></p>` : '');
+      + (swapOffer(id, a || { data:{ review:rv } }) || (rv.suggest?.length && !rv.decided ? `<p class="rv-note">It suggested a change to your plan. <a class="rv-inline" onclick="openTopic('session:${id}')">Answer it in chat &rsaquo;</a></p>` : ''));
+    if(rv.ops && !rv.decided && reviewAsked.has(id)) poll = 2500;
   } else if(rv.status === 'working'){
     body = `<p class="rv-working">${rv.partial ? esc(rv.partial) : 'Your coach is reviewing this session&hellip;'}</p>`; poll = 2500;
   } else if(rv.status === 'failed') body = '<p class="rv-note">The coach couldn\'t review this session. Ask about it in chat instead.</p>';

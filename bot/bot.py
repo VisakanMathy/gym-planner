@@ -168,6 +168,21 @@ def by_exercise(sets):
     return out
 
 
+WHY = {"hard": "too hard", "easy": "too easy", "hurts": "it hurts", "dislike": "they don't like it", "kit": "they had no equipment for it"}
+
+
+def swaps_today(a):
+    """What they swapped or left out in the app during this session (swap.js), by slot."""
+    return {k: v for k, v in ((a.get("data") or {}).get("swaps") or {}).items() if isinstance(v, dict) and (v.get("to") or v.get("out"))}
+
+
+def swap_ops(ops, swaps, main):
+    """The review's changes with what each swap replaces, for the question in the app. Something that hurt is never made heavier or suggested again."""
+    hurt = {k for k, v in swaps.items() if v.get("why") == "hurts"}
+    ops = [o for o in ops if not (o.get("slot") in hurt and (o.get("op") == "set" or o.get("exercise") == main.get(o.get("slot"))))]
+    return [{**o, "was": main[o["slot"]]} if o.get("op") == "swap" and o.get("slot") in main else o for o in ops]
+
+
 def session_detail(a):
     day = dt.date.fromisoformat(a["day"])
     if a["type"] != "gym":
@@ -212,11 +227,15 @@ def session_detail(a):
                      + f" | logged: {', '.join(fmt_set(x) for x in numbers) or 'no numbers'}"
                      + (f" | last time: {', '.join(fmt_set(x) for x in last['sets'])}" if last else "")
                      + (f" | note: {' / '.join(e['notes'])}" if e["notes"] else ""))
+    swaps = swaps_today(a)
+    for k, v in swaps.items():
+        name, why = plan.get(k, {}).get("exercise", k), WHY.get(v.get("why"), "no reason given")
+        lines.append(f"- [{k}] " + (f"they swapped {name} for {v['to']} today: {why}" if v.get("to") else f"they left out {name} today: {why}"))
     short = (a.get("data") or {}).get("fit") or {}
     if short.get("keep"):
         lines.append(f"They only had {short.get('mins')} min, so you fitted the session to that. What you left out isn't skipped: don't mention it as missed.")
     skipped = [x.get("exercise", k).replace("-", " ") for k, x in plan.items()
-               if k.startswith(f"{a.get('session_key')}:") and x.get("stage") == "main" and k not in now and (not short.get("keep") or k in short["keep"])]
+               if k.startswith(f"{a.get('session_key')}:") and x.get("stage") == "main" and k not in now and k not in swaps and (not short.get("keep") or k in short["keep"])]
     if skipped:
         lines.append("Planned main exercises with nothing logged (skipped): " + ", ".join(skipped))
     return "\n".join(lines)
@@ -289,6 +308,7 @@ def review_sessions(dry=False, only=None, limit=2):
                 set_review(a["id"], partial=m.group(1).strip())
         try:
             reply, ops = parse(coach(prompt, on_text=show, **about))
+            ops = swap_ops(ops, swaps_today(a), {x["id"]: x["exercise"] for ss in plans.live()["days"].values() for x in ss})
         except Exception as e:
             log("review failed:", e)
             set_review(a["id"], status="failed", error=str(e)[:300])
@@ -409,6 +429,7 @@ def review_approve(q):
             reply = actions.saved(v, ops)
         except Exception as e:
             reply = f"⚠️ Couldn't apply it: {e}"
+            set_review(q["activity"], decided="failed")
     remember("agent", reply, "app", topic)
     return {"reply": reply}
 
