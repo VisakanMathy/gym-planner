@@ -17,7 +17,7 @@ BODY = word(r"pain hurt ach(e|es|ed|ing|y)\b \w+ache\b sore injur sharp twing ni
 PLANNING = word(r"plan move swap switch instead replac chang resched skip miss cancel add\b adding remov drop\b tomorrow tonight weekend week holiday travel",
                 r"(mon|tues|wednes|thurs|fri|satur|sun)day (mon|tue|wed|thu|fri|sat|sun)s?\b january february april june july august september october november",
                 r"december deload lighter split program routine schedul goal target race event football hyrox interval marathon minutes mins diet calorie",
-                r"rest\sday long\srun lose\sweight weight\sloss should\si\s(do|run|train|go)")
+                r"rest\sday long\srun lose\sweight weight\sloss (?<!how\s)should\si\s(do|run|train|go)")
 SEARCH = {"type": "web_search_20260318", "name": "web_search", "max_uses": 3, "allowed_callers": ["direct"]}
 HAND_OVER = {"name": "hand_over", "description": "Passes this to a more experienced coach. Use it before writing anything if it involves pain, illness, injury, goals, "
              "changing sessions or exercises, or if you aren't sure.", "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}}

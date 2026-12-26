@@ -10,9 +10,9 @@ import datetime as dt, re
 
 # Every conversation gets the rules, goals, injuries, activities, the active split and what's coming up. On top of that, by what it's about
 # (topics.py). Anything left out is a file the coach can open (lookup), so a question that wanders off still gets a proper answer.
-EXTRA = {"week": {"training", "recovery"}, "goal": {"training", "lifts"}, "goals": {"training"}, "injury": {"training", "tips"}, "injuries": {"training", "tips"},
+EXTRA = {"week": {"training", "recovery"}, "goal": {"training", "lifts", "strength"}, "goals": {"training", "strength"}, "injury": {"training", "tips"}, "injuries": {"training", "tips"},
          "session": {"training", "recovery", "lifts", "tips"}, "exercise": {"lifts", "tips", "exercises"}, "split": {"lifts", "tips", "exercises", "splits"},
-         "splits": {"exercises", "splits", "drafting"}, "act": {"training", "details", "tips"}, "other": set()}
+         "splits": {"exercises", "splits", "drafting", "strength"}, "act": {"training", "details", "tips"}, "other": set()}
 DAYS, TALK, TALK_DAYS, ELSE = 14, 10, 7, 4       # days of training, messages from this conversation and how old, messages from others
 
 
@@ -71,7 +71,7 @@ def person(p, plan_text, notes="", full=True, guides=None):
         section("Injuries and things to build up", hurts + build + ([f"- Healed, train normally: {', '.join(past)}"] if past else [])),
         section("Activities", acts + ([f"- Not now: {', '.join(away)}"] if away else [])),
         section("Agreed with the user", [notes.strip()]),
-        section("Their active split (slot id | exercise if it's not the slot's own | sets x reps | weight now → aim | tips on the card)", [plan_text]))))
+        section("Their active split (slot id | exercise if it's not the slot's own | sets x reps | the card's weight now → aim, not proof they've lifted it | tips on the card)", [plan_text]))))
 
 
 def plan_lines(plan, tips=False, active=True):

@@ -19,7 +19,7 @@ FORMS = {"goals": "form-goal", "injuries": "form-injury", "act": "apply"}
 
 def load(today):
     """Everything about the user, read once for a call."""
-    import research, snapshot
+    import research, snapshot, strength
     me = user_profile.load()
     p = user_profile.for_coach(me, today)
     plan, ex = plans.live(), plans.exercises()
@@ -33,7 +33,12 @@ def load(today):
     except Exception as e:
         print("coming up:", e, file=sys.stderr)
         coming = ""
-    return {"p": p, "plan": plan, "ex": ex, "guides": guides, "coming": coming, "weeks": gym_weeks(today), "summary": snapshot.summary(snapshot.bundle(today))}
+    try:
+        lifted = strength.text(strength.load(today))
+    except Exception as e:
+        print("strength by muscle:", e, file=sys.stderr)
+        lifted = ""
+    return {"p": p, "plan": plan, "ex": ex, "strength": lifted, "guides": guides, "coming": coming, "weeks": gym_weeks(today), "summary": snapshot.summary(snapshot.bundle(today))}
 
 
 def gym_weeks(today, weeks=8):
@@ -61,11 +66,13 @@ def build(kind, text, topic="other", detail=None, session_detail=None, waiting="
     clean = lambda x: message.scrub(x, p.get("about"))
     train = lambda want, **k: message.training(u["summary"], plan, names, today, parts=want, **k) + (f"\n\n{u['weeks']}" if u.get("weeks") and "training" in want else "")
     catalogue = message.exercises(u["ex"])
-    who = message.person(p, message.plan_lines(plan, "tips" in parts) or "None: they have no split yet, so nothing is live. They can make one under Splits, or you can draft one.", p.get("agreed") or "", "details" in parts, u["guides"] if talks else None)
+    who = message.person(p, message.plan_lines(plan, "tips" in parts) or "None: they have no split yet, so nothing is live. They can make one under Splits, or you can draft one. A draft's sessions can't go in their calendar until they switch to it.", p.get("agreed") or "", "details" in parts, u["guides"] if talks else None)
     system = ["\n\n".join([t["coach"].strip(), *([t["chat"].strip()] if talks else [])]), who]
     add, talk, about, files, said = [], "", "", {}, ""
     if "exercises" in parts:
         add.append("# Exercise list\n" + catalogue)
+    if "strength" in parts and u.get("strength"):
+        add.append("# What each muscle group has really lifted lately (from logged sets; use these, not the card, for how strong they are)\n" + u["strength"])
     if "guides" in parts:
         add += [f"# Guide: {k}\n{message.no_sources(v)}" for k, v in u["guides"].items()]
     if talks:
