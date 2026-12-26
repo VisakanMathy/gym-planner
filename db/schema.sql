@@ -5,7 +5,7 @@
 
 create extension if not exists pgcrypto;
 
--- About me, home equipment, and what the coach keeps for itself (preferences, week rules).
+-- About me, and what the coach keeps for itself (preferences, week rules).
 -- Activities, goals and injuries have their own tables: profile_activities, profile_goals, profile_injuries.
 create table if not exists profile (
   user_id     uuid primary key default auth.uid() references auth.users on delete cascade,

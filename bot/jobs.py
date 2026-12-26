@@ -218,11 +218,10 @@ def parse_alternates(reply, slots, have, types, keep):
 
 def run_alternates(q, coach):
     """{slot: (main exercise, alternates)} for the split just published, or for q["slots"]. One coach call per session, side by side."""
-    import user_profile
     plan, types = plans.live(), {e["id"]: e for e in plans.exercises()}
     keep, only = bool(q.get("keep")), set(q.get("slots") or [])
     days = plan["days"] if only else {q["session"]: plan["days"][q["session"]]} if q.get("session") else {d: plan["days"][d] for d in (plan.get("split") or {}).get("days", plan["days"])}
-    home = usable(types.values(), "home", (user_profile.load().get("home_equipment") or {}).get("items") or [])
+    home = usable(types.values(), "home")
     if all(s["exercise"] in home for ss in days.values() for s in ss if s["stage"] == "main"):      # a split for home only swaps for things that can be done there
         types = {k: t for k, t in types.items() if k in home}
     todo = {d: [s for s in ss if (not only or s["id"] in only) and (not keep or s.get("alts"))] for d, ss in days.items()}
@@ -264,16 +263,13 @@ START = {"machines": "machines", "dumbbells": "dumbbells", "home": "no equipment
 GYM_ONLY = {"rowing-machine", "brisk-treadmill-walk", "stationary-bike", "dead-hang"}      # need something, though they have no load
 # what a backpack exercise swaps for when there is no bag. A curl has nothing: it is skipped
 NO_BAG = {"backpack-row": "face-down-y-t-raise", "one-arm-backpack-row": "face-down-y-t-raise", "backpack-overhead-press": "pike-push-ups"}
-KIT = {"dumbbells": {"hands", "one"}, "kettlebells": {"one"}, "bands": {"band"}}
 
 
-def usable(exercises, start, kit):
-    """The exercises they can do where they train: everything in a gym, at home only what needs nothing or what they have."""
+def usable(exercises, start):
+    """The exercises they can do where they train: everything in a gym, at home only what needs nothing, or a backpack."""
     if start != "home":
         return {e["id"] for e in exercises}
-    loads_ok = {None, "body", "bag"}.union(*(KIT.get(k, set()) for k in kit))
-    out = GYM_ONLY - ({"dead-hang"} if "pull_up_bar" in kit else set())
-    return {e["id"] for e in exercises if e.get("load") in loads_ok and e["id"] not in out}
+    return {e["id"] for e in exercises if e.get("load") in (None, "body", "bag") and e["id"] not in GYM_ONLY}
 
 
 LOWER, UPPER = {"legs", "glutes", "hamstrings", "calves", "quads", "hips"}, {"chest", "back", "shoulders", "arms"}
@@ -345,10 +341,10 @@ def parse_split(reply, q, types, ids):
 
 
 def run_split(q, coach, still=lambda: True):
-    import actions, user_profile
+    import actions
     live, exercises = plans.live(), plans.exercises()
-    types, kit = {e["id"]: e for e in exercises}, (user_profile.load().get("home_equipment") or {}).get("items") or []
-    ids, home = usable(exercises, q.get("start_on"), kit), q.get("start_on") == "home"
+    types = {e["id"]: e for e in exercises}
+    ids, home = usable(exercises, q.get("start_on")), q.get("start_on") == "home"
     prompt = ask_split(q, ids if home else None)
     try:
         op, why, helps = parse_split(coach(prompt), q, types, ids)
