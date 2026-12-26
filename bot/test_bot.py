@@ -590,6 +590,34 @@ class NoWatch(unittest.TestCase):
         self.message = message
 
 
+
+class Strength(unittest.TestCase):
+    EX = [{"id": "squat", "name": "Goblet squat", "groups": ["legs", "quads"], "load": "one"}, {"id": "curl", "name": "Curl", "groups": ["arms", "biceps"], "load": "hands"},
+          {"id": "pull", "name": "Lat pulldown", "groups": ["back", "lats"], "load": "stack"}, {"id": "plank", "name": "Plank", "groups": ["core"], "load": "body"}]
+    DAY = dt.date(2026, 12, 26)
+
+    def rows(self, *sets):
+        import strength
+        return strength.by_muscle([dict(zip(("exercise_id", "day", "weight_kg", "reps", "seconds"), s)) for s in sets], self.EX, self.DAY)
+
+    def test_now_and_where_it_was(self):
+        import strength
+        r = self.rows(("squat", "2026-12-06", 18, 10, None), ("squat", "2026-12-20", 22, 8, None), ("squat", "2026-12-20", 24, 7, None), ("curl", "2026-12-20", 8, 9, None))
+        self.assertEqual(strength.text(r), "- biceps: Curl 8kg each hand x9. 0.3 sets a week\n- quads: Goblet squat 24kg x7 (was 18kg x10). 1 sets a week")
+
+    def test_what_is_left_out(self):
+        import strength
+        self.assertEqual(self.rows(("squat", "2026-10-01", 30, 5, None), ("squat", "2026-12-20", 30, None, None), ("gone", "2026-12-20", 30, 5, None)), [])
+        r = self.rows(("pull", "2026-12-06", 13.6, 12, None), ("pull", "2026-12-20", 40, 8, None), ("plank", "2026-12-20", None, None, 45))
+        self.assertEqual(strength.text(r), "- lats: Lat pulldown 40kg x8. 0.7 sets a week\n- core: Plank 45s. 0.3 sets a week")          # another machine isn't progress
+
+    def test_the_muscles_match_the_app(self):
+        import re, strength
+        app = (pathlib.Path(__file__).resolve().parents[1] / "app.js").read_text()
+        block = app[app.index("const PARENTS"):app.index("const TOP")]
+        self.assertEqual({b: re.findall(r"'([^']+)'", some) for some, b in re.findall(r"\[([^\[\]]*)\],\['([a-z]+)'\]\]", block)}, strength.MUSCLES)
+
+
 class PaidApi(unittest.TestCase):
     """Anthropic's own library against a stand-in for its service on this machine: nothing is sent out and nothing is billed."""
     def setUp(self):
@@ -667,6 +695,7 @@ class PaidApi(unittest.TestCase):
                      "heart was racing", "could I do upper v sunday?", "swap this one for something else", "no football on monday", "thinking of a jog today and then legs tomorrow"):
             self.assertEqual(pick("chat", "exercise:bench", text), c, text)
         self.assertEqual(pick("chat", "exercise:bench", "How do I brace?", said="my hamstring is killing me, it hurts"), c)
+        self.assertEqual((pick("chat", "other", "How should I do dead bugs?"), pick("chat", "other", "Should I do legs today?"), pick("chat", "other", "What should I do today?")), (q, c, c))
 
     def test_what_is_sent(self):
         self.replies = [("end_turn", self.say("Go for 20kg."))]
