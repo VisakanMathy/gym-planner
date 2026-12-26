@@ -215,5 +215,5 @@ function planOffer(job, asked){
   const line = (o, i) => o.op !== 'schedule' ? `<li>${esc(job.output.suggest[i])}</li>` : `<li><b>${esc(o.title)}</b> ${o.was ? `<s>${esc(soon(o.was.day))}, ${esc(o.was.part || '')}</s> ` : ''}${o.skip ? '&rarr; skip it' : `&rarr; ${esc(soon(o.day))}${o.google_id ? ', ' + esc(o.start) : ''}${o.mins ? `, ${fmtMins(o.mins)}` : o.mins === 0 ? ', no time limit' : ''}`}${o.why ? `<small>${esc(o.why)}</small>` : ''}
     ${o.skip || asked || o.google_id ? '' : partPicker(picks[i] || o.part, p => `offerParts['${job.id}'][${i}]='${p}';drawChat()`)}</li>`;
   return `<div class="chat-offer week"><b>Suggested changes</b><ul>${ops.map(line).join('')}</ul>${asked ? '<p class="chat-wait">Sent, the coach is on it…</p>'
-    : `<div><button onclick="chatDecide('${job.id}', false)">No thanks</button><button class="go" onclick="chatDecide('${job.id}', true)">Use these</button></div>`}</div>`;
+    : `<div><button onclick="chatDecide('${job.id}', false)">Discard</button><button class="go" onclick="chatDecide('${job.id}', true)">Accept</button></div>`}</div>`;
 }

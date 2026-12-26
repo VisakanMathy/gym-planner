@@ -52,7 +52,7 @@ def others(plan):
     return "\n\n".join(["Extra sessions:\n" + message.plan_lines(plan, True, False), *("Draft: " + message.plan_lines(d) for d in drafts)])
 
 
-def build(kind, text, topic="other", detail=None, session_detail=None, today=None, u=None, t=None):
+def build(kind, text, topic="other", detail=None, session_detail=None, waiting="", today=None, u=None, t=None):
     """{system, message, files, said}: what one call is sent. system: the shared instructions, then this user. said: what they wrote lately. files: {name: text} it may open; none for the jobs that only fill something in."""
     today, talks = today or dt.date.today(), kind in TALKS
     u, t = u or load(today), t or texts.load(sb.call)
@@ -81,6 +81,8 @@ def build(kind, text, topic="other", detail=None, session_detail=None, today=Non
             about, here, rest = topics.conversation(topic, detail, session_detail)
             talk = message.talk(here, rest, today)
             said = message.said(here, rest, today)
+            if waiting:
+                add.append("# Suggested changes waiting for their tap\n" + t.get("waiting", "").strip() + "\n" + waiting)
             if form := FORMS.get(topic.split(":")[0]):
                 add.append(t[form].strip())
         files = {"exercises.md": catalogue, "new-split.md": t["new-split"], "sources.md": t["sources"], "lifts.md": train({"lifts"}),

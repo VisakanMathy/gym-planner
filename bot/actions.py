@@ -65,7 +65,13 @@ def cue_list(v):
 def check_shape(op):
     if not isinstance(op, dict):
         raise Bad(f"not an object: {op!r}")
-    kind = op.get("op")
+    kind, n = op.get("op"), op.get("change")
+    if n is not None and (not isinstance(n, int) or isinstance(n, bool)) and not (kind == "drop" and n == "all"):
+        raise Bad("change must be a number from the list of suggested changes")
+    if kind == "drop":
+        if n is None:
+            raise Bad("drop needs change")
+        return
     if kind == "set":
         if not op.get("slot") or op.get("field") not in AUTO_FIELDS | GATED_FIELDS or "value" not in op:
             raise Bad(f"set needs slot, field ({', '.join(sorted(AUTO_FIELDS | GATED_FIELDS))}) and value")
@@ -185,6 +191,8 @@ def describe(op):
         return weekplan.describe(op)
     if op["op"] == "plan_draft":
         return f"draft split: {op['name']} ({len(op['sessions'])} sessions)"
+    if op["path"] in ("goals", "injuries") and isinstance(op["value"], dict):
+        return f"new {'goal' if op['path'] == 'goals' else 'injury or improvement'}: {op['value'].get('goal') or op['value'].get('name')}{why}"
     return f"profile {op['path']} = {json.dumps(op['value'], ensure_ascii=False)[:160]}{why}"
 
 
@@ -194,6 +202,8 @@ LOCK = threading.RLock()        # chat and the other jobs run side by side; only
 def commit(ops, note, *, dry=False):
     """Apply the ops. Returns the new plan version (the would-be one when dry), or None when only the profile or the week changed."""
     week, ops = [o for o in ops if o.get("op") == "schedule"], [o for o in ops if o.get("op") != "schedule"]
+    if week and not dry:
+        weekplan.planned_now(week)                  # all of it can be done, or none of it is
     version = commit_plan(ops, note, dry=dry) if ops else None
     if week and not dry:
         try:

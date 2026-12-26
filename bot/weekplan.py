@@ -136,6 +136,14 @@ def fill(ops, planned=None, plan=None, activities=None, events=None):
         import plans
         plan = plans.live()
     out, notes = [], []
+    moving = [str(o["id"]) for o in ops if o["op"] == "schedule" and o.get("id")]
+
+    def add(o):
+        same = lambda r: (r["day"], r["part"], r["type"]) == (o["day"], o["part"], o["type"]) and (o["type"] != "gym" or r["session_key"] == o["add"])
+        if not o.get("google_id") and any(same(r) and not any(r["id"].startswith(i) for i in moving) for r in planned):
+            notes.append(f"({o['title']} is already planned then, so it isn't added again)")
+        else:
+            out.append(o)
     for o in ops:
         if o["op"] != "schedule":
             out.append(o)
@@ -156,14 +164,14 @@ def fill(ops, planned=None, plan=None, activities=None, events=None):
                 continue
             o = {**o, "day": e["day"], "part": part_of(e["at"]), "start": e["at"], "mins": e["mins"], "google_id": e["id"]}      # always the event's own time
         if key in plan["days"]:
-            out.append({**o, "add": key, "type": "gym", "title": plan.get("day_labels", {}).get(key, key)})
+            add({**o, "add": key, "type": "gym", "title": plan.get("day_labels", {}).get(key, key)})
             continue
         if activities is None:
             import user_profile
             activities = user_profile.load()["activities"]
         a = next((a for a in activities if key.lower() in (a["key"], a["name"].lower())), None)
         if a:
-            out.append({**o, "add": a["key"], "type": a["key"], "title": a["name"]})
+            add({**o, "add": a["key"], "type": a["key"], "title": a["name"]})
         else:
             notes.append(f"(skipped adding {key!r}: not a session or one of your activities)")
     return out, notes
@@ -191,18 +199,46 @@ def with_parts(ops, parts):
     return [{**o, "part": parts[str(i)]} if o.get("op") == "schedule" and not o.get("skip") and not o.get("google_id") and parts.get(str(i)) in PARTS else o for i, o in enumerate(ops)]
 
 
-def save(ops):
+def planned_now(ops):
+    """{id: row} for what these ops change. Raises when one of them isn't planned any more, before anything is saved."""
     import sb
-    for o in ops:
-        long = {} if o.get("mins") is None else {"mins": o["mins"] or None, "fit": None}
-        if o.get("id"):
+    ids = {o["id"]: o for o in ops if o.get("id")}
+    if not ids:
+        return {}
+    s, r = sb.call("GET", sb.mine("schedule", f"select=*&status=eq.planned&id=in.({','.join(ids)})"))
+    if s != 200:
+        raise RuntimeError(f"couldn't read the plan: {s}")
+    was = {x["id"]: x for x in r or []}
+    for i, o in ids.items():
+        if i not in was:
+            raise RuntimeError(f"{o.get('title')} isn't planned any more")
+    return was
+
+
+def save(ops):
+    """All of them or none: if one can't be saved, those before it are put back."""
+    import sb
+    was, done, new = planned_now(ops), [], []
+    try:
+        for o in ops:
+            long = {} if o.get("mins") is None else {"mins": o["mins"] or None, "fit": None}
+            if not o.get("id"):
+                own = o.get("google_id")
+                new.append({"user_id": sb.user_id(), "day": o["day"], "part": o["part"], "type": o["type"], "title": o["title"], "session_key": o["add"] if o["type"] == "gym" else None,
+                            "details": o.get("why"), "source": "me", "mins": o.get("mins") or None, "start": o["start"] if own else None, "google_id": own})
+                continue
             body = {"status": "skipped"} if o.get("skip") else long if long and stays(o) else {"day": o["day"], "part": o["part"], "source": "me", "start": None, "details": o.get("why"), **long}
             s, r = sb.call("PATCH", sb.mine("schedule", f"id=eq.{o['id']}&status=eq.planned"), body, prefer="return=representation")
-            if s == 200 and not r:
+            if s >= 300:
+                raise RuntimeError(f"{s} {r}")
+            if not r:
                 raise RuntimeError(f"{o.get('title')} isn't planned any more")
-        else:
-            s, r = sb.call("POST", "/rest/v1/schedule", {"user_id": sb.user_id(), "day": o["day"], "part": o["part"], "type": o["type"], "title": o["title"],
-                           "session_key": o["add"] if o["type"] == "gym" else None, "details": o.get("why"), "source": "me", **long,
-                           **({"start": o["start"], "google_id": o["google_id"]} if o.get("google_id") else {})}, prefer="return=minimal")
-        if s >= 300:
-            raise RuntimeError(f"{s} {r}")
+            done.append((o["id"], {k: was[o["id"]].get(k) for k in body}))
+        if new:                                          # one request, so all of these or none
+            s, r = sb.call("POST", "/rest/v1/schedule", new, prefer="return=minimal")
+            if s >= 300:
+                raise RuntimeError(f"{s} {r}")
+    except Exception:
+        for i, body in reversed(done):
+            sb.call("PATCH", sb.mine("schedule", f"id=eq.{i}"), body, prefer="return=minimal")
+        raise

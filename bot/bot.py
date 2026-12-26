@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO / "db"), str(REPO / "bot")]
-import sb, actions, nudge, context, issues, fit, jobs, llm, loads, plans, research, suggest, texts, topics, usage, user_profile, weekplan
+import sb, actions, nudge, context, issues, fit, jobs, llm, loads, plans, research, suggest, texts, topics, usage, user_profile, waiting, weekplan
 
 NUDGE_EVERY = 30 * 60
 REVIEW_EVERY = 2 * 60          # look for newly finished sessions
@@ -64,17 +64,23 @@ def parse(reply):
     return (reply[:m.start()] + reply[m.end():]).strip(), ops if isinstance(ops, list) else []
 
 
-def think(text, *, dry=False, live=None, topic="week", detail=None):
-    """One message -> (reply text, auto ops applied/would apply, gated ops, notes)."""
-    reply, ops = parse(coach(text, on_text=live.text if live else None, topic=topic, detail=detail, session_detail=session_detail))
-    return (reply, *apply_auto(ops, dry=dry))
+def think(text, *, dry=False, live=None, topic="week", detail=None, offered=()):
+    """One message -> (reply text, auto ops applied/would apply, gated ops, notes). offered: the changes already waiting for a tap;
+    the gated ops are then the whole new set, or None when this message leaves it as it was."""
+    reply, ops = parse(coach(text, on_text=live.text if live else None, topic=topic, detail=detail, session_detail=session_detail,
+                             waiting=waiting.lines(offered, actions.describe)))
+    return (reply, *apply_auto(ops, dry=dry, offered=offered))
 
 
-def apply_auto(ops, dry=False):
+def apply_auto(ops, dry=False, offered=()):
     auto, gated, errors = actions.split(ops)
-    gated, gone = weekplan.fill(gated)
-    notes = [f"(skipped a malformed change: {e})" for e in errors] + gone
     drafts, gated = [o for o in gated if o["op"] == "plan_draft"], [o for o in gated if o["op"] != "plan_draft"]
+    gone = []
+    if gated:
+        gated, gone = waiting.fresh(waiting.merge(offered, gated))
+    elif offered:
+        gated = None
+    notes = [f"(skipped a malformed change: {e})" for e in errors] + gone
     for o in drafts:                               # a draft changes nothing live, so it needs no button
         try:
             if not dry:
@@ -353,10 +359,26 @@ class Partial:
 def chat_reply(job):
     q = job["input"]
     topic = topics.of(q)
-    reply, auto, gated, notes = think(q["text"], live=Partial(job), topic=topic, detail=q.get("detail"))
+    offered, kept = waiting.find(topic)
+    picked = q.get("open") if isinstance(q.get("open"), dict) else {}
+    if len(kept) == 1 and picked.get("chat") == kept[0]["id"]:          # the parts of the day they had picked on it, but not accepted yet
+        offered = weekplan.with_parts(offered, picked.get("parts"))
+    reply, auto, gated, notes = think(q["text"], live=Partial(job), topic=topic, detail=q.get("detail"), offered=offered)
     body = "\n\n".join([reply] + notes)
     remember("agent", body, "app", topic)
-    return {"reply": body, **({"ops": gated, "suggest": [actions.describe(o) for o in gated]} if gated else {})}
+    if gated is None and len(kept) < 2:
+        return {"reply": body}                         # the set stays where it is
+    gated = offered if gated is None else gated
+    return {"reply": body, "replaces": kept, **({"ops": gated, "suggest": [actions.describe(o) for o in gated]} if gated else {})}
+
+
+def replaced(kept):
+    """These suggestions went into a newer set (or were taken off the list), so they can't be answered any more."""
+    for j in kept:
+        if j.get("review"):
+            set_review(j["id"], decided="merged")
+        else:
+            jobs.patch(j, {"output": {**j["output"], "decided": "merged"}})
 
 
 def review_approve(q):
@@ -388,9 +410,19 @@ def chat_approve(job):
     s, r = sb.call("GET", sb.mine("coach_jobs", f"select=id,input,output&id=eq.{q['chat']}&kind=eq.chat"))
     orig = r[0] if s == 200 and r else None
     out = (orig or {}).get("output") or {}
+    if out.get("decided") == "merged":
+        return {"reply": "Those suggestions have changed since. The new list is in the chat."}
     if not out.get("ops") or out.get("decided"):
         return {"reply": "That suggestion has already been handled."}
     ok, ops, topic = bool(q.get("ok")), weekplan.with_parts(out["ops"], q.get("parts")), topics.of(orig.get("input"))
+    if ok:
+        left, gone = waiting.fresh(ops)
+        if gone:                                       # don't do half of it: show what's left, to accept or discard
+            jobs.patch(orig, {"output": {**out, "ops": left, "suggest": [actions.describe(o) for o in left]}})
+            reply = "\n".join(["Nothing has changed yet: your plan is different from when I suggested this.", *gone, *(["The list is updated, so have a look and accept it again."] if left else [])])
+            remember("agent", reply, "app", topic)
+            return {"reply": reply}
+        ops = left
     jobs.patch(orig, {"output": {**out, "decided": "yes" if ok else "no"}})
     remember("me", ("Yes to: " if ok else "No to: ") + "; ".join(actions.describe(o) for o in ops), "app", topic)
     if not ok:
@@ -420,7 +452,9 @@ def chat_work():
         return True                                    # withdrawn in the meantime
     try:
         out = chat_reply(job) if job["kind"] == "chat" else chat_approve(job)
+        kept = out.pop("replaces", [])
         jobs.patch(job, {"status": "done", "output": out})
+        replaced(kept)                                 # after the new set is saved, so nothing is lost if this stops halfway
         log("app chat done:", job["kind"])
     except Exception as e:
         log("app chat failed:", e)
@@ -449,8 +483,8 @@ def run():
     for uid in people():
         with sb.acting(uid):
             jobs.reset()
-    waiting = lambda kinds: lambda: sb.whose("coach_jobs", f"status=eq.pending&kind=in.({kinds})&order=created_at")
-    for a in (("app chat", waiting("chat,approve"), chat_work, 2, 5), ("app jobs", people, app_jobs, 4), ("researcher", people, researcher, 4)):
+    queued = lambda kinds: lambda: sb.whose("coach_jobs", f"status=eq.pending&kind=in.({kinds})&order=created_at")
+    for a in (("app chat", queued("chat,approve"), chat_work, 2, 5), ("app jobs", people, app_jobs, 4), ("researcher", people, researcher, 4)):
         threading.Thread(target=for_each, args=a, daemon=True).start()
     for_each("checks", people, checks, 30)
 

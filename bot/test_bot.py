@@ -7,7 +7,7 @@ sys.path[:0] = [str(pathlib.Path(__file__).parent)]
 import actions, loads, nudge, texts
 
 NAMES = ("coach chat new-split sources review nudge fit fit-gym fit-other injuries progression routine alternates alternates-new alternates-keep "
-         "suggestions form-goal form-injury apply calendar weekly guide-rules guide-check").split()
+         "suggestions form-goal form-injury apply calendar waiting weekly guide-rules guide-check").split()
 TEXTS = {n: f"[{n}]" for n in NAMES} | {"alternates": "[alternates] {what}"}       # stand-ins: the real ones are in the database
 texts._got, texts._at = TEXTS, float("inf")
 
@@ -1077,7 +1077,7 @@ class FitToTime(unittest.TestCase):
         self.assertEqual([w.describe(o) for o in ops], ["Lower, Fri 25 Dec, morning: 45 min", "Football: Mon 28 Dec, evening → Tue 29 Dec, lunch, 30 min"])
         import sb
         sent, was, mine = [], sb.call, sb.mine
-        sb.call, sb.mine = lambda m, p, b=None, **k: sent.append(b) or (200, [1]), lambda t, q="", uid=None: t
+        sb.call, sb.mine = lambda m, p, b=None, **k: (200, WeekPlan.ROWS) if m == "GET" else sent.append(b) or (200, [1]), lambda t, q="", uid=None: t
         try:
             w.save(ops)
         finally:
@@ -1234,12 +1234,12 @@ class WeekPlan(unittest.TestCase):
 
     def test_a_move_leaves_the_plan_alone(self):
         ops, _ = self.fill(self.OPS)
-        real, saved = (actions.weekplan.save, actions.commit_plan), []
-        actions.weekplan.save, actions.commit_plan = saved.append, lambda *a, **k: self.fail("published")
+        real, saved = (actions.weekplan.save, actions.commit_plan, actions.weekplan.planned_now), []
+        actions.weekplan.save, actions.commit_plan, actions.weekplan.planned_now = saved.append, lambda *a, **k: self.fail("published"), lambda ops: {}
         try:
             v = actions.commit(ops, "x")
         finally:
-            actions.weekplan.save, actions.commit_plan = real
+            actions.weekplan.save, actions.commit_plan, actions.weekplan.planned_now = real
         self.assertEqual((v, saved), (None, [ops]))
         self.assertIn("week", actions.saved(v, ops))
         self.assertIn("profile", actions.saved(None, [{"op": "profile"}]))
@@ -1267,6 +1267,149 @@ class WeekPlan(unittest.TestCase):
         got = actions.weekplan.still_open(mine, [], self.PLAN)
         self.assertEqual([r["title"] for r in got], ["Home", "Gym", "Kayaking"])
         self.assertIn("Kayaking (kayaking), their choice", actions.weekplan.lines(got))
+
+
+class OneSet(unittest.TestCase):
+    """One set of suggested changes per conversation: it's built up, and accepted or discarded as a whole."""
+    DAY, NEXT = str(dt.date.today()), str(dt.date.today() + dt.timedelta(days=1))
+    RUN, UPPER = "3d67b854-0a70-43fe-8871-1466ac1906aa", "b7403fa8-ee06-457e-b5a6-53829b6c573d"
+
+    def setUp(self):
+        AppChat.setUp(self)
+        import waiting
+        self.w, m, me = waiting, unittest.mock, self
+        row = lambda i, day, t, key, title: {"id": i, "day": day, "part": "morning", "type": t, "session_key": key, "title": title, "status": "planned", "source": "agent", "start": None, "details": None, "mins": None, "fit": None}
+        self.sched = [row(self.RUN, self.DAY, "run", None, "Running"), row(self.UPPER, self.NEXT, "gym", "upperV", "Upper V")]
+        self.chats, self.fail_insert, self.said_to_coach = [], False, []
+
+        def call(method, path, body=None, prefer=None):
+            table = path.split("/rest/v1/")[1].split("?")[0]
+            if table == "coach_jobs":
+                if "id=eq." in path:
+                    return 200, [j for j in self.chats if f"id=eq.{j['id']}&" in path + "&"]
+                return 200, [j for j in self.chats if j["output"].get("ops") and not j["output"].get("decided")]
+            if table != "schedule":
+                return 200, []
+            if method == "POST":
+                if self.fail_insert:
+                    return 400, "no"
+                self.sched += [{"id": f"new{len(self.sched)}", "status": "planned", **b} for b in body]
+                return 201, None
+            hit = [r for r in self.sched if r["id"] in path and (r["status"] == "planned" or "status=eq.planned" not in path)]
+            if method == "PATCH":
+                for r in hit:
+                    r.update(body)
+            return 200, [dict(r) for r in hit]
+        b = self.bot
+        b.sb.call = call
+        b.jobs.patch = lambda job, body, only=None: next(j for j in self.chats if j["id"] == job["id"]).update(body) or (200, [job])
+        b.actions.commit = self.real[4]
+        plan = {"days": {"upperV": []}, "split": {"days": ["upperV"]}, "day_labels": {"upperV": "Upper V"}}
+        for p in (m.patch.object(b.sb, "user_id", lambda: "u"), m.patch.object(b.plans, "live", lambda: plan), m.patch.object(b.user_profile, "load", lambda: {"activities": [{"key": "climb", "name": "Climbing"}]}),
+                  m.patch.object(b.weekplan, "rows", lambda today=None: [dict(r) for r in me.sched if r["status"] == "planned"])):
+            p.start()
+            self.addCleanup(p.stop)
+
+    tearDown = AppChat.tearDown
+
+    def say(self, ops, topic="week", **q):
+        """A message, and the changes the coach answers it with."""
+        self.bot.coach = lambda text, **k: self.said_to_coach.append(k["waiting"]) or "ok" + (f"<actions>{json.dumps(ops)}</actions>" if ops else "")
+        job = {"id": f"c{len(self.chats)}", "kind": "chat", "input": {"text": "x", "topic": topic, **q}, "output": {}}
+        self.chats.append(job)
+        out = self.bot.chat_reply(job)
+        kept = out.pop("replaces", [])
+        job["output"] = out
+        self.bot.replaced(kept)
+        return job["id"]
+
+    def run(self, result=None):
+        real = getattr(sys.modules.get("coach_bot"), "coach", None)
+        try:
+            return super().run(result)
+        finally:
+            if real:
+                sys.modules["coach_bot"].coach = real
+
+    tap = lambda self, chat, ok=True, **q: self.bot.chat_approve({"id": "a", "input": {"chat": chat, "ok": ok, **q}})["reply"]
+    open = lambda self, topic="week": self.w.find(topic)
+    climbs = lambda self: [r for r in self.sched if r["type"] == "climb" and r["status"] == "planned"]
+    CLIMB = {"op": "schedule", "add": "climb", "day": DAY, "part": "morning", "why": "Climb instead of the run"}
+    MOVE = {"op": "schedule", "id": RUN[:8], "day": NEXT, "part": "morning"}
+    SKIP = {"op": "schedule", "id": UPPER[:8], "skip": True}
+
+    def test_two_messages_before_a_tap_make_one_climb(self):
+        """26 Dec 2026: both answers held the same three changes, and accepting both planned the climb twice."""
+        first, second = self.say([self.MOVE, self.CLIMB, self.SKIP]), self.say([self.CLIMB, self.MOVE, self.SKIP])
+        ops, kept = self.open()
+        self.assertEqual((len(ops), [j["id"] for j in kept]), (3, [second]))
+        self.assertIn("Done", self.tap(second))
+        self.assertIn("changed since", self.tap(first))
+        self.assertEqual(len(self.climbs()), 1)
+        self.assertEqual([(r["day"], r["status"]) for r in self.sched[:2]], [(self.NEXT, "planned"), (self.NEXT, "skipped")])
+
+    def test_a_message_adds_to_the_set(self):
+        self.say([self.MOVE, self.CLIMB])
+        last = self.say([self.SKIP])
+        self.assertIn("1. Running", self.said_to_coach[1])
+        self.assertEqual([o["title"] for o in self.open()[0]], ["Running", "Climbing", "Upper V"])
+        self.assertEqual(len(self.chats[1]["output"]["suggest"]), 3)
+        self.tap(last)
+        self.assertEqual((len(self.climbs()), self.sched[1]["status"]), (1, "skipped"))
+
+    def test_a_question_leaves_the_set_alone(self):
+        first = self.say([self.MOVE])
+        self.say([])
+        self.assertEqual([j["id"] for j in self.open()[1]], [first])
+
+    def test_changing_and_dropping(self):
+        self.say([self.MOVE, self.CLIMB])
+        self.say([{"op": "schedule", "id": self.RUN[:8], "mins": 45}])
+        self.assertEqual([(o["day"], o.get("mins")) for o in self.open()[0]], [(self.NEXT, 45), (self.DAY, None)])
+        self.say([{**self.CLIMB, "day": self.NEXT, "change": 2}])
+        self.assertEqual([o["day"] for o in self.open()[0]], [self.NEXT, self.NEXT])
+        self.say([{"op": "drop", "change": 1}])
+        self.assertEqual([o["title"] for o in self.open()[0]], ["Climbing"])
+        self.say([{"op": "drop", "change": "all"}])
+        self.assertEqual(self.open(), ([], []))
+
+    def test_discard(self):
+        self.say([self.CLIMB]); last = self.say([self.SKIP])
+        self.assertEqual(self.tap(last, ok=False), "Left as it is.")
+        self.assertEqual((self.open(), self.climbs(), self.sched[1]["status"]), (([], []), [], "planned"))
+
+    def test_each_conversation_has_its_own(self):
+        self.say([self.CLIMB]); self.say([self.SKIP], topic="splits")
+        self.assertEqual([len(self.open(t)[0]) for t in ("week", "splits")], [1, 1])
+
+    def test_nothing_happens_when_part_of_it_no_longer_fits(self):
+        last = self.say([self.CLIMB, self.SKIP])
+        self.sched[1]["status"] = "skipped"
+        self.assertIn("Nothing has changed yet", self.tap(last))
+        self.assertEqual(self.climbs(), [])
+        self.assertIn("Done", self.tap(last))
+        self.assertEqual(len(self.climbs()), 1)
+
+    def test_all_or_nothing_when_saving_fails(self):
+        last, before = self.say([self.MOVE, self.SKIP, self.CLIMB]), [dict(r) for r in self.sched]
+        self.fail_insert = True
+        self.assertIn("Couldn't apply", self.tap(last))
+        self.assertEqual(self.sched, before)
+
+    def test_whats_already_planned_isnt_added_again(self):
+        self.tap(self.say([self.CLIMB]))
+        self.say([self.CLIMB])
+        self.assertEqual(self.open()[0], [])
+
+    def test_the_part_i_picked_is_kept(self):
+        first = self.say([self.CLIMB])
+        self.say([self.SKIP], open={"chat": first, "parts": {"0": "evening"}})
+        self.assertEqual(self.open()[0][0]["part"], "evening")
+
+    def test_shapes(self):
+        for bad in ({"op": "drop"}, {"op": "drop", "change": "2"}, {**self.CLIMB, "change": "all"}):
+            with self.assertRaises(actions.Bad):
+                actions.check_shape(bad)
 
 
 class Summary(unittest.TestCase):

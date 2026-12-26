@@ -326,6 +326,7 @@ document.addEventListener('visibilitychange', () => {
 });
 const EMPTY = { week:'Ask about today, a busy week, or a change to your plan.', goal:'Ask how this goal is going, or what to do about it.', goals:'Ask about your goals together, e.g. whether they fit in one week.', injury:"Tell the coach how it feels, or ask what to avoid.", injuries:'Ask anything about training around an injury.',
   exercise:'Ask about form, your weight, or what to do instead.', split:'Ask about this split, or what to change in it.', splits:'Say what you want, and the coach saves a draft in Build.', session:'No review for this session. You can still ask about it.', other:'Ask the coach anything.' };
+const openOffer = () => chatJobs.find(x => x.kind === 'chat' && x.status === 'done' && x.output?.suggest?.length && !x.output.decided);      // newest first
 function drawChat(){
   const el = document.getElementById('chat-log'); if(!el || !onChat()) return;
   const time = iso => new Date(iso).toLocaleString([], { weekday:'short', hour:'2-digit', minute:'2-digit' });
@@ -334,10 +335,11 @@ function drawChat(){
   const words = t => t.replace(REVIEW_RE, '');
   const ABOUT = /^\[about: ([^|\]]*)(?: \|[^\]]*)?\] ?/;
   const bubble = m => `<div class="chat-msg ${m.role === 'me' ? 'me' : 'coach'}">${ABOUT.test(m.text) ? `<span class="chat-about-tag">About ${esc(m.text.match(ABOUT)[1])}</span>` : REVIEW_RE.test(m.text) ? `<span class="chat-about-tag">${coachAt.topic.startsWith('session:') ? 'Review' : 'Session review'}</span>` : ''}<p>${esc(words(m.text.replace(ABOUT, '')))}</p><small>${esc(time(m.created_at))}${m.channel === 'telegram' && m.role === 'me' ? ' &middot; Telegram' : ''}</small></div>`;
-  const asked = new Set(chatJobs.filter(x => x.kind === 'approve').map(x => x.input?.chat));
-  const offers = chatJobs.filter(x => x.kind === 'chat' && x.status === 'done' && x.output?.suggest && !x.output?.decided).reverse().map(x => (!asked.has(x.id) && fillOffer(x)) || planOffer(x, asked.has(x.id)) ||
-    `<div class="chat-offer"><b>Suggested change</b><ul>${x.output.suggest.map(t => `<li>${esc(t)}</li>`).join('')}</ul>${asked.has(x.id) ? '<p class="chat-wait">Sent, the coach is on it…</p>'
-      : `<div><button class="go" onclick="chatDecide('${x.id}', true)">Do it</button><button onclick="chatDecide('${x.id}', false)">No</button></div>`}</div>`).join('');
+  const asked = new Set(chatJobs.filter(x => x.kind === 'approve' && chatBusy(x)).map(x => x.input?.chat));
+  // one set of suggested changes per conversation: the newest. While the coach is answering, it may still change, so it can't be accepted then
+  const offers = [openOffer()].filter(Boolean).map(x => chatJobs.some(j => j.kind === 'chat' && chatBusy(j)) ? `<div class="chat-offer"><b>Suggested changes</b><ul>${x.output.suggest.map(t => `<li>${esc(t)}</li>`).join('')}</ul><p class="chat-wait">The coach is answering, so this may change&hellip;</p></div>` : (!asked.has(x.id) && fillOffer(x)) || planOffer(x, asked.has(x.id)) ||
+    `<div class="chat-offer"><b>Suggested changes</b><ul>${x.output.suggest.map(t => `<li>${esc(t)}</li>`).join('')}</ul>${asked.has(x.id) ? '<p class="chat-wait">Sent, the coach is on it…</p>'
+      : `<div><button class="go" onclick="chatDecide('${x.id}', true)">Accept</button><button onclick="chatDecide('${x.id}', false)">Discard</button></div>`}</div>`).join('');
   const fromReviews = chatReviews.filter(reviewOpen).map(a => `<div class="chat-offer"><b>Suggested after this session</b><ul>${a.data.review.suggest.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`
     + (reviewAsked.has(a.id) ? '<p class="chat-wait">Sent, the coach is on it…</p>' : `<div><button class="go" onclick="reviewDecide('${a.id}', true)">Do it</button><button onclick="reviewDecide('${a.id}', false)">No</button></div>`) + '</div>').join('');
   const busy = chatJobs.filter(chatBusy).reverse().map(x => `<div class="chat-msg coach typing"><p>${x.output?.partial ? esc(x.output.partial) : isWaiting(x) ? esc(WAITING) : 'Thinking&hellip;'}</p></div>`).join('')
@@ -351,11 +353,11 @@ async function sendChat(e, quick){
   e?.preventDefault();
   const box = document.getElementById('chat-in'), typed = quick || box.value.trim(), topic = coachAt.topic; if(!typed) return;
   const about = chatAbout, text = about ? `[about: ${about.title.replace(/[|\]]/g, ' ')}${about.detail ? ' | ' + about.detail.replace(/\]/g, ' ') : ''}] ${typed}` : typed;
-  if(!quick) box.value = '';
+  const offer = openOffer(); if(!quick) box.value = '';
   const { error } = await db.from('messages').insert({ role:'me', text, channel:'app', topic });
   if(error){ if(!box.value) box.value = typed; return toast('Couldn\'t send: ' + error.message, true); }
   chatAbout = null; document.querySelector('.chat-about')?.remove();
-  const { error:e2 } = await db.from('coach_jobs').insert({ kind:'chat', input:{ text, topic, ...(chatDetail && { detail:chatDetail }) } });
+  const { error:e2 } = await db.from('coach_jobs').insert({ kind:'chat', input:{ text, topic, ...(chatDetail && { detail:chatDetail }), ...(offer && Object.keys(offerParts[offer.id] || {}).length && { open:{ chat:offer.id, parts:offerParts[offer.id] } }) } });
   if(e2) toast('Saved, but the coach wasn\'t asked: ' + e2.message, true);
   if(coachAt.topic === topic) loadChat(true);
 }
