@@ -462,16 +462,15 @@ function setsFor(ex){
 }
 // Sets with numbers count as done when I save (unless I've unticked the exercise), without ticking the box:
 // the tick stays mine, so tapping it always means "done, next card".
-function setVal(i, field, v){ const ex=activeEx(); setsFor(ex)[i][field] = field === 'w' ? fromBox(v, unitOf(ex)) : v; saveState(); refreshFind(); }
+function setVal(i, field, v){ const ex=activeEx(); setsFor(ex)[i][field] = field === 'w' ? fromBox(v, unitOf(ex)) : v; saveState(); }
 function hasNumbers(id){ return (draft().sets[id]||[]).some(s => String(s.w||'').trim() || String(s.r||'').trim()); }
 function exDone(id){ return draft().checked[id] === true || (draft().checked[id] !== false && hasNumbers(id)); }
 function refreshDone(id){
   const on = !!cur.checked[id], el = document.querySelector('.done-toggle');
   if(el){ el.className = 'done-toggle' + (on?' checked':''); el.querySelector('input').checked = on; el.lastChild.textContent = on ? 'Done' : 'Mark as done'; }
 }
-function addSet(){ const ex=activeEx(); const s=setsFor(ex); const last=s[s.length-1]||{w:'',r:''}; s.push({ w:last.w, r:'' }); saveState(); renderSlide(); }
-function removeSet(){ const ex=activeEx(); const s=setsFor(ex); if(s.length>1){ s.pop(); saveState(); renderSlide(); } }
-function applyWeight(w){ const ex=activeEx(); setsFor(ex).forEach(s=>{ if(!s.w) s.w=w; }); saveState(); renderSlide(); }
+function addSet(){ const ex=activeEx(); const s=setsFor(ex); s.push({ w:'', r:'' }); delete draft().checked[ex.id]; saveState(); redrawSets(); }
+function removeSet(){ const ex=activeEx(); const s=setsFor(ex); if(s.length>1){ s.pop(); saveState(); redrawSets(); } }
 
 const num = v => { const m = String(v||'').replace(',', '.').match(/-?\d+(\.\d+)?/); return m ? parseFloat(m[0]) : null; };
 function fmtKg(x){ return x==null ? '' : (Math.round(x*10)/10)+'kg'; }
@@ -526,7 +525,7 @@ async function finishSession(){
       if(w==null && r==null) return;
       rows.push({ activity_id:d.id, exercise:ex.name, exercise_id:exKey(ex), slot, set_no:k+1, weight_kg:w,
                   reps: hold ? null : (r==null?null:Math.round(r)), seconds: hold ? (r==null?null:Math.round(r)) : null,
-                  reps_in_tank: hold || num(s.rir)==null ? null : Math.max(0, Math.round(num(s.rir))),
+                  reps_in_tank: hold || num(s.rir)==null ? null : Math.max(0, Math.round(num(s.rir))), felt: !hold && s.rir === FELT ? 'barely' : null,
                   done: d.checked[base.id] !== false, note: k===0 ? (d.notes[base.id]||null) : null });
     });
     // ticked with no numbers (warm-ups, mobility, or a lift not written down): still a record of what I did
@@ -621,8 +620,9 @@ document.addEventListener('visibilitychange', () => { if(!document.hidden) tick(
 window.addEventListener('pageshow', tick);
 function resetCardTimer(){ const ti=timerInfo(activeEx()); resetTimer(ti.seconds, ti.mode, ti.label); }
 function updateTimerUI(done){
+  showRest(done);
   const disp=document.getElementById('timer-display'), btn=document.getElementById('timer-btn'), ring=document.getElementById('timer-ring');
-  if(!disp) return;
+  if(!disp || disp.closest('.sc-rest')){ if(disp && !done){ if(timer.running) timer.remaining = timeLeft(); disp.textContent = fmtTime(timer.remaining); } return; }
   const head=document.getElementById('timer-head');
   if(head) head.innerHTML = `${timer.mode==='hold' ? 'Hold timer' : 'Rest timer'} &middot; <span class="timer-label">${esc(timer.label)}</span>`;
   if(!done && timer.running) timer.remaining = timeLeft();
@@ -703,40 +703,23 @@ function renderSlide(){
   const aR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>';
 
   const doneToggle = preview ? '' : `<label class="done-toggle ${isDone?'checked':''}"><input type="checkbox" ${isDone?'checked':''} onchange="toggleDone()">${isDone?'Done':'Mark as done'}</label>`;
+  const one = ex.log && !preview;                        // logged one set at a time (set-card.js)
   let logBlock;
-  if(ex.log){
+  if(one) logBlock = setCard(ex, u, T);
+  else if(ex.log){
     const sets = setsFor(ex), sp = setPlan(ex.detail), hold = parseHold(ex.detail) !== null;
-    const n = esc(d.notes[baseEx.id]||'');
     const sug = suggestion(ex, u);
-    const anyW = sets.some(s=>s.w);
-    // the weight to tap in: the coach's current one when it has one, so it always matches the note; otherwise my own last
-    // sets, moving up once every set hit the top of the range (double progression)
-    const coachW = num(String(ex.startW||'').split('→')[0]), hands = loadOf(ex) === LOADS.hands ? ' each hand' : '';
-    let fill = '';
-    if(!preview && !anyW){
-      if(coachW != null) fill = `<div class="wt-hint" onclick="applyWeight('${coachW}')">Use ${fmtW(coachW,u)}${hands} &middot; tap to fill</div>`;
-      else if(sug?.next != null) fill = `<div class="wt-hint" onclick="applyWeight('${sug.next}')">Every set hit ${sp.hi} last time — try ${fmtW(sug.next,u)}${sug.each} &middot; tap to use</div>`;
-      else if(sug?.w != null) fill = `<div class="wt-hint" onclick="applyWeight('${sug.w}')">Use ${fmtW(sug.w,u)}${sug.each} again &middot; tap to fill</div>`;
-    }
+    const hands = loadOf(ex) === LOADS.hands ? ' each hand' : '';
     const last = sug ? `<div class="wt-hint suggest">${esc(sug.text)}</div>` : '';
-    const hint = findBox(ex, u) || (ex.startW || ex.prog
-      ? `<div class="wt-plan"><span class="prog-label">Progression</span>${ex.startW ? `<b>${esc(T(ex.startW))}${hands && !/each hand/.test(ex.startW) ? hands : ''}</b>` : ''}${ex.prog ? `<p>${esc(T(ex.prog))}</p>` : ''}${last}${fill}</div>`
-      : last + fill);
+    const hint = ex.startW || ex.prog
+      ? `<div class="wt-plan"><span class="prog-label">Progression</span>${ex.startW ? `<b>${esc(T(ex.startW))}${hands && !/each hand/.test(ex.startW) ? hands : ''}</b>` : ''}${ex.prog ? `<p>${esc(T(ex.prog))}</p>` : ''}${last}</div>`
+      : last;
     const repPh = hold ? 'secs' : (sp.lo ? (sp.lo===sp.hi ? String(sp.lo) : sp.lo+'-'+sp.hi) : 'reps');
-    const off = preview ? 'disabled' : '';
-    const rows = sets.map((s,i)=>`<div class="set-row"><span class="set-no">${i+1}</span>
-        <input ${off} inputmode="decimal" placeholder="${u}" value="${esc(boxW(s.w, u))}" oninput="setVal(${i},'w',this.value)">
-        <span class="x">×</span>
-        <input ${off} inputmode="numeric" placeholder="${repPh}" value="${esc(s.r)}" oninput="setVal(${i},'r',this.value)">${hold?'':`
-        <input ${off} class="rir" inputmode="numeric" placeholder="RIR" title="Reps left in the tank" value="${esc(s.rir||'')}" oninput="setVal(${i},'rir',this.value)">`}</div>`).join('');
+    const rows = sets.map((s,i)=>`<div class="set-row"><span class="set-no">${i+1}</span><input disabled placeholder="${u}"><span class="x">×</span><input disabled placeholder="${repPh}">${hold?'':'<input disabled class="rir" placeholder="RIR">'}</div>`).join('');
     logBlock=`<div class="log-block">
       ${hint}
       <div class="sets${hold?'':' with-rir'}"><div class="set-head"><span>Set</span><span>${esc(loadOf(ex)?.unit === 'band' ? 'Weight' : T(loadOf(ex)?.unit || 'Weight').replace(/^kg\b/, u))}</span><span></span><span>${hold?'Seconds':'Reps'}</span>${hold?'':'<span title="Reps left in the tank">In tank</span>'}</div>
-      ${rows}</div>
-      ${ex.log && loadOf(ex) === LOADS.hands && !preview ? '<p class="wt-each">Two dumbbells: write the weight of one.</p>' : ''}
-      ${preview ? '' : `<div class="set-tools"><button onclick="addSet()">+ set</button>${sets.length>1?'<button onclick="removeSet()">− set</button>':''}</div>`}
-      ${preview ? '' : `<div class="log-row"><input type="text" placeholder="How it felt" value="${n}" oninput="setN(this.value)"></div>`}
-      ${doneToggle}</div>`;
+      ${rows}</div></div>`;
   } else {
     const note = ex.prog ? `<div class="wt-plan"><span class="prog-label">Progression</span><p>${esc(T(ex.prog))}</p></div>` : '';
     logBlock = preview ? note : `<div class="log-block">${note}${doneToggle}</div>`;
@@ -761,7 +744,7 @@ function renderSlide(){
 
   const ti = timerInfo(ex), circ = 2*Math.PI*52;
   let timerBlock = '', restPresets = '';
-  if(ti.mode!=='none'){
+  if(ti.mode!=='none' && !(one && ti.mode==='rest')){
     if(ti.mode==='rest'){ restPresets = `<div class="rest-presets"><button onclick="setRest(30)">30s</button><button onclick="setRest(60)">60s</button><button onclick="setRest(90)">90s</button><button onclick="setRest(120)">2m</button><button onclick="setRest(150)">2:30</button></div>`; }
     timerBlock = `<div class="timer-wrap">
       <div class="timer-head" id="timer-head">${ti.mode==='hold'? 'Hold timer':'Rest timer'} &middot; <span class="timer-label">${ti.label}</span></div>

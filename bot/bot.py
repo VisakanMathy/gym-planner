@@ -147,12 +147,12 @@ def fmt_set(x):
     w = "" if x.get("weight_kg") is None else f"{float(x['weight_kg']):g}kg"
     r = (f"x{x['reps']}" if x.get("reps") is not None else
          f" {x['seconds']}s" if x.get("seconds") is not None else "")
-    rir = f" RIR{x['reps_in_tank']}" if x.get("reps_in_tank") is not None else ""
+    rir = f" RIR{x['reps_in_tank']}" if x.get("reps_in_tank") is not None else " (barely felt it)" if x.get("felt") else ""
     return (w + r + rir).strip() or "done"
 
 
 def gym_sets(activity_id):
-    s, r = sb.call("GET", sb.mine("sets", "select=exercise,exercise_id,slot,set_no,weight_kg,reps,seconds,reps_in_tank,note,created_at"
+    s, r = sb.call("GET", sb.mine("sets", "select=exercise,exercise_id,slot,set_no,weight_kg,reps,seconds,reps_in_tank,felt,note,created_at"
                           f"&activity_id=eq.{activity_id}&order=created_at,set_no"))
     return r if s == 200 else []
 

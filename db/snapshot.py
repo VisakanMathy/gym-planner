@@ -47,7 +47,7 @@ def bundle(today, uid=None):
             row["notes"] = notes
         activities.append(row)
 
-    sets = get("sets", f"select=exercise,set_no,weight_kg,reps,seconds,reps_in_tank,note,"
+    sets = get("sets", f"select=exercise,set_no,weight_kg,reps,seconds,reps_in_tank,felt,note,"
                f"activities!inner(day,session_key,status)&activities.day=gte.{lift_since}"
                f"&activities.status=eq.done&order=created_at", uid)
     lifts = collections.defaultdict(lambda: collections.defaultdict(list))
@@ -59,6 +59,8 @@ def bundle(today, uid=None):
              f"{w} {s['seconds']}s".strip() if s["seconds"] is not None else w)
         if s.get("reps_in_tank") is not None:
             x += f" (RIR {s['reps_in_tank']})"
+        elif s.get("felt"):
+            x += " (barely felt it)"
         lifts[s["exercise"]][s["activities"]["day"]].append(x)
 
     metrics = get("daily_metrics", f"select=day,sleep_score,sleep_min,hrv_ms,hrv_status,resting_hr,body_battery_high,"
