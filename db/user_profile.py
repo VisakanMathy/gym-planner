@@ -141,6 +141,8 @@ def changes(old, new):
                         raise Bad(f"{d['key']} is already in the profile")
                 out.append((table, None, d, None))
     data = lambda d: {k: v for k, v in d.items() if k not in TABLES and not k.startswith("_")}
+    if any(old.get(k) != new.get(k) for k in ("health", "setup")):
+        raise Bad("only the person can change what they share, or their setup")
     if data(old) != data(new):
         out.append(("profile", None, data(new), old["_updated_at"]))
     return out

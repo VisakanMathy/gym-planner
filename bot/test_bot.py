@@ -7,7 +7,7 @@ sys.path[:0] = [str(pathlib.Path(__file__).parent)]
 import actions, loads, nudge, texts
 
 NAMES = ("coach chat new-split sources review nudge fit fit-gym fit-other injuries progression routine routine-activity alternates alternates-new alternates-keep "
-         "suggestions form-goal form-injury apply calendar waiting weekly guide-rules guide-check").split()
+         "split suggestions form-goal form-injury apply calendar waiting weekly guide-rules guide-check").split()
 TEXTS = {n: f"[{n}]" for n in NAMES} | {"alternates": "[alternates] {what}"}       # stand-ins: the real ones are in the database
 texts._got, texts._at = TEXTS, float("inf")
 
@@ -192,6 +192,68 @@ class Routine(unittest.TestCase):
         self.assertEqual([o["exercise"] for o in out], ["hip-circles"])
         with self.assertRaises(ValueError):
             jobs.parse_routine("[]", q, set())
+
+
+class Split(unittest.TestCase):
+    EX = [{"id": "leg-press", "name": "Leg press", "load": "plates", "groups": ["legs"]}, {"id": "split-squat", "name": "Split squat", "load": "body", "per": "leg", "groups": ["legs", "chest"]}, {"id": "plank", "name": "Plank", "load": None, "measure": "sec"},
+          {"id": "calf-raise", "name": "Calf raise", "load": "hands"}, {"id": "rowing-machine", "name": "Rowing machine", "load": None, "measure": "min"}]
+    Q = {"days": "1", "mins": "30", "start_on": "machines"}
+    LIVE = {"days": {}}
+
+    def reply(self, n=1, **more):
+        return json.dumps({"name": "Runner", "goal": "Run further", "why": ["Because."], "sessions": [{"name": "A", "helps": "Calves for running", "warmup": [{"exercise": "plank", "n": 1, "lo": 20, "hi": 20}],
+            "main": [{"exercise": "leg-press", "n": 3, "lo": 8, "hi": 12, "weight": {"now": {"plates_kg": 100}}}, {"exercise": "made-up", "n": 3, "lo": 8}, {"exercise": "split-squat", "n": 2, "lo": 8, "hi": 10, "tip": "2 left"}], **more}] * n})
+
+    def build(self, replies, q=None, live=None, kit=(), still=lambda: True):
+        import jobs, plans, user_profile
+        saved, asked, say = [], [], iter(replies)
+        with unittest.mock.patch.multiple(plans, live=lambda: live or self.LIVE, exercises=lambda: self.EX), \
+             unittest.mock.patch.object(user_profile, "load", lambda: {"home_equipment": {"items": list(kit)}}), \
+             unittest.mock.patch.object(actions, "put_draft", lambda p: saved.append(p) or "d1"):
+            out = jobs.do("split", q or self.Q, lambda p: asked.append(p) or next(say), still)
+        return out, saved[0], asked
+
+    def test_a_first_split(self):
+        out, p, asked = self.build([self.reply()])
+        k = p["day_order"][0]
+        self.assertEqual(out, {"draft": "d1"})
+        self.assertEqual([(s["stage"], s["exercise"], s["detail"]) for s in p["days"][k]], [("warmup", "plank", "20 sec"), ("main", "leg-press", "3 x 8-12"), ("main", "split-squat", "2 x 8-10 each leg")])
+        self.assertFalse(any(s.get("startW") for s in p["days"][k]))          # a weight it made up is left out
+        self.assertEqual((p["helps"], p["why"], p["no_days"], p["built"]), ({k: "Calves for running"}, ["Because."], True, p["edited_at"]))
+        self.assertIn("Sessions a week: 1", asked[0])
+
+    def test_told_what_was_wrong_then_gives_up(self):
+        _, _, asked = self.build(["sorry", self.reply()])
+        self.assertIn("couldn't be used", asked[1])
+        with self.assertRaises(ValueError):
+            self.build([self.reply(2), self.reply(3)])
+
+    def test_a_session_with_no_upper_body_is_asked_again_once(self):
+        with unittest.mock.patch.object(self, "EX", [{**e, "groups": ["legs"]} for e in self.EX]):
+            out, _, asked = self.build([self.reply(), self.reply()])
+        self.assertIn("no upper-body work", asked[1]); self.assertEqual((len(asked), out), (2, {"draft": "d1"}))
+
+    def test_rebuilding_keeps_weights_and_days(self):
+        live = {"days": {"a": [{"id": "a:leg-press", "stage": "main", "exercise": "leg-press", "startW": "80kg → aim 90kg"}]}, "split": {"name": "Old", "days": ["a"]}}
+        _, p, _ = self.build([self.reply()], live=live)
+        self.assertEqual([s.get("startW") for s in p["days"][p["day_order"][0]]], [None, "80kg → aim 90kg", None])
+        self.assertFalse(p["no_days"])
+
+    def test_at_home(self):
+        import jobs
+        self.assertEqual(jobs.usable(self.EX, "home", []), {"split-squat", "plank"})
+        self.assertEqual(jobs.usable(self.EX, "home", ["dumbbells"]), {"split-squat", "plank", "calf-raise"})
+        self.assertEqual(len(jobs.usable(self.EX, "machines", [])), 5)
+        with self.assertRaises(ValueError):                                   # only one main exercise is left without the machine
+            self.build([self.reply(), self.reply()], {**self.Q, "start_on": "home"})
+
+    def test_withdrawn_or_bad_answers_save_nothing(self):
+        import jobs
+        with self.assertRaises(RuntimeError):
+            self.build([self.reply()], still=lambda: False)
+        for q in ({}, {"days": 9, "mins": 30}, {"days": 3, "mins": 10}):
+            with self.assertRaises(ValueError):
+                jobs.answers(q)
 
 
 class ActivitySession(unittest.TestCase):

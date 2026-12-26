@@ -213,7 +213,7 @@ create table if not exists coach_jobs (
 create index if not exists coach_jobs_open on coach_jobs (user_id, created_at) where status <> 'closed';
 -- chat: a message typed in the app's chat (the reply is also saved to messages); approve: my tap on a change it suggested there
 alter table coach_jobs drop constraint if exists coach_jobs_kind_check;
-alter table coach_jobs add constraint coach_jobs_kind_check check (kind in ('progression', 'routine', 'alternates', 'chat', 'approve', 'research'));
+alter table coach_jobs add constraint coach_jobs_kind_check check (kind in ('progression', 'routine', 'alternates', 'chat', 'approve', 'research', 'split'));
 
 -- One row per day from Garmin: sleep, HRV, resting HR, Body Battery, readiness, training load, VO2max.
 -- The columns are what the weekly review reads; `data` keeps the rest of Garmin's daily summary.

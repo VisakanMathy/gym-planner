@@ -1,7 +1,7 @@
 // The Train page: what's on today with one Start button, then the week: my split's sessions and the weekdays, with everything I've done
 // and planned, gym or not. Tapping a session or a day shows it underneath: the coach's review once it's done, what's in it before that.
 /* global db, esc, view:writable, cur, PLAN, PLAN_META, SPLIT, MY_ACTS, SESSION_LABEL, SCHED, RECENT, STAR, WAITING, doneThisWeek, setTabs, chatDot, refreshHome, watchActs, actDetail, actCount, actBusy,
-   activityName, comingUp, planName, planKind, planFor, planBar, skippedNow, forThisWeek, whenOf, about, fitOf, fitSlots, fmtMins, fmtDay, soon, cap, addButton, pdSummary, setLines, todayISO, mondayISO, addDays */
+   activityName, comingUp, planName, planKind, planFor, planBar, skippedNow, forThisWeek, whenOf, about, fitOf, fitSlots, fmtMins, fmtDay, soon, cap, addButton, trBuild, trNext, watchBuild, pdSummary, setLines, todayISO, mondayISO, addDays */
 const trFresh = () => ({ day:null, item:null, key:null, brk:null, choose:false, kind:'gym' });
 let TR = trFresh();      // the day and the item I've opened, today's breakdown, and whether I'm choosing what to start
 function setTr(x){ Object.assign(TR, x); showStart(true); }
@@ -49,13 +49,15 @@ const trLoose = (key, sub, off) => trRow({ id:'s:' + key, name:SESSION_LABEL[key
 // ---------------------------------------------------------------- today
 function trToday(){
   const rows = comingUp().filter(r => r.day === todayISO()), done = trDone().filter(a => a.day === todayISO() && (a.source === 'app' || trReviewed(a)));      // a ride to the shops doesn't count
-  if(rows.length) return rows.map(r => `<div class="slide"><p class="home-eyebrow">Today, ${esc(whenOf(r))}</p><div class="home-split"><h2 class="ex-name">${esc(planName(r))}</h2><button onclick="setTr({ choose:true })">Change</button></div>
+  const next = [...done, ...rows].some(x => x.type === 'gym') ? '' : trNext();      // one gym session a day is enough to offer
+  if(rows.length) return next + rows.map(r => `<div class="slide"><p class="home-eyebrow">Today, ${esc(whenOf(r))}</p><div class="home-split"><h2 class="ex-name">${esc(planName(r))}</h2><button onclick="setTr({ choose:true })">Change</button></div>
     <details class="pd-rest tr-brk"${TR.brk === r.id ? ' open' : ''} ontoggle="TR.brk = this.open ? '${r.id}' : TR.brk === '${r.id}' ? null : TR.brk"><summary>${esc(trLine(r.type, r.session_key, r))}</summary><div class="pd-sum">${trBreakdown(r.type, r.session_key, r)}</div></details>
     <button class="tr-go" onclick="${trStart(r.type, r.session_key)}">${TR_PLAY}Start</button></div>`).join('');
   const any = `<button class="tr-go" onclick="setTr({ choose:true })">${TR_PLAY}Start</button>`;
+  if(next) return next;
   if(done.length) return `<div class="slide"><p class="home-eyebrow">Today</p><h2 class="ex-name">${done.length === 1 ? esc(trName(done[0])) : 'All'} <span class="tr-tick">&#10003; done</span></h2>
     ${done.length === 1 ? trReviewed(done[0]) ? `<div data-act="${done[0].id}"><div class="pd-sum tr-now"></div></div>` : `<p class="ex-detail">${esc(trFacts(done[0]))}</p>` : `<div class="pick-list tr-now">${done.map(trDoneRow).join('')}</div>`}<p class="ex-detail">Pick another session or activity.</p>${any}</div>`;
-  const [title, text] = !SCHED ? ['Today', 'Couldn\'t load what\'s planned. Pick any session or activity.'] : SPLIT ? ['Rest day', 'Nothing planned. Pick any session or activity.'] : ['Start a session', 'Pick any session or activity.'];
+  const [title, text] = !SCHED ? ['Today', 'Couldn\'t load what\'s planned. Pick any session or activity.'] : SPLIT?.no_days ? ['This week\'s sessions are done', 'Rest, or pick any session or activity.'] : SPLIT ? ['Rest day', 'Nothing planned. Pick any session or activity.'] : ['Start a session', 'Pick any session or activity.'];
   return `<div class="slide">${title === 'Today' ? '' : '<p class="home-eyebrow">Today</p>'}<h2 class="ex-name">${title}</h2><p class="ex-detail">${text}</p>${any}</div>`;
 }
 // everything I could start instead
@@ -75,13 +77,13 @@ const trSkipped = () => (SCHED || []).filter(r => r.type === 'gym' && r.status =
 function trState(k){
   const a = doneThisWeek[k] && trDone().filter(x => x.type === 'gym' && x.session_key === k).pop(); if(a) return { on:'done', day:a.day, item:'a:' + a.id, text:'&#10003; ' + trWday(a.day) };
   const r = planFor(k); if(r && (forThisWeek(r) || !skippedNow(k))) return { on:r.day === todayISO() ? 'now' : '', day:r.day, item:'p:' + r.id, text:r.day === todayISO() ? 'Today' : trWday(r.day) };
-  return skippedNow(k) ? { on:'skip', item:'s:' + k, text:'Skipped' } : { on:'', item:'s:' + k, text:'Not planned' };
+  return skippedNow(k) ? { on:'skip', item:'s:' + k, text:'Skipped' } : { on:'', item:'s:' + k, text:SPLIT?.no_days ? 'To do' : 'Not planned' };
 }
 const trWday = d => new Date(d + 'T12:00').toLocaleDateString(undefined, d > addDays(mondayISO(), 6) ? { weekday:'short', day:'numeric' } : { weekday:'short' });
 function trPickKey(k){ const s = trState(k), same = TR.key === k; setTr(same ? { key:null, day:null, item:null } : { key:k, day:s.day || null, item:s.item }); }
 function trPanel(){
   const { day, key } = TR; if(!day && !key) return '';
-  if(!day) return `<div class="pick-list">${trLoose(key, trState(key).on === 'skip' ? 'Skipped this week' : 'Not planned this week')}</div>`;
+  if(!day) return `<div class="pick-list">${trLoose(key, trState(key).on === 'skip' ? 'Skipped this week' : SPLIT?.no_days ? 'Do it on whichever day suits you' : 'Not planned this week')}</div>`;
   const done = trDone().filter(a => a.day === day), plan = comingUp().filter(r => r.day === day), skip = trSkipped().filter(r => r.day === day);
   return `<h3 class="tr-day">${esc(day === todayISO() ? 'Today' : fmtDay(day))}</h3><div class="pick-list">${done.map(trDoneRow).join('')}${plan.map(trPlanRow).join('')}${skip.map(r => trLoose(r.session_key, 'Skipped this week', true)).join('')}${done.length || plan.length || skip.length ? '' : `<p class="ex-detail">Nothing ${day < todayISO() ? 'logged' : 'planned'} this day.</p>`}</div>${SCHED && day >= todayISO() ? addButton(day) : ''}`;
 }
@@ -95,17 +97,16 @@ function trWeek(){
       <div id="switch" hidden></div>
       <div class="tr-prog"><div class="week-bar" aria-hidden="true">${[...states].sort((a, b) => (b[1].on === 'done') - (a[1].on === 'done')).map(([, s]) => `<i class="${s.on === 'done' ? 'on' : ''}"></i>`).join('')}</div><span>${n} of ${keys.length} done${skipped ? `, ${skipped} skipped` : ''}</span></div>
       <div class="tr-keys">${states.map(([k, s]) => `<button data-f="k:${esc(k)}" class="${s.on}" aria-pressed="${TR.key === k}" onclick="trPickKey('${esc(k)}')">${esc(SESSION_LABEL[k] || k)}<small>${s.text}</small></button>`).join('')}</div>` : '<h2 class="ex-name">This week</h2>'}
-    <div class="tr-days">${days}</div>${trPanel()}</div>`;
+    <div class="tr-days">${days}</div>${trPanel()}${SPLIT ? '<button class="login-alt" onclick="showBuild()">Rebuild my split</button>' : ''}</div>`;
 }
 function showStart(still){
   const at = still && document.activeElement?.dataset.f; if(!still) TR = trFresh();
   for(const id in reviewPolls){ clearTimeout(reviewPolls[id]); delete reviewPolls[id]; }
   view = 'start'; setTabs('start');
-  const first = !SPLIT && !Object.keys(PLAN).length ? `<div class="slide"><h2 class="ex-name">Make your first split</h2><p class="ex-detail">A split is the set of sessions you repeat each week. Build it yourself or have the coach draft it, or just start and pick exercises as you go.</p><button class="small-btn" onclick="showDrafts()">Make a split</button></div>` : '';
-  document.getElementById('root').innerHTML = `<div class="tr${still ? ' still' : ''}">${TR.choose ? trChoose() : trToday() + first + trWeek()}</div>`;
+  document.getElementById('root').innerHTML = `<div class="tr${still ? ' still' : ''}">${TR.choose ? trChoose() : trBuild() + trToday() + trWeek()}</div>`;
   if(at) document.querySelector(`[data-f="${CSS.escape(at)}"]`)?.focus({ preventScroll:true });
   for(const el of document.querySelectorAll('.tr [data-act]')) if(el.querySelector('.pd-sum:not([hidden])') && !reviewPolls[el.dataset.act]) loadReview(el.dataset.act);
-  chatDot(); refreshHome(); watchActs();
+  chatDot(); refreshHome(); watchActs(); watchBuild();
 }
 
 // ---------------------------------------------------------------- a finished session's or activity's review

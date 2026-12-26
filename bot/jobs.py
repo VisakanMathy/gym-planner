@@ -1,5 +1,7 @@
 """What the app asks the coach for. The app can't reach the coach, so it leaves a row in `coach_jobs` and picks the
-answer up from the same row; the bot runs work() every few seconds. Three kinds:
+answer up from the same row; the bot runs work() every few seconds. The kinds:
+
+    split         a whole split from someone's answers (onboarding.js), saved as a draft. The answer says which one
 
     progression   current progressions (weight now and aim) for a list of exercises, from their logged sets
     routine       a suggested warm-up or cool-down for one session, from its main lifts. With input.activity: both, for a session
@@ -239,12 +241,123 @@ def run_alternates(q, coach):
     return out
 
 
+# ---------------------------------------------------------------- a split from their answers
+MAINS = {30: 3, 45: 4, 60: 5, 90: 6}                        # minutes -> main exercises
+START = {"machines": "machines", "dumbbells": "dumbbells", "home": "no equipment, just things at home", "unsure": "not sure"}
+GYM_ONLY = {"rowing-machine", "brisk-treadmill-walk", "stationary-bike", "dead-hang"}      # need something, though they have no load
+KIT = {"dumbbells": {"hands", "one"}, "kettlebells": {"one"}, "bands": {"band"}}
+
+
+def usable(exercises, start, kit):
+    """The exercises they can do where they train: everything in a gym, at home only what needs nothing or what they have."""
+    if start != "home":
+        return {e["id"] for e in exercises}
+    loads_ok = {None, "body"}.union(*(KIT.get(k, set()) for k in kit))
+    out = GYM_ONLY - ({"dead-hang"} if "pull_up_bar" in kit else set())
+    return {e["id"] for e in exercises if e.get("load") in loads_ok and e["id"] not in out}
+
+
+LOWER, UPPER = {"legs", "glutes", "hamstrings", "calves", "quads", "hips"}, {"chest", "back", "shoulders", "arms"}
+
+
+def lopsided(op, types):
+    """With 3 sessions or fewer each one is full body: which one isn't, in words for the coach."""
+    for i, x in enumerate(op["sessions"] if len(op["sessions"]) <= 3 else [], 1):
+        groups = {g for e in x["main"] for g in types[e["exercise"]].get("groups") or []}
+        for part, name in ((LOWER, "leg or hip"), (UPPER, "upper-body")):
+            if not groups & part:
+                return f"session {i} has no {name} work in its main exercises, and it should be full body unless an injury rules that out"
+    return None
+
+
+def answers(q):
+    try:
+        days, mins = int(q["days"]), int(q["mins"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("how many days and how long is missing")
+    if not 1 <= days <= 7 or mins not in MAINS:
+        raise ValueError("that number of days or minutes can't be used")
+    return days, mins
+
+
+def ask_split(q, ids=None):
+    days, mins = answers(q)
+    return (texts.text("split") + f"\n\nTHEIR ANSWERS\nSessions a week: {days}\nTime for each: {mins} minutes, so {MAINS[mins]} main exercises"
+            + (f"\nWould rather start on: {START[q['start_on']]}" if q.get("start_on") in START else "")
+            + (f"\nWants to keep or change: {str(q['keep'])[:500]}" if q.get("keep") else "")
+            + (f"\nThey can only do these exercises: {', '.join(sorted(ids))}" if ids is not None else ""))
+
+
+def parse_split(reply, q, types, ids):
+    """The coach's split as a plan_draft op, checked, with why it chose it and what each session helps with. Weights are left out."""
+    days, _ = answers(q)
+    m = re.search(r"\{.*\}", reply, re.S)
+    try:
+        got = json.loads(m.group(0)) if m else None
+    except json.JSONDecodeError:
+        got = None
+    if not isinstance(got, dict) or not isinstance(got.get("sessions"), list) or not all(isinstance(x, dict) for x in got["sessions"]):
+        raise ValueError("it wasn't the JSON asked for")
+    if len(got["sessions"]) != days:
+        raise ValueError(f"it had {len(got['sessions'])} sessions, not {days}")
+    line = lambda v, n: textwrap.shorten(str(v or ""), n, placeholder="…")
+    sessions, helps = [], []
+    for i, x in enumerate(got["sessions"], 1):
+        seen, ses = set(), {"name": line(x.get("name"), 40) or f"Session {i}"}
+        for stage in ("warmup", "main", "cooldown"):
+            ses[stage] = []
+            for e in x.get(stage) if isinstance(x.get(stage), list) else []:
+                ex = e.get("exercise") if isinstance(e, dict) else None
+                try:
+                    n, lo, hi = (int(e.get(k) or 0) for k in ("n", "lo", "hi"))
+                except (AttributeError, TypeError, ValueError):
+                    continue
+                if not isinstance(ex, str) or ex not in ids or ex in seen or lo < 1:
+                    continue
+                seen.add(ex)
+                ses[stage].append({"exercise": ex, "detail": write_sr(min(max(n, 1), 6), lo, max(lo, hi), types[ex], stage),
+                                   **({"tip": line(e["tip"], 200)} if stage == "main" and e.get("tip") else {})})
+        if len(ses["main"]) < 2:
+            raise ValueError(f"session {i} has fewer than 2 main exercises from the list")
+        sessions.append(ses)
+        helps.append(line(x.get("helps"), 90))
+    why = [line(w, 500) for w in got.get("why") or [] if isinstance(w, str) and w.strip()][:4] if isinstance(got.get("why"), list) else []
+    return {"op": "plan_draft", "name": line(got.get("name"), 60) or "My split", "goal": line(got.get("goal"), 160), "sessions": sessions}, why, helps
+
+
+def run_split(q, coach, still=lambda: True):
+    import actions, user_profile
+    live, exercises = plans.live(), plans.exercises()
+    types, kit = {e["id"]: e for e in exercises}, (user_profile.load().get("home_equipment") or {}).get("items") or []
+    ids, home = usable(exercises, q.get("start_on"), kit), q.get("start_on") == "home"
+    prompt = ask_split(q, ids if home else None)
+    try:
+        op, why, helps = parse_split(coach(prompt), q, types, ids)
+        if wrong := lopsided(op, types):               # asked once: the second time an injury may be the reason
+            raise ValueError(wrong)
+    except ValueError as e:                            # told what was wrong, it nearly always gets it right
+        op, why, helps = parse_split(coach(f"{prompt}\n\nYour last answer couldn't be used: {e}. Answer again."), q, types, ids)
+    plan = actions.draft_plan(op, exercises, live)
+    now = {s["exercise"]: s for ss in live["days"].values() for s in ss if s["stage"] == "main" and s.get("startW")}
+    for s in (s for ss in plan["days"].values() for s in ss if s["stage"] == "main"):
+        if was := now.get(s["exercise"]):              # rebuilding: the weights they've reached come along
+            s.update({k: was[k] for k in ("startW", "progression") if was.get(k)})
+    split = live.get("split") or {}
+    plan.update(why=why, helps=dict(zip(plan["day_order"], helps)), built=plan["edited_at"],
+                no_days=bool(split.get("no_days")) if split.get("days") else True)      # a first split isn't put on days until they choose some
+    if not still():
+        raise RuntimeError("withdrawn in the meantime")
+    return {"draft": actions.put_draft(plan)}
+
+
 def training_now():
     s, r = sb.call("GET", sb.mine("activities", "select=id&type=eq.gym&status=eq.in_progress&limit=1"))
     return s != 200 or bool(r)
 
 
-def do(kind, q, coach):
+def do(kind, q, coach, still=lambda: True):
+    if kind == "split":
+        return run_split(q, coach, still)
     if kind == "progression":
         return run(q["items"], coach)
     if kind == "routine":
@@ -262,7 +375,7 @@ def run(items, coach):
 
 def work(coach, log=print):
     """Do the oldest waiting job, if there is one. Only this person's: the answers go into their plan."""
-    s, r = sb.call("GET", sb.mine("coach_jobs", "select=id,kind,input&status=eq.pending&kind=in.(progression,routine,alternates)&order=created_at&limit=10"))
+    s, r = sb.call("GET", sb.mine("coach_jobs", "select=id,kind,input&status=eq.pending&kind=in.(progression,routine,alternates,split)&order=created_at&limit=10"))
     if s != 200 or not r:
         return False
     # a session in progress remembers its swaps by position, so the live plan's alternates wait until it's finished
@@ -275,11 +388,14 @@ def work(coach, log=print):
     if s != 200 or not got:
         return False                                   # withdrawn in the meantime
     try:
-        out = do(job["kind"], job["input"], lambda p: coach(p, kind=job["kind"]))
+        def still():
+            s, now = sb.call("GET", sb.mine("coach_jobs", f"select=status&id=eq.{job['id']}"))
+            return s == 200 and bool(now) and now[0]["status"] == "working"
+        out = do(job["kind"], job["input"], lambda p: coach(p, kind=job["kind"]), still)
         # answers to the app wait there for it; refreshed alternates and an activity's warm-up are already saved
         patch(job, {"status": "closed" if job["input"].get("slots") or job["input"].get("activity") else "done", "output": out})
         log("app job done:", job["kind"], len(out))
     except Exception as e:
         log("app job failed:", job["kind"], e)
-        patch(job, {"status": "closed" if job["input"].get("slots") else "failed", "error": str(e)[:300]})
+        patch(job, {"status": "closed" if job["input"].get("slots") else "failed", "error": str(e)[:300]}, only="working")      # not if they withdrew it
     return True
