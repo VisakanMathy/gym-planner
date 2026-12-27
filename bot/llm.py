@@ -4,7 +4,7 @@ Picks the model for each call, lets it open only the texts it's handed, and reco
 """
 import re, time
 import anthropic
-import claude_code, sb, usage
+import awake, claude_code, sb, usage
 
 QUICK, CAREFUL = "claude-haiku-5-5", "claude-sonnet-5-6"
 ROUNDS = 8                       # replies in one call, counting those that only open a file or search
@@ -80,6 +80,7 @@ def answer(blocks):
     return text.strip(), pages
 
 
+@awake.awake()
 def run(kind, model, system, message, files=None, on_text=None, timeout=900, tools=None, on_step=None, user=True, max_tokens=16000, api=None):
     """One call, as many rounds as its searches and files take. system: a list of texts, the most widely shared first; each is kept
     ready for five minutes, so the next message costs less. Raises HandOver when the quick model passes it on, RuntimeError when there's no answer."""

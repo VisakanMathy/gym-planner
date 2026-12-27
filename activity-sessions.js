@@ -2,7 +2,7 @@
 // ahead of time (bot/jobs.py, a coach_jobs row of kind 'routine' with input.activity) and keeps them on the activity:
 // profile_activities.routine = { warmup:[{exercise, detail, why}], cooldown:[…], at }. Starting one opens the usual cards: warm-up, the activity
 // itself, cool-down. It's saved under the activity's own type, and a watch recording from the same time is linked to it (db/garmin_sync.py).
-/* global db, esc, toast, view, MY_ACTS, exBase, exEye, STAR, WAITING, showStart, activityName */
+/* global db, esc, toast, view, MY_ACTS, exBase, exEye, STAR, WAITING, isWaiting, showStart, activityName */
 let ACT_JOBS = [], actPoll = null;
 const ACT_PARTS = [['warmup', 'Warm-up'], ['cooldown', 'Cool-down']];
 const actJob = a => ACT_JOBS.find(j => j.input.activity === a.id);                 // the newest one that isn't finished
@@ -25,7 +25,7 @@ function actDetail(a){
   const job = actJob(a), ask = label => `<button class="pd-suggest act-ask" onclick="askActRoutine('${a.id}')">${STAR} ${label}</button>`;
   const parts = ACT_PARTS.map(([k, name]) => a.routine?.[k]?.length ? `<h4>${name}</h4>${a.routine[k].map((x, i) => { const n = esc(exBase(x.exercise).name); return `<div class="pd-sugrow">${exEye(x.exercise)}<div><b>${n}</b> ${esc(x.detail)}<small>${esc(x.why)}</small></div>
       <button class="x" aria-label="Remove ${n}" title="Remove" onclick="dropActItem('${a.id}','${k}',${i})">&times;</button></div>`; }).join('')}` : '').join('');
-  if(actBusy(a)) return parts + `<p class="pd-jobs" role="status">${job.status === 'pending' && Date.now() - new Date(job.created_at) > 60000 ? WAITING : `The coach is building a warm-up and cool-down for ${esc(a.name.toLowerCase())}&hellip;`}</p>`;
+  if(actBusy(a)) return parts + `<p class="pd-jobs" role="status">${isWaiting(job) ? WAITING : `The coach is building a warm-up and cool-down for ${esc(a.name.toLowerCase())}&hellip;`}</p>`;
   const failed = job ? '<p>The coach couldn\'t build it. Try again.</p>' : '';
   return parts ? parts + failed + ask('Build a new one') : (failed || '<p>The coach can build a warm-up and cool-down, ready for when you start.</p>') + ask('Build with the coach');
 }

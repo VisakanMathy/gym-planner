@@ -548,7 +548,8 @@ function pdChangedBar(){
 let pdJobs = [], pdPollId = null;
 const jobsOpen = () => pdJobs.filter(j => j.status === 'pending' || j.status === 'working');
 function pdBusy(){ return new Set(jobsOpen().filter(j => j.kind === 'progression' && j.input.draft === pd?.id).flatMap(j => j.input.items.map(x => x.slot))); }
-const isWaiting = j => j.status === 'pending' && Date.now() - new Date(j.created_at) > 60000;
+// the coach is offline, or it's not started after a minute, or started but not done after five: the Mac may have gone to sleep halfway
+const isWaiting = j => coachOff() && ['pending', 'working'].includes(j.status) || Date.now() - new Date(j.created_at) > ({ pending:60000, working:5*60000 }[j.status] ?? Infinity);
 const WAITING = 'Waiting for the coach. It can be offline at times. You can leave this page: your answer will show here when it\'s back.';
 function pdJobText(){
   const mine = jobsOpen().filter(j => j.kind === 'progression' && j.input.draft === pd?.id); if(!mine.length) return '';

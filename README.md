@@ -42,6 +42,8 @@ The same code; the folder's `.env` decides which one it is.
 
 ## Coach bot
 - `bot/bot.py`: the coach behind the app's Coach tab. `run` (daemon, launchd `com.gymplanner.coach` via `tools/install_coach.sh`), `ask "…"` (dry), `nudge --dry-run`.
+- `bot/awake.py`: keeps the Mac from dozing off during every AI call and for a minute after. Closing the lid still puts it to sleep: an answer from Claude Code that's stuck after that is asked once more, then the person is told.
+- "Coach is offline" in the Coach and Build tabs: the coach checks in every 30 seconds (`here` in `bot/bot.py`, table `coach_seen`), and the app says so after two minutes without.
 - `bot/texts.py`: the coach's instructions, in the locked `coach_texts` table and never in this public repo.
 - `bot/actions.py`: plan/profile ops; tip and weight fields auto-apply, the rest wait for a tap. `bot/nudge.py`: too-much/too-little rule checks. Tests: `.venv/bin/python -m unittest bot/test_bot.py`.
 - `bot/jobs.py`: what the app asks the coach for, through `coach_jobs` rows: current progressions (weight now → aim, from logged sets) and suggested warm-ups and cool-downs for a draft session, and alternates for the live plan (made on publish, refreshed when a main exercise's set/rep or current progression changes).

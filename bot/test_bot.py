@@ -970,6 +970,79 @@ class PaidApi(unittest.TestCase):
             sb._who.set(before)
             sb.ENV.clear(); sb.ENV.update(env)
 
+    def test_the_mac_stays_awake_while_the_coach_writes(self):
+        import awake
+        with unittest.mock.patch.object(awake.subprocess, "Popen") as start:
+            with self.assertRaises(ValueError), awake.awake():
+                self.assertIn("-w", start.call_args[0][0])
+                start.return_value.terminate.assert_not_called()
+                raise ValueError("no answer")
+            self.assertIn("-t", start.call_args[0][0])                       # a little longer, to save it
+            start.return_value.terminate.assert_called_once()
+        with unittest.mock.patch.object(awake, "CAFFEINATE", "/nowhere"), awake.awake():
+            pass                                                             # not a Mac: it answers all the same
+
+    def test_the_coach_says_it_is_there(self):
+        import importlib.util, sb
+        spec = importlib.util.spec_from_file_location("coach_bot", pathlib.Path(__file__).parent / "bot.py")
+        bot = importlib.util.module_from_spec(spec); spec.loader.exec_module(bot)
+        m = unittest.mock.patch.object
+        with m(bot, "_here", [None]), m(sb, "call", return_value=(204, None)) as call, m(bot, "log"):
+            look = bot.here(lambda: ["a"])
+            self.assertEqual((look(), look()), (["a"], ["a"]))
+            self.assertEqual(call.call_count, 1)                             # not at every look
+            bot._here[0] -= bot.HERE_EVERY
+            call.side_effect = OSError("no connection")
+            self.assertEqual(look(), ["a"])                                  # it works on all the same
+            self.assertEqual(call.call_count, 2)
+            bot._here[0] = None
+            with self.assertRaises(RuntimeError):
+                bot.here(unittest.mock.Mock(side_effect=RuntimeError("Supabase 500")))()
+            self.assertEqual(call.call_count, 2)                             # couldn't look for work: not there
+
+    def test_a_sleep_does_not_stop_the_clock(self):
+        import awake
+        def after(*steps, timeout=900):                                      # (real seconds, seconds awake) between looks
+            now, stopped = [0, 0], []
+            w = awake.Watch(timeout, lambda: stopped.append(1), real=lambda: now[0], up=lambda: now[1])
+            for real, up in steps:
+                now[0] += real
+                now[1] += up
+                if w.check():
+                    break
+            return bool(stopped), w.slept
+        self.assertEqual(after((890, 890)), (False, False))
+        self.assertEqual(after((890, 890), (11, 11)), (True, False))         # too long, but awake all along
+        self.assertEqual(after((36000, 5), (30, 30)), (False, False))        # just woken: it may still finish
+        self.assertEqual(after((36000, 5), (121, 121)), (True, True))
+        self.assertEqual(after((890, 890), (36000, 5), (6, 6)), (True, True))
+
+    def test_an_answer_the_mac_slept_through_is_asked_again(self):
+        import claude_code
+        a = ("split", "m", ["s"], "q", {}, None, 900)
+        with unittest.mock.patch.object(claude_code, "once", side_effect=[claude_code.Slept("x"), ("Hi.", {})]) as once, unittest.mock.patch("builtins.print"):
+            self.assertEqual(claude_code.run(*a), ("Hi.", {}))
+            once.side_effect = claude_code.Slept("the Mac went to sleep")    # twice: they're told
+            with self.assertRaisesRegex(RuntimeError, "went to sleep"):
+                claude_code.run(*a)
+            self.assertEqual(once.call_count, 4)
+            once.side_effect = RuntimeError("signed out")                    # anything else isn't tried again
+            with self.assertRaisesRegex(RuntimeError, "signed out"):
+                claude_code.run(*a)
+            self.assertEqual(once.call_count, 5)
+        # the real thing: a program that never answers, stopped as if after a sleep
+        with tempfile.TemporaryDirectory() as t, unittest.mock.patch("builtins.print"):
+            f = pathlib.Path(t) / "stuck"
+            f.write_text("#!/bin/sh\nexec sleep 30\n")
+            f.chmod(0o755)
+            class Woken(claude_code.awake.Watch):
+                def __init__(self, timeout, stop):
+                    super().__init__(0, stop, every=0.1)
+                    self.asleep = True
+            with unittest.mock.patch.object(claude_code, "CLAUDE", f), unittest.mock.patch.object(claude_code.awake, "Watch", Woken), \
+                    self.assertRaisesRegex(claude_code.Slept, "went to sleep"):
+                claude_code.run(*a)
+
     def test_reading_claude_codes_answer(self):
         import claude_code
         text = lambda t: json.dumps({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": t}}})

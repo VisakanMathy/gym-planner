@@ -42,6 +42,23 @@ function takeLast(rows){ coachMine = new Set((rows || []).filter(m => m.role ===
 const lastRows = () => db.from('messages').select('topic,role,text,created_at').order('created_at', { ascending:false }).limit(200);
 async function chatDot(){ const { data, error } = await lastRows(); if(!error){ takeLast(data); drawDot(); } }
 
+// ---------------------------------------------------------------- is it there
+// The coach checks in every 30 seconds (bot.py, here). Not knowing isn't offline: then nothing is said.
+const OFF_AFTER = 120; let coachAway = null, awayPoll = null;
+const coachOff = () => coachAway > OFF_AFTER;
+async function lookForCoach(){
+  clearTimeout(awayPoll); if(document.hidden) return;
+  const { data, error } = await db.rpc('coach_away');
+  coachAway = error ? null : data; drawOff();
+  clearTimeout(awayPoll); awayPoll = setTimeout(lookForCoach, 30000);
+}
+function drawOff(){
+  const el = document.getElementById('coach-off'), on = loaded && coachOff() && ['coach','drafts'].includes(view); el.hidden = !on; if(!on) return;
+  const at = new Date(Date.now() - coachAway*1000), today = at.toDateString() === new Date().toDateString();
+  const text = `Last online ${at.toLocaleString([], { ...(!today && { weekday:'short', day:'numeric', month:'short' }), hour:'2-digit', minute:'2-digit' })}. You can still ask, and it will answer when it's back.`;
+  if(el.lastChild.textContent !== text) el.lastChild.textContent = text;
+}
+
 // ---------------------------------------------------------------- the pages
 function showCoach(){ return coachPage('home'); }
 async function coachPage(page, id = null){
@@ -322,7 +339,7 @@ async function loadChat(toEnd){
 }
 document.addEventListener('visibilitychange', () => {
   if(document.hidden) return clearTimeout(chatPoll);
-  if(loaded) onChat() ? loadChat() : chatDot();
+  if(loaded){ lookForCoach(); onChat() ? loadChat() : chatDot(); }
 });
 const EMPTY = { week:'Ask about today, a busy week, or a change to your plan.', goal:'Ask how this goal is going, or what to do about it.', goals:'Ask about your goals together, e.g. whether they fit in one week.', injury:"Tell the coach how it feels, or ask what to avoid.", injuries:'Ask anything about training around an injury.',
   exercise:'Ask about form, your weight, or what to do instead.', split:'Ask about this split, or what to change in it.', splits:'Say what you want, and the coach saves a draft in Build.', session:'No review for this session. You can still ask about it.', other:'Ask the coach anything.' };

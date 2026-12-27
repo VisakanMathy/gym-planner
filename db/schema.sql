@@ -482,6 +482,25 @@ alter table coach_state enable row level security;
 revoke all on coach_state from public, anon, authenticated;
 grant all on coach_state to service_role;
 
+-- When the coach last looked for work, for "Coach is offline" in the app. Only the database's clock is used, so a phone or server that's
+-- a few minutes out doesn't matter. The app can only ask how many seconds ago it was (null: never).
+create table if not exists coach_seen (
+  one  boolean primary key default true check (one),
+  at   timestamptz not null default now()
+);
+alter table coach_seen enable row level security;
+revoke all on coach_seen from public, anon, authenticated;
+grant all on coach_seen to service_role;
+create or replace function coach_here() returns void language sql set search_path = '' as $$
+  insert into public.coach_seen (one, at) values (true, now()) on conflict (one) do update set at = now();
+$$;
+create or replace function coach_away() returns integer language sql stable security definer set search_path = '' as $$
+  select extract(epoch from now() - at)::integer from public.coach_seen;
+$$;
+revoke all on function coach_here(), coach_away() from public, anon, authenticated;
+grant execute on function coach_here() to service_role;
+grant execute on function coach_away() to authenticated, service_role;
+
 -- The coach's change to someone's live split, all or nothing. False when the live one is no longer what the change was made from.
 create or replace function coach_publish(who uuid, was jsonb, plan jsonb, version text, note text) returns boolean language plpgsql set search_path = '' as $$
 begin

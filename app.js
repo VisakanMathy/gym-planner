@@ -124,7 +124,7 @@ async function loadAll(){
   }
   for(const k in lastSets) lastSets[k].sets.sort((a,b)=>a.set_no-b.set_no);
   applySched(sched);
-  loaded = true;
+  loaded = true; lookForCoach();
   const setup = me[0]?.data.setup;                      // someone new, or part-way through setting up, starts there (onboarding.js)
   !cur && (setup ? !setup.done : !(plans.length || acts.length || goals.length || sets.length)) ? showSetup(setup?.step) : goHome();
 }
@@ -659,6 +659,7 @@ function howToInner(key){
 
 // ---------------------------------------------------------------- top bar
 function setTabs(active){
+  drawOff();
   if(active !== 'preview') endPreview();
   const bar = document.getElementById('tabs');
   if(cur && active !== 'preview' && active && active !== 'start'){

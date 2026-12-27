@@ -1,8 +1,8 @@
 """Claude Code on this Mac, on its owner's own subscription. Chosen with COACH_AI=claude-code in .env: for everything in the developer version, and
 only for the owner's own account in production (llm.route checks). Only for the owner's own use and testing: a personal subscription may not answer other people. Everyone else goes through the paid API (llm.py).
 """
-import json, os, pathlib, subprocess, tempfile, threading
-import usage
+import json, os, pathlib, subprocess, tempfile
+import awake, usage
 
 CLAUDE = pathlib.Path.home() / ".local" / "bin" / "claude"
 PASS = "<hand_over/>"            # what the quick model replies instead of calling the hand_over tool it has on the API
@@ -16,7 +16,20 @@ def command(model, system_file, files, research):
 
 
 def run(kind, model, system, message, files, on_text, timeout, research=False, on_step=None, hand_over=None, user=True):
-    """Same as llm.run: (text, pages). hand_over: when the model may pass the question on."""
+    """Same as llm.run: (text, pages). hand_over: when the model may pass the question on. Asked once more if the Mac slept through it."""
+    a = kind, model, system, message, files, on_text, timeout, research, on_step, hand_over, user
+    try:
+        return once(*a)
+    except Slept:
+        print(f"{kind}: the Mac slept through the answer, asking again", flush=True)
+    return once(*a)
+
+
+class Slept(RuntimeError):
+    """The answer never came, because the Mac was asleep."""
+
+
+def once(kind, model, system, message, files, on_text, timeout, research, on_step, hand_over, user):
     env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}      # never the paid route by accident
     if hand_over:
         system = [*system, f"{hand_over} To do it, reply with only {PASS}"]
@@ -28,14 +41,16 @@ def run(kind, model, system, message, files, on_text, timeout, research=False, o
             (here / name).write_text(text)
         p = subprocess.Popen(command(model, here.parent / "system.md", files, research), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, text=True, env=env, cwd=here)
-        killer = threading.Timer(timeout, p.kill)
-        killer.start()
         try:
-            p.stdin.write(message)
-            p.stdin.close()
-            text = read(p.stdout, kind, model, on_text, on_step, user)
+            with awake.Watch(timeout, p.kill) as w:
+                p.stdin.write(message)
+                p.stdin.close()
+                text = read(p.stdout, kind, model, on_text, on_step, user)
+        except (RuntimeError, OSError):
+            if w.slept:
+                raise Slept("the Mac went to sleep while the coach was answering, try again") from None
+            raise
         finally:
-            killer.cancel()
             p.kill()
             p.wait()
     if hand_over and PASS in text:

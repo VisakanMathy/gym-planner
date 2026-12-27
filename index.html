@@ -577,6 +577,7 @@
   .pd-sugall { display:flex; gap:8px; margin-top:6px; }
   .pd-sugall button { flex:1; color:#fff; background:var(--coach); }
   .pd-sugall .no { color:var(--coach); background:none; }
+  #coach-off { margin:0 0 12px; padding:10px 14px; border-radius:12px; background:var(--coach-soft); font-size:14px; line-height:1.4; } #coach-off[hidden] { display:none; } #coach-off b { display:block; }
   .pd-jobs { font-size:13px; color:var(--coach); margin:8px 0 0; }
   .pd-sec .pd-jobs { margin:0 0 8px; }
   .pd-jobs:empty { display:none; }
@@ -737,6 +738,7 @@
     </div>
     <div class="sessbar" id="tabs" style="display:none"></div>
   </div>
+  <div id="coach-off" role="status" hidden><b>Coach is offline</b><span></span></div>
   <div id="root"><div class="loading">Loading&hellip;</div></div>
 </div>
 <nav class="tabbar" id="tools" aria-label="Main" style="display:none">

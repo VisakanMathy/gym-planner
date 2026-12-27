@@ -510,13 +510,33 @@ def checks():
                 log(f"{check.__name__} failed:", e)
 
 
+HERE_EVERY = 30                    # seconds; the app says the coach is offline after two minutes without (OFF_AFTER in coach-chat.js)
+_here = [None]
+
+
+def here(look):
+    """look, and tell the app the coach is there. Only once it has looked: a coach that can't reach its work is offline too."""
+    def looked():
+        found = look()
+        if _here[0] is None or time.time() - _here[0] >= HERE_EVERY:
+            _here[0] = time.time()
+            try:
+                s, r = sb.call("POST", "/rest/v1/rpc/coach_here", {})
+                if s >= 300:
+                    log("couldn't say the coach is here:", s)
+            except Exception as e:                             # never in the way of an answer
+                log("couldn't say the coach is here:", e)
+        return found
+    return looked
+
+
 def run():
     log("coach bot up")
     for uid in people():
         with sb.acting(uid):
             jobs.reset()
     queued = lambda kinds: lambda: sb.whose("coach_jobs", f"status=eq.pending&kind=in.({kinds})&order=created_at")
-    for a in (("app chat", queued("chat,approve"), chat_work, 2, 5), ("app jobs", people, app_jobs, 4), ("researcher", people, researcher, 4)):
+    for a in (("app chat", here(queued("chat,approve")), chat_work, 2, 5), ("app jobs", people, app_jobs, 4), ("researcher", people, researcher, 4)):
         threading.Thread(target=for_each, args=a, daemon=True).start()
     for_each("checks", people, checks, 30)
 
