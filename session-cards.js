@@ -108,13 +108,14 @@ function cardFoot(){
   if(isOut(b)) return foot('Next', 'onward()', 'Put it back in', 'resetSwap()');
   if(b.activity && !done && list().every(x => x === b || handled(x))) return row('Finish &amp; save', 'finishSession()');
   const on = done && !cur.skips?.[b.id];
-  return `<div class="xl-row">${mini}${done || ex.log || b.activity ? '' : '<button onclick="tickOff(true)">Skip</button>'}<label class="done-toggle${on ? ' checked' : ''}"><input type="checkbox" ${on ? 'checked ' : ''}onchange="markDone(this.checked)">${on ? 'Done' : 'Mark as done'}</label>${done ? '<button class="go" onclick="onward()">Next</button>' : ''}</div>`;
+  return `<div class="xl-row">${mini}${done || ex.log || b.activity ? '' : '<button onclick="tickOff(true)">Skip</button>'}${done ? '<button class="go" onclick="onward()">Next</button>' : ''}<label class="done-toggle${on ? ' checked' : ''}"><input type="checkbox" ${on ? 'checked ' : ''}onchange="markDone(this.checked)"><span>${on ? 'Done' : 'Mark as done'}</span></label></div>`;
 }
-// The tick box: ticked, I see it land and then the next card comes; unticked, it's open again
+// The tick box: ticked, only the tick changes and then the next card comes; unticked, it's open again. Either way the box stays where I tapped it
 function markDone(on){
   const b = list()[idx], ex = activeEx(), at = idx;
-  if(!on){ const sets = ex.log ? setsFor(ex) : []; return sets.length && sets.every(s => s.ok) ? undoSet(sets.length - 1) : redo(); }
-  if(ex.log) finishSets(); cur.checked[b.id] = true; if(cur.skips) delete cur.skips[b.id]; if(mine(ex, 'hold')) dropTimer(); saveState(); refreshCard();
+  const box = $deck('.done-toggle'), y = box?.getBoundingClientRect().top;
+  if(!on){ const sets = ex.log ? setsFor(ex) : []; sets.length && sets.every(s => s.ok) ? undoSet(sets.length - 1) : redo(); const now = $deck('.done-toggle'); if(now && y != null) $deck('.bd').scrollTop += now.getBoundingClientRect().top - y; return; }
+  if(ex.log) finishSets(); cur.checked[b.id] = true; if(cur.skips) delete cur.skips[b.id]; if(mine(ex, 'hold')) dropTimer(); saveState(); if(box){ box.classList.add('checked'); box.querySelector('span').textContent = 'Done'; }
   setTimeout(() => { if(view === 'workout' && cur && idx === at && list()[at]?.id === b.id && cur.checked[b.id] === true && !isEnding()) onward(); }, 350);
 }
 // Warm-ups and the activity itself: done or skipped as a whole
