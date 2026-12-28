@@ -1,7 +1,7 @@
 // "Swap this exercise" on a workout card: say what's not working, do something that fits instead today, or leave it out if it hurts.
 // Only today's session changes. draft.swaps[slot] = { to, name, why } or { out:true, why }, plus did: the sets I'd already done of what I swapped
 // away from. The coach reads it when it reviews the session (bot.py) and asks about changing it for good; the answer is on the Train page.
-/* global db, EXERCISES, list, draft, activeEx, exKey, exBase, exThumb, esc, setPlan, setsFor, parseHold, num, saveState, renderSlide, showPicker, pickTo:writable, videoView:writable */
+/* global db, EXERCISES, list, draft, activeEx, exKey, exBase, exThumb, esc, setPlan, setsFor, parseHold, num, saveState, renderSlide, showPicker, timer, timerKey, dropTimer, setErr:writable, pickTo:writable, videoView:writable */
 const SWAP_WHY = [['hard', 'Too hard'], ['easy', 'Too easy'], ['hurts', 'It hurts'], ['dislike', "Don't like it"], ['kit', 'No equipment']];
 // How hard an exercise is to do, whatever the weight: 1 steady or supported, 3 needs balance or a lot of strength, 2 for the rest. Judgement, not published figures
 const LEVEL = Object.fromEntries([
@@ -51,9 +51,9 @@ function changeTo(val){
   if(done.length) did.push({ ex:exKey(now), name:now.name, hold:parseHold(now.detail || '') !== null, sets:done });
   const key = val.out ? null : val.to || exKey(base), back = did.filter(x => x.ex === key), rest = did.filter(x => x.ex !== key), next = { ...val, ...(rest.length && { did:rest }) };
   if(Object.keys(next).length) d.swaps[base.id] = next; else delete d.swaps[base.id];
-  delete d.sets[base.id]; delete d.checked[base.id];
+  delete d.sets[base.id]; delete d.checked[base.id]; if(d.skips) delete d.skips[base.id]; if(!preview && timer.key === timerKey(now)) dropTimer();
   if(back.length){ const sets = back.flatMap(x => x.sets), n = setPlan(activeEx().detail || '').n; while(sets.length < n) sets.push({ w:'', r:'' }); d.sets[base.id] = sets; }
-  editSet = null; videoView = false; saveState(); renderSlide();
+  editSet = null; setErr = ''; videoView = false; saveState(); renderSlide();
 }
 const resetSwap = () => changeTo({});
 
@@ -88,14 +88,15 @@ function swapPick(){
 }
 function swapBack(){ pickTo = null; renderSlide(); }
 const SWAP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>';
+const canSwap = base => !draft().swaps[base.id]?.out && !base.added && !base.activity && ((base.alts || []).length > 0 || (!preview && !!base.log && base.stage === 'main'));
+// in Build, the button steps through what it could be swapped for
 function swapButton(base){
   const sw = draft().swaps[base.id] || {}, alts = base.alts || [];
-  if(sw.out || base.added || base.activity || !(alts.length || (!preview && base.log && base.stage === 'main'))) return '';
-  const label = !sw.to ? 'Swap this exercise' : preview ? `Swapped &middot; ${alts.findIndex(a => exKey(a) === sw.to) + 1} of ${alts.length}` : 'Swapped for today';
-  return `<button class="swap-btn ${sw.to ? 'swapped' : ''}" onclick="${preview ? 'nextAlt()' : 'openSwap()'}">${SWAP_ICON}<span>${label}</span></button>${sw.to ? '<button class="swap-reset" onclick="resetSwap()">Back to original</button>' : ''}`;
+  if(!canSwap(base)) return '';
+  const label = !sw.to ? 'Swap this exercise' : `Swapped &middot; ${alts.findIndex(a => exKey(a) === sw.to) + 1} of ${alts.length}`;
+  return `<button class="swap-btn ${sw.to ? 'swapped' : ''}" onclick="nextAlt()">${SWAP_ICON}<span>${label}</span></button>${sw.to ? '<button class="swap-reset" onclick="resetSwap()">Back to original</button>' : ''}`;
 }
 function nextAlt(){ const base = list()[idx], n = base.alts.findIndex(a => exKey(a) === draft().swaps[base.id]?.to) + 1, a = base.alts[n]; changeTo(a ? { to:exKey(a), name:a.name } : {}); }      // looking through them in Build
-const leftOut = last => `<div class="sw-hurts"><b>Left out for today</b><p>The coach will look at it after your session.</p><button class="extra-link" onclick="resetSwap()">Undo</button></div>${last ? '' : '<button class="pf-btn go sw-next" onclick="go(1)">Next exercise</button>'}`;
 
 // After the session: the coach's one question about changing it for good, answered under its review on the Train page
 function swapOffer(id, a){
