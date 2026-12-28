@@ -1,10 +1,11 @@
 // The open session: one card per exercise, slid left and right, with the ones either side showing at the edges. How to do it and the sets scroll inside the
-// card; its bottom edge is the buttons, or the rest timer. Looking through a session in Build uses the older card (renderSlide, app.js). The sets are set-card.js.
+// card; what to do next is text at the end of it, and the rest timer is its bottom edge. Looking through a session in Build uses the older card (renderSlide, app.js). The sets are set-card.js.
 // There's one timer at a time (app.js) and it belongs to the card it was started on: it keeps counting when I look at another one.
 /* global esc, cur, preview, view:writable, idx:writable, list, activeEx, exKey, setsFor, saveState, setTabs, sessTitle, howTo, videoView, cueList, STAGE_LABEL, timer, timerKey, timerLen, timerInfo, parseHold, resetTimer, toggleTimer, adjustTimer,
    timeLeft, startTick, stopTick, storeTimer, readTimer, toast, showPicker, removeItem, wholeSession, finishSession, discardSession, fmtMins, suggestion, setList, setLine, openSet, cardUnit, inUnit, nextLine, isHold, setDone, skipSet, closeSet, undoSet,
    editSet:writable, setErr:writable, resetSwap, openSwap, canSwap, SWAP_ICON, videoUrl, askAboutEx */
 const CHAT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg>';
+const TICK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const CLOCK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2h5"/></svg>';
 let ending = null, lastDone = null, deckState = '';      // the session I'm on the last screen of, the set I just did ({ id, i }), and what the timer looked like when it was drawn
 const $deck = s => document.querySelector('.xc.now ' + s);
@@ -92,6 +93,7 @@ function upNext(){
   if(!handled(list()[idx])) return say(); const n = nextCard(); return n < 0 ? 'the end' : onCard(n, () => [activeEx().name, say()].filter(Boolean).join(', '));
 }
 function goLabel(){ const b = list()[idx], ex = activeEx(), n = nextCard(); return !handled(b) ? ex.log ? `Go: set ${openSet(ex) + 1}` : 'Go' : n < 0 ? 'Carry on' : `Go: ${esc(onCard(n, () => activeEx().name))}`; }
+// What I can do next: text at the end of the card. Only a rest that's open, and finishing an activity, stay fixed at its bottom edge (.xf)
 function cardFoot(){
   const b = list()[idx], ex = activeEx(), done = handled(b), r = canRest(b, ex) && resting(ex);
   if(r && !timer.hid && !editing(ex)){
@@ -100,10 +102,11 @@ function cardFoot(){
       <div class="xt-ctl">${over ? '<button onclick="moreRest(30)">+30 sec</button><button onclick="moreRest(60)">+1 min</button>' : `<button aria-label="15 seconds less" onclick="adjustTimer(-15)">&minus;15</button><button onclick="toggleTimer()">${timer.running ? 'Pause' : 'Carry on'}</button><button aria-label="15 seconds more" onclick="adjustTimer(15)">+15</button>`}</div></div></div>
       ${row(goLabel(), 'goOn()')}</section>`;
   }
-  // the rest timer when it isn't open: one small button beside the others, showing the time left while it counts
-  const mini = r || !done && canRest(b, ex) ? `<button class="xf-rest" aria-label="${r ? 'Show' : 'Start'} rest timer" onclick="openRest()">${CLOCK_ICON}<span${r ? ' data-rest' : ''}>${r ? restOver() ? 'Rest over' : 'Rest ' + clock(timeLeft()) : 'Rest ' + clock(restOf(ex))}</span></button>` : '', foot = (...a) => row(...a).replace('>', '>' + mini);
-  if(editing(ex)) return row(`Save set ${editSet.i + 1}`, 'setDone()', 'Cancel', 'closeSet()');
-  if(isOut(b)) return row('Carry on', 'onward()', 'Put it back in', 'resetSwap()');
+  // the rest timer when it isn't open: one link beside the others, showing the time left while it counts
+  const mini = !editing(ex) && (r || !done && canRest(b, ex)) ? `<button class="xf-rest" aria-label="${r ? 'Show' : 'Start'} rest timer" onclick="openRest()">${CLOCK_ICON}<span${r ? ' data-rest' : ''}>${r ? restOver() ? 'Rest over' : 'Rest ' + clock(timeLeft()) : 'Rest ' + clock(restOf(ex))}</span></button>` : '';
+  const foot = (main, call, alt, altCall) => `<div class="xl-row">${mini}${alt ? `<button onclick="${altCall}">${alt}</button>` : ''}<button class="go" onclick="${call}">${TICK_ICON}${main}</button></div>`;
+  if(editing(ex)) return foot(`Save set ${editSet.i + 1}`, 'setDone()', 'Cancel', 'closeSet()');
+  if(isOut(b)) return foot('Carry on', 'onward()', 'Put it back in', 'resetSwap()');
   if(done) return foot('Carry on', 'onward()', ...(ex.log ? [] : ['Do it again', 'redo()']));
   if(b.activity && list().every(x => x === b || handled(x))) return row('Finish &amp; save', 'finishSession()');
   return ex.log ? foot('Set done', 'setDone()', 'Skip set', 'skipSet()') : b.activity ? foot('Done', 'tickOff()') : foot('Done', 'tickOff()', 'Skip', 'tickOff(true)');
@@ -119,7 +122,8 @@ function barHtml(){
   return `<div class="dk-segs" aria-hidden="true">${l.map((b, i) => `<span class="${i === idx && !isEnding() ? 'on' : ''}"><i style="width:${part(b)}%"></i></span>`).join('')}</div>
     <button class="dk-cnt" aria-label="Exercise ${idx + 1} of ${l.length}, see them all" onclick="showCards()">${idx + 1} of ${l.length}</button><button class="dk-more" aria-label="More for this session" onclick="cardMenu()"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>`;
 }
-const cardInner = key => `<div class="bd"><div class="xh">${cardHead()}</div><div class="xt">${cardHold()}</div><div class="xg">${cardGuide(key)}</div><div class="xs">${cardSets()}</div></div><div class="xf">${cardFoot()}</div>`;
+const inText = html => html.startsWith('<div class="xl-row"');
+const cardInner = key => { const f = cardFoot(); return `<div class="bd"><div class="xh">${cardHead()}</div><div class="xt">${cardHold()}</div><div class="xg">${cardGuide(key)}</div><div class="xs">${cardSets()}</div><div class="xl">${inText(f) ? f : ''}</div></div><div class="xf">${inText(f) ? '' : f}</div>`; };
 // the card before or after, drawn in full so what slides in is what I get; nothing in it can be tapped or plays
 function sideCard(i, where){
   const t = document.createElement('template'); t.innerHTML = `<div class="xc pk ${where}" inert aria-hidden="true">${onCard(i, () => cardInner('card-' + where))}</div>`;
@@ -151,7 +155,7 @@ function refreshCard(){
   const f = document.activeElement?.id; $deck('.xh').innerHTML = cardHead(); $deck('.xs').innerHTML = cardSets(); document.querySelector('.dk-bar').innerHTML = barHtml(); refreshHold(); refreshFoot(); if(f?.startsWith('st-')) document.getElementById(f)?.focus({ preventScroll:true });
 }
 function refreshHold(){ const x = $deck('.xt'); if(x) x.innerHTML = cardHold(); paintTimer(); }
-function refreshFoot(){ const x = $deck('.xf'); if(!x) return; const was = !!x.querySelector('.rest'); x.innerHTML = cardFoot(); deckState = timerLook(); paintTimer(); const r = x.querySelector('.rest'); if(r && !was && !calm()) r.animate([{ transform:'translateY(40%)', opacity:0 }, { transform:'none', opacity:1 }], { duration:220, easing:'ease-out' }); }
+function refreshFoot(){ const x = $deck('.xf'); if(!x) return; const was = !!x.querySelector('.rest'); const f = cardFoot(), l = $deck('.xl'); x.innerHTML = inText(f) ? '' : f; if(l) l.innerHTML = inText(f) ? f : ''; deckState = timerLook(); paintTimer(); const r = x.querySelector('.rest'); if(r && !was && !calm()) r.animate([{ transform:'translateY(40%)', opacity:0 }, { transform:'none', opacity:1 }], { duration:220, easing:'ease-out' }); }
 
 // ---------------------------------------------------------------- moving between cards
 const holding = () => timer.running && mine(activeEx(), 'hold');      // no sliding away from a hold by accident
