@@ -64,7 +64,7 @@ function paintTimer(){
 // ---------------------------------------------------------------- a card, for whichever exercise idx is on
 function cardHead(){
   const b = list()[idx], ex = activeEx(), sw = cur.swaps[b.id] || {}, T = inUnit(cardUnit(ex)), stage = ex.stage && ex.stage !== 'main' ? `<span class="stage-badge stage-${esc(ex.stage)}">${esc(STAGE_LABEL[ex.stage] || ex.stage)}</span>` : '';
-  return `<h2 class="ex-name" tabindex="-1">${esc(ex.name)}</h2>${!ex.log && ex.detail && !isOut(b) ? `<p class="xc-sub">${esc(T(ex.detail))}</p>` : ''}
+  return `<div class="xc-top"><h2 class="ex-name" tabindex="-1">${esc(ex.name)}</h2>${b.activity || isOut(b) ? '' : `<button class="xc-swap xc-ask" aria-label="Ask about this exercise" onclick="askAboutEx()">${CHAT_ICON}Ask</button>`}</div>${!ex.log && ex.detail && !isOut(b) ? `<p class="xc-sub">${esc(T(ex.detail))}</p>` : ''}
     <div class="xc-tags"><div>${stage}${ex.target ? `<span class="target-pill">${esc(ex.target)}</span>` : ''}</div>${canSwap(b) && !handled(b) ? `<button class="xc-swap" onclick="openSwap()">${SWAP_ICON}Swap exercise</button>` : ''}</div>
     ${sw.to ? `<div class="xc-was"><span>Swapped for today, from ${esc(b.name)}</span><button class="st-lk" onclick="resetSwap()">Go back</button></div>` : ''}`;
 }
@@ -83,8 +83,7 @@ function cardGuide(key){
 }
 function cardSets(){
   const b = list()[idx], ex = activeEx(); if(b.activity || isOut(b)) return '';
-  return (ex.log ? setList(ex) : '') + (ex.log ? `<input class="xc-felt" type="text" placeholder="How it felt" aria-label="How it felt" value="${esc(cur.notes[b.id] || '')}" oninput="setN(this.value)">` : '')
-    + `<button class="ask-coach" onclick="askAboutEx()">${CHAT_ICON} Ask about this exercise</button>`;
+  return ex.log ? setList(ex) + `<input class="xc-felt" type="text" placeholder="How it felt" aria-label="How it felt" value="${esc(cur.notes[b.id] || '')}" oninput="setN(this.value)">` : '';
 }
 const row = (main, call, alt, altCall) => `<div class="xf-row">${alt ? `<button class="alt" onclick="${altCall}">${alt}</button>` : ''}<button class="pf-btn go" onclick="${call}">${main}</button></div>`;
 // what's after this set, or after this exercise
