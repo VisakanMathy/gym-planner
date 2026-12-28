@@ -1,10 +1,11 @@
 // The open session: one card per exercise, slid left and right, with the ones either side showing at the edges. How to do it and the sets scroll inside the
-// card; its bottom edge is the buttons, or the rest timer. Looking through a session in Build uses the older card (renderSlide, app.js). The sets are set-card.js.
+// card; the tick for the whole exercise is at the end of it, and the rest counts down under the set just done. Looking through a session in Build uses the older card (renderSlide, app.js). The sets are set-card.js.
 // There's one timer at a time (app.js) and it belongs to the card it was started on: it keeps counting when I look at another one.
 /* global esc, cur, preview, view:writable, idx:writable, list, activeEx, exKey, setsFor, saveState, setTabs, sessTitle, howTo, videoView, cueList, STAGE_LABEL, timer, timerKey, timerLen, timerInfo, parseHold, resetTimer, toggleTimer, adjustTimer,
-   timeLeft, startTick, stopTick, storeTimer, readTimer, toast, showPicker, removeItem, wholeSession, finishSession, fmtMins, suggestion, setList, setLine, openSet, cardUnit, inUnit, nextLine, isHold, setDone, skipSet, closeSet, undoSet, noNumbers,
+   timeLeft, startTick, stopTick, storeTimer, readTimer, toast, showPicker, removeItem, wholeSession, finishSession, discardSession, fmtMins, suggestion, setList, setLine, openSet, cardUnit, inUnit, isHold, setDone, finishSets, undoSet,
    editSet:writable, setErr:writable, resetSwap, openSwap, canSwap, SWAP_ICON, videoUrl, askAboutEx */
 const CHAT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg>';
+const CLOCK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2h5"/></svg>';
 let ending = null, lastDone = null, deckState = '';      // the session I'm on the last screen of, the set I just did ({ id, i }), and what the timer looked like when it was drawn
 const $deck = s => document.querySelector('.xc.now ' + s);
 const skipped = b => !!cur.skips?.[b.id] || (b.log && !!cur.sets[b.id]?.length && cur.sets[b.id].every(s => s.skip));
@@ -20,16 +21,17 @@ const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const ringSvg = '<svg viewBox="0 0 120 120" aria-hidden="true"><circle class="bg" cx="60" cy="60" r="54"/><circle class="fg" cx="60" cy="60" r="54"/></svg>';
 const ring = text => `<div class="xt-ring" data-ring>${ringSvg}<b data-clock>${text}</b></div>`;
 const mine = (ex, mode) => timer.key === timerKey(ex) && timer.mode === mode;
-const resting = ex => mine(ex, 'rest') && (timer.running || timer.remaining < timer.total), restOver = () => !timer.running && timer.remaining <= 0;
+const RESTS = [30, 60, 90, 120, 150];                 // the quick lengths, in seconds
+const resting = ex => mine(ex, 'rest') && !!timer.on, restOver = () => !timer.running && timer.remaining <= 0;
 const restOf = ex => { const t = timerInfo(ex); return timerLen[timerKey(ex) + '|rest'] || (t.mode === 'rest' ? t.seconds : ex.rest || 60); };
 const canRest = (b, ex) => !b.activity && !isOut(b) && (b.log || timerInfo(ex).mode === 'rest');
 const holdLen = ex => timerLen[timerKey(ex)] || parseHold(ex.detail), sidesOf = ex => /each (side|leg|arm)/i.test(ex.detail || '') ? 2 : 1;
-function dropTimer(mode){ if(mode && timer.mode !== mode) return; stopTick(); Object.assign(timer, { running:false, key:'', remaining:0, total:0, hid:false }); storeTimer(); }
-function startRest(i){ const ex = activeEx(); if(i != null) lastDone = { id:ex.id, i }; resetTimer(restOf(ex), 'rest', ex.name); toggleTimer(); }
-function openRest(){ if(resting(activeEx())){ timer.hid = false; storeTimer(); refreshFoot(); } else startRest(); }
-function hideRest(){ if(restOver()) dropTimer(); else { timer.hid = true; storeTimer(); } refreshFoot(); }
-function moreRest(s){ resetTimer(s, 'rest', activeEx().name); toggleTimer(); }
-function goOn(){ handled(list()[idx]) ? onward() : hideRest(); }
+function dropTimer(mode){ if(mode && timer.mode !== mode) return; stopTick(); Object.assign(timer, { running:false, key:'', remaining:0, total:0, on:false }); storeTimer(); }
+function startRest(i){ const ex = activeEx(); if(i != null) lastDone = { id:ex.id, i }; moreRest(restOf(ex)); }
+function skipRest(){ dropTimer(); refreshFoot(); }
+function moreRest(s){ resetTimer(s, 'rest', activeEx().name); timer.on = true; toggleTimer(); }
+// A quick length: the time I've already rested counts, and the exercise's other sets get it too
+function restFor(s){ const ex = activeEx(); if(!restOver()) return adjustTimer(s - timer.total); timerLen[timerKey(ex) + '|rest'] = s; moreRest(s); }
 function holdGo(){ const ex = activeEx(); if(!mine(ex, 'hold')) resetTimer(holdLen(ex), 'hold', ex.name); toggleTimer(); }
 function holdAdd(d){ const ex = activeEx(); if(mine(ex, 'hold')) return adjustTimer(d); timerLen[timerKey(ex)] = Math.max(5, holdLen(ex) + d); refreshHold(); }
 // how long I've held so far, when I stop before the end. With two sides it's the shorter one
@@ -49,14 +51,11 @@ function deckTimer(done){
   if(view !== 'workout' || !ex || !$deck('.xf')) return;
   if(timerLook() !== deckState){ refreshHold(); refreshFoot(); } else paintTimer();
 }
-const timerLook = () => [timer.key, timer.mode, timer.running, timer.remaining <= 0, timer.total, timer.side, !!timer.hid].join();
+const timerLook = () => [timer.key, timer.mode, timer.running, timer.remaining <= 0, timer.total, timer.side].join();
 function paintTimer(){
   const left = timeLeft(), at = timer.total ? left / timer.total : 0;
-  document.querySelectorAll('.xc [data-rest]').forEach(x => { x.textContent = restOver() ? 'Rest over' : 'Rest ' + clock(left); });
-  document.querySelectorAll('.xc [data-ring]').forEach(x => {
-    if(x.closest('.xt') && timer.mode !== 'hold' || x.closest('.xf') && timer.mode !== 'rest' || x.closest('.pk') && !x.closest('.xf')) return;
-    const on = x.closest('.xf') || mine(activeEx(), 'hold'); if(!on) return;
-    x.querySelector('[data-clock]').textContent = left ? clock(left) : 'Go'; x.querySelector('.fg').style.strokeDashoffset = 339.3 * (1 - at); x.querySelector('.fg').style.opacity = left ? 1 : 0; });
+  const x = $deck((timer.mode === 'rest' ? '.rest' : '.xt') + ' [data-ring]'); if(!x || !mine(activeEx(), timer.mode)) return;
+  x.querySelector('[data-clock]').textContent = left ? clock(left) : 'Go'; x.querySelector('.fg').style.strokeDashoffset = 339.3 * (1 - at); x.querySelector('.fg').style.opacity = left ? 1 : 0;
 }
 
 // ---------------------------------------------------------------- a card, for whichever exercise idx is on
@@ -70,43 +69,47 @@ function cardHold(){
   const b = list()[idx], ex = activeEx(); if(isOut(b) || !isHold(ex) || handled(b)) return '';
   const on = mine(ex, 'hold'), total = on ? timer.total : holdLen(ex), left = on ? timeLeft() : total, part = on && left < total, two = sidesOf(ex) === 2, side = on && timer.side === 2 ? 2 : 1;
   const title = on && timer.running ? 'Hold' : on && side === 2 && !part ? 'Swap sides' : total >= 120 && total % 60 === 0 ? `${total / 60} minutes` : `Hold for ${total} sec`, sub = on && (timer.running || side === 2) ? two ? `side ${side} of 2` : '' : part ? 'paused' : two ? 'each side' : '';
-  return `${ring(clock(left))}<div><h3>${title}</h3><p>${sub}</p><div class="xt-ctl"><button aria-label="5 seconds less" onclick="holdAdd(-5)">&minus;5</button><button onclick="holdGo()">${on && timer.running ? 'Pause' : part ? 'Carry on' : side === 2 ? 'Side 2' : 'Start'}</button><button aria-label="5 seconds more" onclick="holdAdd(5)">+5</button></div></div>`;
+  return `${ring(clock(left))}<div><h3>${title}</h3><p>${sub}</p><div class="xt-ctl"><button aria-label="5 seconds less" onclick="holdAdd(-5)">&minus;5</button><button onclick="holdGo()">${on && timer.running ? 'Pause' : part ? 'Resume' : side === 2 ? 'Side 2' : 'Start'}</button><button aria-label="5 seconds more" onclick="holdAdd(5)">+5</button></div></div>`;
 }
 function cardGuide(key){
   const b = list()[idx], ex = activeEx(), u = cardUnit(ex), T = inUnit(u); if(isOut(b)) return '<div class="xc-note"><b>Left out for today</b><p>The coach will look at it after your session.</p></div>';
   const tips = cueList(ex.tips).map(T), last = ex.log ? suggestion(ex, u)?.text : '', coach = [ex.startW && `<b>${esc(T(ex.startW))}</b>`, ex.prog && `<p>${esc(T(ex.prog))}</p>`].filter(Boolean).join('');
   return howTo({ ...ex, cues:T(cueList(ex.cues)), tips:[] }, key, key === 'card' && videoView)
     + (tips.length ? `<div class="xc-you"><b>For you</b>${tips.map(t => `<p>${esc(t)}</p>`).join('')}</div>` : '')
-    + (coach || last ? `<div class="xc-note">${coach ? `<b>Coach's note</b>${coach}` : ''}${last ? `<p class="last">${esc(last)}</p>` : ''}</div>` : '');
+    + (coach || last ? `<div class="xc-note">${coach ? `<b>Coach's note</b>${coach}` : ''}${last ? `<p class="last">${esc(last)}</p>` : ''}</div>` : '')
+    + (b.activity ? '' : `<button class="xc-swap xc-ask" aria-label="Ask about this exercise" onclick="askAboutEx()">${CHAT_ICON}Ask</button>`);
 }
 function cardSets(){
   const b = list()[idx], ex = activeEx(); if(b.activity || isOut(b)) return '';
-  return (ex.log ? setList(ex) : '') + (ex.log ? `<input class="xc-felt" type="text" placeholder="How it felt" aria-label="How it felt" value="${esc(cur.notes[b.id] || '')}" oninput="setN(this.value)">` : '')
-    + `<button class="ask-coach" onclick="askAboutEx()">${CHAT_ICON} Ask about this exercise</button>`;
+  return ex.log ? setList(ex) + `<input class="xc-felt" type="text" placeholder="How it felt" aria-label="How it felt" value="${esc(cur.notes[b.id] || '')}" oninput="setN(this.value)">` : restSlot();
 }
 const row = (main, call, alt, altCall) => `<div class="xf-row">${alt ? `<button class="alt" onclick="${altCall}">${alt}</button>` : ''}<button class="pf-btn go" onclick="${call}">${main}</button></div>`;
-// what's after this set, or after this exercise
-function upNext(){
-  const say = () => { const ex = activeEx(), at = ex.log ? openSet(ex) : -1, u = cardUnit(ex); return at < 0 ? '' : inUnit(u)(nextLine(ex, at, u)); };
-  if(!handled(list()[idx])) return say(); const n = nextCard(); return n < 0 ? 'the end' : onCard(n, () => [activeEx().name, say()].filter(Boolean).join(', '));
+// The rest, in its place under the set I just did (empty until one starts). It's looked for again whenever the timer changes, so the sets aren't redrawn
+function restRow(){
+  const b = list()[idx], ex = activeEx(); if(!canRest(b, ex) || !resting(ex)) return ''; const over = restOver();
+  const b1 = (text, call, more = '') => `<button${more} onclick="${call}">${text}</button>`, steps = [-15, -5, 5, 15], total = timer.total;
+  return `<div class="rest-top">${ring(over ? 'Go' : clock(timeLeft()))}<div><div class="rest-h"><h3>${over ? 'Rest over' : timer.running ? 'Rest' : 'Paused'}</h3><button class="st-lk" aria-label="${over ? 'Close the timer' : 'Skip the rest'}" onclick="skipRest()">${over ? 'Close' : 'Skip'}</button></div><p>of ${clock(total)}</p>
+    <div class="rest-b">${over ? b1('Again', 'moreRest(timer.total)') : b1(timer.running ? 'Pause' : 'Resume', 'toggleTimer()') + b1('Restart', 'moreRest(timer.total)')}</div></div></div>
+    <div class="rest-b">${steps.map(d => b1((d < 0 ? '&minus;' : '+') + Math.abs(d), over ? `moreRest(${d})` : `adjustTimer(${d})`, ` aria-label="${Math.abs(d)} seconds ${d < 0 ? 'less' : 'more'}"${over && d < 0 ? ' disabled' : ''}`)).join('')}</div>
+    <div class="rest-b">${RESTS.map(s => b1(s < 60 ? s + 's' : clock(s), `restFor(${s})`, ` aria-label="Rest for ${s} seconds" aria-pressed="${s === total}"`)).join('')}</div>`;
 }
-function goLabel(){ const b = list()[idx], ex = activeEx(), n = nextCard(); return !handled(b) ? ex.log ? `Go: set ${openSet(ex) + 1}` : 'Go' : n < 0 ? 'Carry on' : `Go: ${esc(onCard(n, () => activeEx().name))}`; }
+const restSlot = () => `<div class="rest" role="group" aria-label="Rest timer">${restRow()}</div>`;
+// The end of the card: the tick for the whole exercise, and what else I can do. Only finishing an activity is fixed to the bottom edge (.xf)
 function cardFoot(){
-  const b = list()[idx], ex = activeEx(), done = handled(b), r = canRest(b, ex) && resting(ex);
-  if(r && !timer.hid && !editing(ex)){
-    const over = restOver(), undo = ex.log && lastDone?.id === ex.id && setsFor(ex)[lastDone.i]?.ok ? `<button class="st-lk" onclick="undoSet(${lastDone.i})">Undo set ${lastDone.i + 1}</button>` : '<span></span>', next = upNext();
-    return `<section class="rest" aria-label="Rest timer"><div class="rest-top">${undo}<button class="st-lk" onclick="hideRest()">Hide timer</button></div><div class="xt-row">${ring(over ? 'Go' : clock(timeLeft()))}<div><h3 role="status">${over ? 'Rest over' : 'Rest'}</h3>${next ? `<p>Next: ${esc(next)}</p>` : ''}
-      <div class="xt-ctl">${over ? '<button onclick="moreRest(30)">+30 sec</button><button onclick="moreRest(60)">+1 min</button>' : `<button aria-label="15 seconds less" onclick="adjustTimer(-15)">&minus;15</button><button onclick="toggleTimer()">${timer.running ? 'Pause' : 'Carry on'}</button><button aria-label="15 seconds more" onclick="adjustTimer(15)">+15</button>`}</div></div></div>
-      ${row(goLabel(), 'goOn()')}</section>`;
-  }
-  const mini = r || !done && canRest(b, ex) ? `<button class="xf-rest" onclick="openRest()"><span${r ? ' data-rest' : ''}>${r ? restOver() ? 'Rest over' : 'Rest ' + clock(timeLeft()) : 'Rest ' + clock(restOf(ex))}</span><span>${r ? 'Show' : 'Start'} timer</span></button>` : '';
-  if(editing(ex)) return row(`Save set ${editSet.i + 1}`, 'setDone()', 'Cancel', 'closeSet()');
-  if(isOut(b)) return row('Carry on', 'onward()', 'Put it back in', 'resetSwap()');
-  if(done) return mini + row('Carry on', 'onward()', ...(ex.log ? [] : ['Do it again', 'redo()']));
-  if(b.activity && list().every(x => x === b || handled(x))) return row('Finish &amp; save', 'finishSession()');
-  return mini + (ex.log ? row('Set done', 'setDone()', 'Skip set', 'skipSet()') : b.activity ? row('Done', 'tickOff()') : row('Done', 'tickOff()', 'Skip', 'tickOff(true)'));
+  const b = list()[idx], ex = activeEx(), done = handled(b), on = done && !cur.skips?.[b.id];
+  if(isOut(b)) return '<div class="xl-row"><button onclick="resetSwap()">Put it back in</button><button class="go" onclick="onward()">Next</button></div>';
+  if(b.activity && !done && list().every(x => x === b || handled(x))) return row('Finish &amp; save', 'finishSession()');
+  const more = done ? '<button class="go" onclick="onward()">Next</button>' : (canRest(b, ex) && !resting(ex) ? `<button class="go" aria-label="Start rest timer" onclick="startRest()">${CLOCK_ICON}Rest ${clock(restOf(ex))}</button>` : '') + (ex.log || b.activity ? '' : '<button onclick="tickOff(true)">Skip</button>');
+  return `<div class="xl-row"><label class="done-toggle${on ? ' checked' : ''}"><input type="checkbox" ${on ? 'checked ' : ''}onchange="markDone(this.checked)"><span>${on ? 'Done' : 'Mark as done'}</span></label><div>${more}</div></div>`;
 }
-const editing = ex => editSet?.id === ex.id && !!setsFor(ex)[editSet.i]?.ok;
+// The tick box: ticked, only the tick changes and then the next card comes; unticked, it's open again. Either way the box stays where I tapped it
+function markDone(on){
+  const b = list()[idx], ex = activeEx(), at = idx;
+  const box = $deck('.done-toggle'), y = box?.getBoundingClientRect().top;
+  if(!on){ const sets = ex.log ? setsFor(ex) : []; sets.length && sets.every(s => s.ok) ? undoSet(sets.length - 1) : redo(); const now = $deck('.done-toggle'); if(now && y != null) $deck('.bd').scrollTop += now.getBoundingClientRect().top - y; return; }
+  if(ex.log) finishSets(); cur.checked[b.id] = true; if(cur.skips) delete cur.skips[b.id]; if(mine(ex, 'hold')) dropTimer(); saveState(); if(box){ box.classList.add('checked'); box.querySelector('span').textContent = 'Done'; }
+  setTimeout(() => { if(view === 'workout' && cur && idx === at && list()[at]?.id === b.id && cur.checked[b.id] === true && !isEnding()) onward(); }, 350);
+}
 // Warm-ups and the activity itself: done or skipped as a whole
 function tickOff(skip){ const id = list()[idx].id; if(skip) (cur.skips = cur.skips || {})[id] = true; else cur.checked[id] = true; saveState(); if(mine(activeEx(), 'hold')) dropTimer(); onward(); }
 function redo(){ const id = list()[idx].id; delete cur.checked[id]; if(cur.skips) delete cur.skips[id]; saveState(); refreshCard(); }
@@ -115,9 +118,10 @@ function redo(){ const id = list()[idx].id; delete cur.checked[id]; if(cur.skips
 function barHtml(){
   const l = list(), part = b => handled(b) ? 100 : b.log && cur.sets[b.id]?.length ? cur.sets[b.id].filter(s => s.ok).length / cur.sets[b.id].length * 100 : 0;
   return `<div class="dk-segs" aria-hidden="true">${l.map((b, i) => `<span class="${i === idx && !isEnding() ? 'on' : ''}"><i style="width:${part(b)}%"></i></span>`).join('')}</div>
-    <button class="dk-cnt" aria-label="Exercise ${idx + 1} of ${l.length}, see them all" onclick="showCards()">${idx + 1} of ${l.length}</button>${isEnding() ? '' : `<button class="dk-more" aria-label="More for this exercise" onclick="cardMenu()"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>`}`;
+    <button class="dk-cnt" aria-label="Exercise ${idx + 1} of ${l.length}, see them all" onclick="showCards()">${idx + 1} of ${l.length}</button><button class="dk-more" aria-label="More for this session" onclick="cardMenu()"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>`;
 }
-const cardInner = key => `<div class="bd"><div class="xh">${cardHead()}</div><div class="xt">${cardHold()}</div><div class="xg">${cardGuide(key)}</div><div class="xs">${cardSets()}</div></div><div class="xf">${cardFoot()}</div>`;
+const inText = html => html.startsWith('<div class="xl-row"');
+const cardInner = key => { const f = cardFoot(); return `<div class="bd"><div class="xh">${cardHead()}</div><div class="xt">${cardHold()}</div><div class="xg">${cardGuide(key)}</div><div class="xs">${cardSets()}</div><div class="xl">${inText(f) ? f : ''}</div></div><div class="xf">${inText(f) ? '' : f}</div>`; };
 // the card before or after, drawn in full so what slides in is what I get; nothing in it can be tapped or plays
 function sideCard(i, where){
   const t = document.createElement('template'); t.innerHTML = `<div class="xc pk ${where}" inert aria-hidden="true">${onCard(i, () => cardInner('card-' + where))}</div>`;
@@ -149,7 +153,7 @@ function refreshCard(){
   const f = document.activeElement?.id; $deck('.xh').innerHTML = cardHead(); $deck('.xs').innerHTML = cardSets(); document.querySelector('.dk-bar').innerHTML = barHtml(); refreshHold(); refreshFoot(); if(f?.startsWith('st-')) document.getElementById(f)?.focus({ preventScroll:true });
 }
 function refreshHold(){ const x = $deck('.xt'); if(x) x.innerHTML = cardHold(); paintTimer(); }
-function refreshFoot(){ const x = $deck('.xf'); if(!x) return; const was = !!x.querySelector('.rest'); x.innerHTML = cardFoot(); deckState = timerLook(); paintTimer(); const r = x.querySelector('.rest'); if(r && !was && !calm()) r.animate([{ transform:'translateY(40%)', opacity:0 }, { transform:'none', opacity:1 }], { duration:220, easing:'ease-out' }); }
+function refreshFoot(){ const x = $deck('.xf'); if(!x) return; const f = cardFoot(), l = $deck('.xl'), t = $deck('.rest'); x.innerHTML = inText(f) ? '' : f; if(l) l.innerHTML = inText(f) ? f : ''; if(t) t.innerHTML = restRow(); deckState = timerLook(); paintTimer(); }
 
 // ---------------------------------------------------------------- moving between cards
 const holding = () => timer.running && mine(activeEx(), 'hold');      // no sliding away from a hold by accident
@@ -176,7 +180,7 @@ function endHere(){ dropTimer(); ending = cur.started_at; drawDeck(); }
   addEventListener('dragstart', e => { if(e.target.closest?.('.deck')) e.preventDefault(); });
 }
 
-// ---------------------------------------------------------------- the sheets: every exercise, and more for this one
+// ---------------------------------------------------------------- the sheets: every exercise, and more for the session
 let sheetNext = null;
 function openCardSheet(title, html){
   const box = document.getElementById('move'); box.classList.add('mid'); box.innerHTML = `<div class="mv-head"><h2 id="move-title">${title}</h2><button class="mv-x" aria-label="Close" onclick="sheetThen()">&times;</button></div>${html}`;
@@ -190,11 +194,10 @@ function showCards(){
   openCardSheet('This session', `${cur.fit ? `<div class="fit-line"><span>Fitted to ${fmtMins(cur.fit.mins)}</span><button onclick="sheetThen(wholeSession)">Do the full session</button></div>` : ''}<div class="dk-rows">${rows}</div>
     <button class="pf-btn dk-add" onclick="sheetThen(() => showPicker())">Add an exercise</button><div class="dk-rows">${sheetRow('Finish now', 'endHere()', "Saves the sets you've done")}</div>`);
 }
+// Only what's about the whole session: the rest is on the card
 function cardMenu(){
-  const b = list()[idx], ex = activeEx(), out = isOut(b), sets = ex.log && !out ? setsFor(ex) : [], left = sets.filter(s => !s.ok).length, open = left && cur.checked[b.id] !== true;
-  openCardSheet(esc(ex.name), `<div class="dk-rows">${canSwap(b) ? sheetRow('Swap this exercise', 'openSwap()') : ''}${sets.length ? sheetRow('Add a set', 'addSet()') : ''}${open && sets.length > 1 ? sheetRow('Remove a set', 'removeSet()') : ''}
-    ${open && left === sets.length ? sheetRow('Done, no numbers', 'noNumbers()') : ''}${open ? sheetRow('Skip the rest of this exercise', 'skipSet(true)') : ''}${b.activity || out ? '' : `<a class="dk-row" href="${ex.yt ? 'https://www.youtube.com/watch?v=' + esc(ex.yt) : videoUrl(ex.vid || ex.name)}" target="_blank" rel="noopener"><span>${ex.yt ? 'Open on YouTube' : 'Find a video on YouTube'}</span></a>`}
-    ${b.activity || out ? '' : sheetRow('Ask the coach about it', 'askAboutEx()')}${b.added && !b.activity ? sheetRow('Remove from this session', 'removeItem()', '', 'bad') : ''}</div>`);
+  const b = list()[idx], at = cur.started_at ? new Date(cur.started_at).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }) : '';
+  openCardSheet(esc(sessTitle()), `${at ? `<p class="xc-sub">Started ${at}</p>` : ''}<div class="dk-rows">${sheetRow('Add an exercise', 'showPicker()')}${b.added && !b.activity && !isEnding() ? sheetRow(`Remove ${esc(activeEx().name)}`, 'removeItem()') : ''}${sheetRow('Discard the session', 'discardSession()', '', 'bad')}</div>`);
 }
 
 // ---------------------------------------------------------------- the last screen: everything I did, to check before it's saved
