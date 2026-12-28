@@ -48,7 +48,7 @@ function growFree(p, back){
   const b = document.querySelector('.fb'), q = p.getBoundingClientRect(), x = parseFloat(b.style.left) + 24, y = parseFloat(b.style.top) + 24, from = { transform:`translate(${x - q.x - q.width / 2}px,${y - q.y - q.height / 2}px) scale(.12)`, opacity:0 }, to = { transform:'none', opacity:1 };
   return p.animate(back ? [to, from] : [from, to], { duration:back ? 180 : 260, easing:back ? 'ease-in' : 'cubic-bezier(.2,.8,.3,1)', fill:back ? 'forwards' : 'none' });
 }
-function openFree(){ if(!isFree()){ resetTimer(timerLen.free || 60, 'free', 'Timer'); Object.assign(timer, { on:true, key:'free' }); storeTimer(); } freeUp = true; freshen(); const p = document.querySelector('.fp'); p.querySelector('.rest-b button')?.focus({ preventScroll:true }); if(!calm()) growFree(p); }
+function openFree(){ if(!isFree()){ resetTimer(timerLen.free || 60, 'free', 'Timer'); Object.assign(timer, { on:true, key:'free', card:timerKey(activeEx()) }); storeTimer(); } freeUp = true; freshen(); const p = document.querySelector('.fp'); p.querySelector('.rest-b button')?.focus({ preventScroll:true }); if(!calm()) growFree(p); }
 function hideFree(stop){
   const p = document.querySelector('.fp'), end = () => { freeUp = false; if(isFree() && (stop || !timer.running && (timer.remaining <= 0 || timer.remaining === timer.total))) dropTimer(); freshen(); };
   if(calm()) return end(); p.inert = true; const a = growFree(p, true); a.onfinish = () => { end(); p.inert = false; a.cancel(); };
@@ -189,8 +189,9 @@ let deckFor = null, deckAt = null, letGo = 0;                            // the 
 function drawDeck(){
   view = 'workout'; setTabs('workout'); if(!timer.key) readTimer(); if(timer.running) startTick();
   // opened again after a reload: the card whose timer is going, else the first with something left
-  if(deckFor !== cur.started_at){ deckFor = cur.started_at; deckAt = null; if(!idx){ const t = timer.key ? list().findIndex((b, i) => onCard(i, () => timerKey(activeEx())) === timer.key) : -1; idx = t >= 0 ? t : Math.max(0, nextCard()); } }
+  if(deckFor !== cur.started_at){ deckFor = cur.started_at; deckAt = null; if(!idx){ const t = timer.key ? list().findIndex((b, i) => onCard(i, () => timerKey(activeEx())) === (isFree() ? timer.card : timer.key)) : -1; idx = t >= 0 ? t : Math.max(0, nextCard()); } }
   const root = document.getElementById('root'), old = root.querySelector('.xc.now'), y = old?.querySelector('.bd').scrollTop || 0, from = deckAt, dx = letGo, b = list()[idx], end = isEnding(); letGo = 0;
+  if(isFree()){ timer.card = timerKey(activeEx()); storeTimer(); }      // mine isn't a card's, so it remembers which one I'm on
   if(editSet && editSet.id !== b.id) editSet = null; if(from?.id !== b.id) setErr = '';
   root.innerHTML = `<div class="dk"><div class="dk-bar">${barHtml()}</div><div class="deck"><div class="xc now">${end ? endHtml() : cardInner('card')}</div></div>${end ? '' : freeSlot()}</div>`; if(!end) refreshFree();
   const d = root.querySelector('.deck'), now = d.firstElementChild, same = from?.id === b.id && from.end === end; deckAt = { id:b.id, i:idx, end }; window.scrollTo(0, 0);
