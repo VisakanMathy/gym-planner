@@ -533,7 +533,7 @@ function openVideo(e){ return true; }
 // ---- Timer: rest and hold countdowns on the workout cards ----
 let timer = { running:false, remaining:0, total:0, endsAt:0, key:'', id:null, mode:'hold', label:'' };
 const timerLen = {};   // card -> timer length I set with -/+ or a preset, kept while the app is open
-const lenKey = (key, mode) => mode==='rest' ? key+'|rest' : key;      // a hold and the rest after it each keep their own length
+const lenKey = (key, mode) => mode==='free' ? 'free' : mode==='rest' ? key+'|rest' : key;      // a hold and the rest after it each keep their own length
 function timerKey(ex){ return (ex.id||'')+'|'+(ex.exercise||ex.name||''); }
 function parseHold(detail){
   const d = detail.toLowerCase();

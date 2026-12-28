@@ -95,7 +95,7 @@ function setDone(){
   s.ok = true; s.skip = false; editSet = null; setErr = '';
   if(was){ saveState(); return refreshCard(); }
   settleSets(ex); saveState(); if(nextCard() < 0 && cur.mode === 'plan') return endHere();
-  if(!(lastDone?.id === ex.id && lastDone.i >= i && resting(ex) && !restOver())) startRest(i); refreshCard();
+  if(!(isFree() && timer.running) && !(lastDone?.id === ex.id && lastDone.i >= i && resting(ex) && !restOver())) startRest(i); refreshCard();
 }
 // Ticking the exercise off (markDone): a set I'd filled in counts; the ones I didn't do are left out, and come back if I untick it
 function finishSets(){ const ex = activeEx(), s = setsFor(ex)[openSet(ex)]; if(s && !s.ok && num(s.r) > 0){ keepW(ex, s); s.ok = true; } editSet = null; setErr = ''; }
