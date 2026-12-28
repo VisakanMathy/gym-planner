@@ -15,7 +15,7 @@ const SPORTS = [['run','Run'],['cycle','Cycle'],['swim','Swim'],['football','Foo
 // cur = the one open session (null when none), saved to Supabase as an activity with status 'in_progress'.
 // Nothing exists until I press Start; that's when the date and the clock are set.
 // { id, mode:'plan'|'custom'|'activity', type:'gym' or the activity's key, session_key (gym only), day, started_at, items:[exercise added on the go],
-//   checked:{exId:true}, sets:{exId:[{w,r}]}, notes:{exId}, swaps:{exId:{to|out,why}} }
+//   checked:{exId:true}, skips:{exId:true}, sets:{exId:[{w,r,rir,ok,skip}]}, notes:{exId}, swaps:{exId:{to|out,why}} }
 let cur = null;
 let SPLIT = null;         // the live plan's split: { name, goal, days:[session keys] }, sessions that belong together
 let doneThisWeek = {};    // session key -> the day I last did it, this week (Mon-Sun)
@@ -221,7 +221,7 @@ async function discardSession(){
   clearTimeout(saveTimer);
   if(pushing) await pushing;
   if(cur.id){ const { error } = await db.from('activities').delete().eq('id', cur.id).eq('status','in_progress'); if(error) return toast(error.message, true); }
-  clearLocal(CUR_KEY); cur = null; showStart();
+  dropTimer(); clearLocal(CUR_KEY); cur = null; showStart();
 }
 
 // ---------------------------------------------------------------- adding exercises on the go
@@ -411,13 +411,13 @@ function pushItem(src, slot){
   const item = Object.assign({ stage:'main', detail:'', cues:[], log:true }, ex,
                              { id:'add:' + Date.now().toString(36) + Math.random().toString(36).slice(2,6), slot, added:true });
   cur.items.push(item); saveState();
-  dir=1; idx = list().length - 1; renderSlide();
+  toCard(list().length - 1);
 }
 function removeItem(){
   const base = list()[idx]; if(!base || !base.added) return;
   if(!confirm(`Remove ${base.name} from this session?`)) return;
   cur.items = cur.items.filter(x => x.id !== base.id);
-  delete cur.sets[base.id]; delete cur.checked[base.id]; delete cur.notes[base.id];
+  delete cur.sets[base.id]; delete cur.checked[base.id]; delete cur.notes[base.id]; if(cur.skips) delete cur.skips[base.id];
   saveState(); idx = Math.max(0, Math.min(idx, list().length - 1)); goHome();
 }
 
@@ -431,13 +431,6 @@ function activeEx(){
            exercise:exKey(a), name:a.name, target:a.target, startW:a.startW, imgs:a.imgs, svgs:a.svgs, caps:a.caps, cues:a.cues, vid:a.vid, yt:a.yt, alts:base.alts };
 }
 function go(d){ const n=idx+d; if(n<0||n>=list().length) return; dir=d; idx=n; renderSlide(); }
-// Ticking done moves on to the next card (after a beat, so the tick registers); unticking stays put.
-function toggleDone(){
-  const d=draft(), id=exId(); d.checked[id]=!d.checked[id]; saveState();
-  if(!d.checked[id] || idx >= list().length-1) return renderSlide();
-  refreshDone(id);
-  const at = idx; setTimeout(() => { if(view==='workout' && idx===at && cur && cur.checked[id]){ flyOut(document.querySelector('.slide'), 1); } }, 300);
-}
 function setN(v){ draft().notes[exId()]=v; saveState(); }
 
 function setPlan(detail){
@@ -449,17 +442,10 @@ function setsFor(ex){
   if(!d.sets[ex.id]) d.sets[ex.id] = Array.from({length: sp.n}, () => ({ w:'', r:'' }));
   return d.sets[ex.id];
 }
-// Sets with numbers count as done when I save (unless I've unticked the exercise), without ticking the box:
-// the tick stays mine, so tapping it always means "done, next card".
-function setVal(i, field, v){ const ex=activeEx(); setsFor(ex)[i][field] = field === 'w' ? fromBox(v, unitOf(ex)) : v; saveState(); }
-function hasNumbers(id){ return (draft().sets[id]||[]).some(s => String(s.w||'').trim() || String(s.r||'').trim()); }
-function exDone(id){ return draft().checked[id] === true || (draft().checked[id] !== false && hasNumbers(id)); }
-function refreshDone(id){
-  const on = !!cur.checked[id], el = document.querySelector('.done-toggle');
-  if(el){ el.className = 'done-toggle' + (on?' checked':''); el.querySelector('input').checked = on; el.lastChild.textContent = on ? 'Done' : 'Mark as done'; }
-}
-function addSet(){ const ex=activeEx(); const s=setsFor(ex); s.push({ w:'', r:'' }); delete draft().checked[ex.id]; saveState(); redrawSets(); }
-function removeSet(){ const ex=activeEx(); const s=setsFor(ex); if(s.length>1){ s.pop(); saveState(); redrawSets(); } }
+// Sets with numbers in are saved when I finish, whether or not I tapped Set done.
+function setVal(i, field, v){ const ex=activeEx(); setsFor(ex)[i][field] = field === 'w' ? fromBox(v, cardUnit(ex)) : v; saveState(); }
+function addSet(){ const ex=activeEx(); const s=setsFor(ex); s.push({ w:'', r:'' }); delete cur.checked[ex.id]; if(cur.skips) delete cur.skips[ex.id]; saveState(); refreshCard(); }
+function removeSet(){ const ex=activeEx(), s=setsFor(ex); if(s.length<2 || s.at(-1).ok) return; s.pop(); if(s.every(x => x.ok)) settleSets(ex); saveState(); refreshCard(); }
 
 const num = v => { const m = String(v||'').replace(',', '.').match(/-?\d+(\.\d+)?/); return m ? parseFloat(m[0]) : null; };
 function fmtKg(x){ return x==null ? '' : (Math.round(x*10)/10)+'kg'; }
@@ -499,10 +485,11 @@ function setRow(activity_id, exercise, exercise_id, slot, s, k, hold){
   return { activity_id, exercise, exercise_id, slot, set_no:k+1, weight_kg:num(s.w), reps: hold ? null : n, seconds: hold ? n : null,
            reps_in_tank: hold || num(s.rir)==null ? null : Math.max(0, Math.round(num(s.rir))), felt: !hold && s.rir === FELT ? 'barely' : null, done:true, note:null };
 }
-async function finishSession(){
+// sure: from the last screen, where I've just looked it all over
+async function finishSession(sure){
   const d = cur, items = list();
   if(!d) return;
-  if(!confirm(`Finish and save your ${sessTitle()} session?`)) return;
+  if(!sure && !confirm(`Finish and save your ${sessTitle()} session?`)) return;
   clearTimeout(saveTimer);
   await pushDraft();
   if(!d.id) return toast('Couldn\'t save — check your connection and try again', true);
@@ -520,8 +507,8 @@ async function finishSession(){
     const before = rows.length;
     sets.forEach((s, k) => {
       const w = num(s.w), r = num(s.r);
-      if(w==null && r==null) return;
-      rows.push({ ...setRow(d.id, ex.name, exKey(ex), slot, s, k, hold), done: d.checked[base.id] !== false, note: k===0 ? (d.notes[base.id]||null) : null });
+      if(s.skip || (w==null && r==null)) return;
+      rows.push({ ...setRow(d.id, ex.name, exKey(ex), slot, s, k, hold), done: d.checked[base.id] !== false, note: rows.length===before ? (d.notes[base.id]||null) : null });
     });
     // ticked with no numbers (warm-ups, mobility, or a lift not written down): still a record of what I did
     if(rows.length === before && d.checked[base.id]){
@@ -536,7 +523,7 @@ async function finishSession(){
   const { id, ...data } = d;
   const { error } = await db.from('activities').update({ status:'done', duration_min: (mins!=null && mins < 300) ? Math.max(mins,1) : null, data }).eq('id', d.id);
   if(error) return toast(error.message, true);
-  clearLocal(CUR_KEY); cur = null;
+  dropTimer(); clearLocal(CUR_KEY); cur = null;
   toast('Saved'); await loadAll(); showHistory(id);
 }
 
@@ -546,6 +533,7 @@ function openVideo(e){ return true; }
 // ---- Timer: rest and hold countdowns on the workout cards ----
 let timer = { running:false, remaining:0, total:0, endsAt:0, key:'', id:null, mode:'hold', label:'' };
 const timerLen = {};   // card -> timer length I set with -/+ or a preset, kept while the app is open
+const lenKey = (key, mode) => mode==='rest' ? key+'|rest' : key;      // a hold and the rest after it each keep their own length
 function timerKey(ex){ return (ex.id||'')+'|'+(ex.exercise||ex.name||''); }
 function parseHold(detail){
   const d = detail.toLowerCase();
@@ -559,7 +547,7 @@ function parseHold(detail){
 }
 function timerInfo(ex){
   const ti = baseTimerInfo(ex);
-  if(ti.mode!=='none' && timerLen[timerKey(ex)]) ti.seconds = timerLen[timerKey(ex)];
+  const mine = timerLen[lenKey(timerKey(ex), ti.mode)]; if(ti.mode!=='none' && mine) ti.seconds = mine;
   return ti;
 }
 function baseTimerInfo(ex){
@@ -589,24 +577,24 @@ function storeTimer(){
 function tick(){
   if(!timer.running) return;
   timer.remaining = timeLeft();
-  if(timer.remaining<=0){ timer.remaining=0; stopTick(); timer.running=false; storeTimer(); updateTimerUI(true); if(navigator.vibrate) navigator.vibrate([200,100,200]); }
+  if(timer.remaining<=0){ timer.remaining=0; stopTick(); timer.running=false; storeTimer(); updateTimerUI(true); if(navigator.vibrate) navigator.vibrate([200,100,200]); if(!preview && cur && timer.mode==='hold') holdOver(); }
   else updateTimerUI();
 }
 function startTick(){ stopTick(); timer.id = setInterval(tick, 250); }
-function resetTimer(secs, mode, label){ stopTick(); timer.running=false; timer.key=timerKey(activeEx()); timer.total=secs; timer.remaining=secs; timer.mode=mode; timer.label=label; storeTimer(); updateTimerUI(); }
+function resetTimer(secs, mode, label){ stopTick(); timer.running=false; timer.key=timerKey(activeEx()); timer.total=secs; timer.remaining=secs; timer.mode=mode; timer.label=label; Object.assign(timer, { hid:false, side:1, first:null }); storeTimer(); updateTimerUI(); }
 function toggleTimer(){
   if(timer.running){ timer.remaining=timeLeft(); stopTick(); timer.running=false; storeTimer(); updateTimerUI(); return; }
   if(timer.remaining<=0) timer.remaining=timer.total;
   timer.running=true; timer.endsAt = Date.now() + timer.remaining*1000;
   startTick(); storeTimer(); updateTimerUI();
 }
-function setRest(secs){ timerLen[timerKey(activeEx())]=secs; resetTimer(secs,'rest','Rest between sets'); }
+function setRest(secs){ timerLen[lenKey(timerKey(activeEx()), 'rest')]=secs; resetTimer(secs,'rest','Rest between sets'); }
 // -/+ buttons: change the timer's length (and the time left, if it's running or paused part-way)
 function adjustTimer(d){
   timer.remaining = timeLeft();
   const total = Math.max(5, timer.total + d), fresh = !timer.running && (timer.remaining===timer.total || timer.remaining<=0);
   timer.remaining = fresh ? total : Math.max(1, Math.min(total, timer.remaining + d));
-  timer.total = total; timerLen[timer.key] = total;          // the length belongs to the card that started it
+  timer.total = total; timerLen[lenKey(timer.key, timer.mode)] = total;          // the length belongs to the card that started it
   if(timer.running) timer.endsAt = Date.now() + timer.remaining*1000;
   storeTimer(); updateTimerUI();
 }
@@ -614,10 +602,11 @@ function adjustTimer(d){
 document.addEventListener('visibilitychange', () => { if(!document.hidden) tick(); });
 window.addEventListener('pageshow', tick);
 function resetCardTimer(){ const ti=timerInfo(activeEx()); resetTimer(ti.seconds, ti.mode, ti.label); }
+// The open session draws its own (session-cards.js); the rest of this is the timer on a preview's card
 function updateTimerUI(done){
-  showRest(done);
+  if(!preview) return deckTimer(done);
   const disp=document.getElementById('timer-display'), btn=document.getElementById('timer-btn'), ring=document.getElementById('timer-ring');
-  if(!disp || disp.closest('.sc-rest')){ if(disp && !done){ if(timer.running) timer.remaining = timeLeft(); disp.textContent = fmtTime(timer.remaining); } return; }
+  if(!disp) return;
   const head=document.getElementById('timer-head');
   if(head) head.innerHTML = `${timer.mode==='hold' ? 'Hold timer' : 'Rest timer'} &middot; <span class="timer-label">${esc(timer.label)}</span>`;
   if(!done && timer.running) timer.remaining = timeLeft();
@@ -659,7 +648,7 @@ function howToInner(key){
 
 // ---------------------------------------------------------------- top bar
 function setTabs(active){
-  drawOff();
+  drawOff(); document.body.classList.toggle('on-deck', active === 'workout');      // the open session's card fills the screen
   if(active !== 'preview') endPreview();
   const bar = document.getElementById('tabs');
   if(cur && active !== 'preview' && active && active !== 'start'){
@@ -682,27 +671,24 @@ function renderSlide(){
   if(!list.length && preview){ view='preview'; setTabs('preview'); document.getElementById('root').innerHTML = preview.head + '<div class="slide"><div class="empty">Nothing in this session yet.</div></div>' + preview.foot; return; }
   if(!list.length) return showPicker();
   if(idx >= list.length) idx = list.length - 1;
-  view = preview ? 'preview' : 'workout'; setTabs(view);
-  const baseEx=list[idx], ex=activeEx(), d=draft();
+  if(!preview) return drawDeck();                        // the open session: session-cards.js. The rest is a session looked through in Build
+  view = 'preview'; setTabs('preview');
+  const baseEx=list[idx], ex=activeEx();
   const canLb = ex.log && loadOf(ex) !== LOADS.band, u = canLb ? unitOf(ex) : 'kg', T = u === 'lb' ? lbText : (t => t);   // the card's weight unit
   const switcher = canLb ? `<div class="unit-switch" role="group" aria-label="Weights in">${['kg','lb'].map(k => `<button class="${k===u?'active':''}" aria-pressed="${k===u}" onclick="setUnit('${k}')">${k}</button>`).join('')}</div>` : '';
  
-  const isDone=!!d.checked[baseEx.id];
   const enter = dir>=0?'24px':'-24px';
 
   let dots='<div class="dots">';
-  list.forEach((e,i)=>{ let c='dot'; if(i===idx)c+=' active'; else if(exDone(e.id))c+=' done'; dots+=`<span class="${c}"></span>`; });
+  list.forEach((e,i)=>{ let c='dot'; if(i===idx)c+=' active'; dots+=`<span class="${c}"></span>`; });
   dots+='</div>';
 
   const playIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>';
   const aL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>';
   const aR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>';
 
-  const doneToggle = preview ? '' : `<label class="done-toggle ${isDone?'checked':''}"><input type="checkbox" ${isDone?'checked':''} onchange="toggleDone()">${isDone?'Done':'Mark as done'}</label>`;
-  const one = ex.log && !preview;                        // logged one set at a time (set-card.js)
   let logBlock;
-  if(one) logBlock = setCard(ex, u, T);
-  else if(ex.log){
+  if(ex.log){
     const sets = setsFor(ex), sp = setPlan(ex.detail), hold = parseHold(ex.detail) !== null;
     const sug = suggestion(ex, u);
     const hands = loadOf(ex) === LOADS.hands ? ' each hand' : '';
@@ -717,23 +703,14 @@ function renderSlide(){
       <div class="sets${hold?'':' with-rir'}"><div class="set-head"><span>Set</span><span>${esc(loadOf(ex)?.unit === 'band' ? 'Weight' : T(loadOf(ex)?.unit || 'Weight').replace(/^kg\b/, u))}</span><span></span><span>${hold?'Seconds':'Reps'}</span>${hold?'':'<span title="Reps left in the tank">In tank</span>'}</div>
       ${rows}</div></div>`;
   } else {
-    const note = ex.prog ? `<div class="wt-plan"><span class="prog-label">Progression</span><p>${esc(T(ex.prog))}</p></div>` : '';
-    logBlock = preview ? note : `<div class="log-block">${note}${doneToggle}</div>`;
+    logBlock = ex.prog ? `<div class="wt-plan"><span class="prog-label">Progression</span><p>${esc(T(ex.prog))}</p></div>` : '';
   }
 
   const atStart=idx===0, atEnd=idx===list.length-1;
   const nav=`<div class="nav"><button class="prev" onclick="go(-1)" ${atStart?'disabled':''}>${aL} Prev</button><button class="next" onclick="go(1)" ${atEnd?'disabled':''}>Next ${aR}</button></div>`;
-  const nAdded = (d.items||[]).length;
-  const finish = preview ? '' : atEnd ? `<div class="finish"><button class="alt" onclick="showPicker()">+ Add another exercise</button></div>
-                          <div class="finish"><button onclick="finishSession()">Finish &amp; save</button></div>`
-                       : `<a class="extra-link" onclick="showPicker()">+ Add an exercise${d.mode==='plan' && nAdded ? ` (${nAdded} added)` : ''}</a>`;
-  const removeLink = baseEx.added ? `<a class="extra-link" onclick="removeItem()">Remove from this session</a>` : '';
-
-  const swapControl = swapButton(baseEx), out = !!d.swaps[baseEx.id]?.out;      // swap.js
-
   const ti = timerInfo(ex), circ = 2*Math.PI*52;
   let timerBlock = '', restPresets = '';
-  if(ti.mode!=='none' && !out && !(one && ti.mode==='rest')){
+  if(ti.mode!=='none'){
     if(ti.mode==='rest'){ restPresets = `<div class="rest-presets"><button onclick="setRest(30)">30s</button><button onclick="setRest(60)">60s</button><button onclick="setRest(90)">90s</button><button onclick="setRest(120)">2m</button><button onclick="setRest(150)">2:30</button></div>`; }
     timerBlock = `<div class="timer-wrap">
       <div class="timer-head" id="timer-head">${ti.mode==='hold'? 'Hold timer':'Rest timer'} &middot; <span class="timer-label">${ti.label}</span></div>
@@ -753,43 +730,30 @@ function renderSlide(){
   }
 
   document.getElementById('root').innerHTML = `
-    ${preview ? preview.head : ''}
+    ${preview.head}
     <div class="counter">${STAGE_LABEL[ex.stage]||''} &middot; ${idx+1} of ${list.length}</div>
     ${dots}
-    ${!preview && cur.fit ? `<div class="fit-line"><span>Fitted to ${fmtMins(cur.fit.mins)}</span><button onclick="wholeSession()">Do the full session</button></div>` : ''}
     <div class="slide" style="--enter:${enter}">
       ${switcher}
       <span class="stage-badge stage-${ex.stage}">${STAGE_LABEL[ex.stage]||''}</span>
       <h2 class="ex-name">${esc(ex.name)}</h2>
       ${ex.detail ? `<p class="ex-detail">${esc(T(ex.detail))}</p>` : ''}
       ${ex.target ? `<div class="target-pill">${esc(ex.target)}</div>` : ''}
-      ${swapControl}
-      ${howTo(u === 'lb' && !out ? { ...ex, cues:T(cueList(ex.cues)), tips:T(cueList(ex.tips)) } : out ? { ...ex, cues:[], tips:[] } : ex, 'card', videoView)}
-      ${ex.activity || out ? '' : `<a class="videolink" href="${ex.yt ? 'https://www.youtube.com/watch?v='+ex.yt : videoUrl(ex.vid||ex.name)}" target="_blank" rel="noopener">${playIcon} ${ex.yt ? 'Open on YouTube' : 'Watch a real demo'}</a>`}
-      ${out ? leftOut(atEnd) : logBlock}
+      ${swapButton(baseEx)}
+      ${howTo(u === 'lb' ? { ...ex, cues:T(cueList(ex.cues)), tips:T(cueList(ex.tips)) } : ex, 'card', videoView)}
+      ${ex.activity ? '' : `<a class="videolink" href="${ex.yt ? 'https://www.youtube.com/watch?v='+ex.yt : videoUrl(ex.vid||ex.name)}" target="_blank" rel="noopener">${playIcon} ${ex.yt ? 'Open on YouTube' : 'Watch a real demo'}</a>`}
+      ${logBlock}
       ${timerBlock}
-      ${preview || ex.activity ? '' : `<button class="ask-coach" onclick="askAboutEx()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg> Ask about this exercise</button>`}
       ${nav}
-      ${finish}
-      ${removeLink}
     </div>
-    ${preview ? preview.foot : ''}
+    ${preview.foot}
     <p class="credit">Exercise photos from the public-domain free-exercise-db. Equipment may differ slightly from your plan — the movement is what matters.</p>`;
   showCardTimer(ex);
 }
-// A timer that's running or paused part-way carries on across cards (and redraws); a finished one shows "Done!" on its
-// own card, and any other card starts fresh. After the phone reloads the page, the timer comes back from localStorage.
-function showCardTimer(ex){
-  const key = timerKey(ex);
-  if(!preview && !timer.key){ try { const t = JSON.parse(localStorage.getItem(TIMER_KEY) || 'null'); if(t && t.key && Date.now() - Math.max(t.savedAt||0, t.endsAt||0) < 3*3600e3) Object.assign(timer, t); } catch(e){} }
-  const going = timer.running || (timer.remaining > 0 && timer.remaining < timer.total);
-  if(!preview && (going || (timer.key === key && timer.remaining <= 0))){
-    if(timer.running){ startTick(); tick(); } else updateTimerUI(timer.remaining <= 0);
-    return;
-  }
-  const ti = timerInfo(ex); stopTick(); timer.running=false; timer.key=key; timer.total=ti.seconds; timer.remaining=ti.seconds; timer.mode=ti.mode; timer.label=ti.label;
-  storeTimer(); updateTimerUI();
-}
+// After the phone reloads the page, the session's timer comes back from localStorage
+function readTimer(){ try { const t = JSON.parse(localStorage.getItem(TIMER_KEY) || 'null'); if(t && t.key && Date.now() - Math.max(t.savedAt||0, t.endsAt||0) < 3*3600e3) Object.assign(timer, t); } catch(e){} }
+// Each card of a preview starts its timer fresh
+function showCardTimer(ex){ const ti = timerInfo(ex); stopTick(); Object.assign(timer, { running:false, key:timerKey(ex), total:ti.seconds, remaining:ti.seconds, mode:ti.mode, label:ti.label }); updateTimerUI(); }
 
 // ---------------------------------------------------------------- the Plan tab: what's coming up and what I've done
 function fmtDay(iso){ return new Date(iso+'T12:00').toLocaleDateString(undefined,{weekday:'short', day:'numeric', month:'short'}); }
@@ -942,7 +906,7 @@ async function saveLog(){
   toast('Saved'); showHistory(row.day);
 }
 
-// ---------------------------------------------------------------- swipe between cards
+// ---------------------------------------------------------------- swipe between cards in a preview (the open session's: session-cards.js)
 // Tinder-style: the card follows my finger and tilts; a flick or a drag of about 70px throws it
 // off and brings in the next one, anything less springs back. Left = next, right = previous.
 // Up-and-down drags scroll the page as usual, and drags that start in a text box (or a video) are left alone.
@@ -961,7 +925,7 @@ function snapBack(card){
 }
 document.addEventListener('touchstart', e => {
   drag = null;
-  if((view !== 'workout' && view !== 'preview') || e.touches.length !== 1 || e.target.closest('input, textarea, select, iframe')) return;
+  if(view !== 'preview' || e.touches.length !== 1 || e.target.closest('input, textarea, select, iframe')) return;
   const card = e.target.closest('.slide'); if(!card) return;
   const t = e.touches[0];
   drag = { card, x:t.clientX, y:t.clientY, dx:0, vx:0, lastX:t.clientX, lastT:performance.now(), lock:null };
