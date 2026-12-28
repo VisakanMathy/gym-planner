@@ -2,7 +2,7 @@
 // card; what to do next is text at the end of it, and the rest timer is its bottom edge. Looking through a session in Build uses the older card (renderSlide, app.js). The sets are set-card.js.
 // There's one timer at a time (app.js) and it belongs to the card it was started on: it keeps counting when I look at another one.
 /* global esc, cur, preview, view:writable, idx:writable, list, activeEx, exKey, setsFor, saveState, setTabs, sessTitle, howTo, videoView, cueList, STAGE_LABEL, timer, timerKey, timerLen, timerInfo, parseHold, resetTimer, toggleTimer, adjustTimer,
-   timeLeft, startTick, stopTick, storeTimer, readTimer, toast, showPicker, removeItem, wholeSession, finishSession, discardSession, fmtMins, suggestion, setList, setLine, openSet, cardUnit, inUnit, nextLine, isHold, setDone, skipSet, closeSet, undoSet,
+   timeLeft, startTick, stopTick, storeTimer, readTimer, toast, showPicker, removeItem, wholeSession, finishSession, discardSession, fmtMins, suggestion, setList, setLine, openSet, cardUnit, inUnit, nextLine, isHold, setDone, closeSet, undoSet,
    editSet:writable, setErr:writable, resetSwap, openSwap, canSwap, SWAP_ICON, videoUrl, askAboutEx */
 const CHAT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg>';
 const TICK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
@@ -64,7 +64,7 @@ function paintTimer(){
 // ---------------------------------------------------------------- a card, for whichever exercise idx is on
 function cardHead(){
   const b = list()[idx], ex = activeEx(), sw = cur.swaps[b.id] || {}, T = inUnit(cardUnit(ex)), stage = ex.stage && ex.stage !== 'main' ? `<span class="stage-badge stage-${esc(ex.stage)}">${esc(STAGE_LABEL[ex.stage] || ex.stage)}</span>` : '';
-  return `<div class="xc-top"><h2 class="ex-name" tabindex="-1">${esc(ex.name)}</h2>${b.activity || isOut(b) ? '' : `<button class="xc-swap xc-ask" aria-label="Ask about this exercise" onclick="askAboutEx()">${CHAT_ICON}Ask</button>`}</div>${!ex.log && ex.detail && !isOut(b) ? `<p class="xc-sub">${esc(T(ex.detail))}</p>` : ''}
+  return `<h2 class="ex-name" tabindex="-1">${esc(ex.name)}</h2>${!ex.log && ex.detail && !isOut(b) ? `<p class="xc-sub">${esc(T(ex.detail))}</p>` : ''}
     <div class="xc-tags"><div>${stage}${ex.target ? `<span class="target-pill">${esc(ex.target)}</span>` : ''}</div>${canSwap(b) && !handled(b) ? `<button class="xc-swap" onclick="openSwap()">${SWAP_ICON}Swap exercise</button>` : ''}</div>
     ${sw.to ? `<div class="xc-was"><span>Swapped for today, from ${esc(b.name)}</span><button class="st-lk" onclick="resetSwap()">Go back</button></div>` : ''}`;
 }
@@ -79,7 +79,8 @@ function cardGuide(key){
   const tips = cueList(ex.tips).map(T), last = ex.log ? suggestion(ex, u)?.text : '', coach = [ex.startW && `<b>${esc(T(ex.startW))}</b>`, ex.prog && `<p>${esc(T(ex.prog))}</p>`].filter(Boolean).join('');
   return howTo({ ...ex, cues:T(cueList(ex.cues)), tips:[] }, key, key === 'card' && videoView)
     + (tips.length ? `<div class="xc-you"><b>For you</b>${tips.map(t => `<p>${esc(t)}</p>`).join('')}</div>` : '')
-    + (coach || last ? `<div class="xc-note">${coach ? `<b>Coach's note</b>${coach}` : ''}${last ? `<p class="last">${esc(last)}</p>` : ''}</div>` : '');
+    + (coach || last ? `<div class="xc-note">${coach ? `<b>Coach's note</b>${coach}` : ''}${last ? `<p class="last">${esc(last)}</p>` : ''}</div>` : '')
+    + (b.activity ? '' : `<button class="xc-swap xc-ask" aria-label="Ask about this exercise" onclick="askAboutEx()">${CHAT_ICON}Ask</button>`);
 }
 function cardSets(){
   const b = list()[idx], ex = activeEx(); if(b.activity || isOut(b)) return '';
@@ -108,7 +109,7 @@ function cardFoot(){
   if(isOut(b)) return foot('Next', 'onward()', 'Put it back in', 'resetSwap()');
   if(done) return foot('Next', 'onward()', ...(ex.log ? [] : ['Do it again', 'redo()']));
   if(b.activity && list().every(x => x === b || handled(x))) return row('Finish &amp; save', 'finishSession()');
-  return ex.log ? foot('Set done', 'setDone()', 'Skip set', 'skipSet()') : b.activity ? foot('Done', 'tickOff()') : foot('Done', 'tickOff()', 'Skip', 'tickOff(true)');
+  return ex.log ? foot('Set done', 'setDone()') : b.activity ? foot('Done', 'tickOff()') : foot('Done', 'tickOff()', 'Skip', 'tickOff(true)');
 }
 const editing = ex => editSet?.id === ex.id && !!setsFor(ex)[editSet.i]?.ok;
 // Warm-ups and the activity itself: done or skipped as a whole

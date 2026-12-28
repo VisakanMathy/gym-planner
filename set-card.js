@@ -1,5 +1,5 @@
 // The sets on a workout card, in one list under the how-to: the one I'm on is open, with its weight already in, the done ones are a line I can tap to
-// change, the ones to come say what's planned. A set in the draft is { w, r, rir, ok, skip }: ok once I've said it's done (or skipped it: skip), rir 0-5 or
+// change, the ones to come say what's planned. A set in the draft is { w, r, rir, ok, skip }: ok once I've said it's done (skip: from sessions started when a set could be skipped), rir 0-5 or
 // 'felt' (barely felt it, saved as sets.felt), w in kg. The card around it is session-cards.js; the weights to try come from start-weights.js.
 /* global esc, cur, idx, list, activeEx, exKey, setsFor, setPlan, parseHold, num, fmtW, boxW, fromBox, unitOf, loadOf, LOADS, LB, EXERCISES, BANDS, lastSets, suggestion, findWeight, lbText, saveState,
    setVal, setN, addSet, removeSet, setUnit, askAboutEx, holdLeft, startRest, onward, nextCard, endHere, refreshCard, dropTimer, upNext, preview */
@@ -93,11 +93,6 @@ function setDone(){
   settleSets(ex); saveState(); if(nextCard() < 0 && cur.mode === 'plan') return endHere();
   startRest(i); refreshCard();
 }
-// Every set done or skipped: the exercise counts as done, unless I skipped them all
+// Every set done: the exercise counts as done
 function settleSets(ex){ const sets = setsFor(ex); if(sets.every(s => s.ok)) cur.checked[ex.id] = sets.some(s => !s.skip); else delete cur.checked[ex.id]; }
-function skipSet(){
-  const ex = activeEx(), sets = setsFor(ex), at = openSet(ex);
-  sets.forEach((s, i) => { if(!s.ok && i === at) Object.assign(s, { ok:true, skip:true, r:'', rir:'' }); });
-  if(isHold(ex)) dropTimer('hold'); editSet = null; setErr = ''; settleSets(ex); saveState(); sets.every(s => s.ok) ? onward() : refreshCard();
-}
 function undoSet(i){ const ex = activeEx(), s = setsFor(ex)[i]; if(!s) return; s.ok = s.skip = false; delete cur.checked[ex.id]; editSet = null; setErr = ''; dropTimer(); saveState(); refreshCard(); }
