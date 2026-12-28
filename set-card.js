@@ -58,14 +58,13 @@ function setForm(ex, i, u){
     <div class="st-f${hasW && !hold ? ' three' : ''}">${w}${f}</div><p class="st-err" id="st-err" role="alert">${esc(setErr)}</p></div>`;
 }
 function setList(ex){
-  const sets = setsFor(ex), at = openSet(ex), u = cardUnit(ex), T = inUnit(u), quiet = at < 0 && cur.checked[ex.id] === true && !sets.some(s => s.ok);
+  const sets = setsFor(ex), at = openSet(ex), u = cardUnit(ex), T = inUnit(u);
   // a hold is timed at the top of the card, so its numbers only open when there's a weight, or the time needs putting in
   const form = i => i === at && (!isHold(ex) || weighed(ex) || sets[i].ok || filled(sets[i].r) || setErr);
-  const lines = quiet ? '<div class="st-line"><b>Done, no numbers</b><button class="st-lk" onclick="noNumbers()">Undo</button></div>'
-    : sets.map((s, i) => form(i) ? setForm(ex, i, u) : s.ok ? `<button class="st-line" aria-label="Change set ${i + 1}" onclick="reopenSet(${i})"><b>Set ${i + 1}</b><span>${esc(setLine(ex, s, u))}</span></button>`
+  const lines = sets.map((s, i) => form(i) ? setForm(ex, i, u) : s.ok ? `<button class="st-line" aria-label="Change set ${i + 1}" onclick="reopenSet(${i})"><b>Set ${i + 1}</b><span>${esc(setLine(ex, s, u))}</span></button>`
       : at < 0 ? '' : `<div class="st-line later${i === at ? ' cur' : ''}"><b>Set ${i + 1}</b><span data-set="${i}">${esc(T(nextLine(ex, i, u)))}</span></div>`).join('');
-  const f = at < 0 && !quiet ? findWeight(ex, u) : null, left = sets.some(s => !s.ok);
-  return `<div class="st">${lines}</div>${quiet ? '' : `<div class="st-tools"><button onclick="addSet()">+ Set</button><button onclick="removeSet()"${sets.length > 1 && left ? '' : ' disabled'}>&minus; Set</button></div>`}
+  const f = at < 0 ? findWeight(ex, u) : null, left = sets.some(s => !s.ok);
+  return `<div class="st">${lines}</div><div class="st-tools"><button onclick="addSet()">+ Set</button><button onclick="removeSet()"${sets.length > 1 && left ? '' : ' disabled'}>&minus; Set</button></div>
     ${f?.over ? `<div class="xc-note"><b>Next time: ${esc(f.say)}</b><p>${esc(T(f.text))}</p></div>` : ''}`;
 }
 
@@ -96,10 +95,9 @@ function setDone(){
 }
 // Every set done or skipped: the exercise counts as done, unless I skipped them all
 function settleSets(ex){ const sets = setsFor(ex); if(sets.every(s => s.ok)) cur.checked[ex.id] = sets.some(s => !s.skip); else delete cur.checked[ex.id]; }
-function skipSet(all){
+function skipSet(){
   const ex = activeEx(), sets = setsFor(ex), at = openSet(ex);
-  sets.forEach((s, i) => { if(!s.ok && (all || i === at)) Object.assign(s, { ok:true, skip:true, r:'', rir:'' }); });
+  sets.forEach((s, i) => { if(!s.ok && i === at) Object.assign(s, { ok:true, skip:true, r:'', rir:'' }); });
   if(isHold(ex)) dropTimer('hold'); editSet = null; setErr = ''; settleSets(ex); saveState(); sets.every(s => s.ok) ? onward() : refreshCard();
 }
 function undoSet(i){ const ex = activeEx(), s = setsFor(ex)[i]; if(!s) return; s.ok = s.skip = false; delete cur.checked[ex.id]; editSet = null; setErr = ''; dropTimer(); saveState(); refreshCard(); }
-function noNumbers(){ const id = activeEx().id; if(cur.checked[id] === true) delete cur.checked[id]; else cur.checked[id] = true; saveState(); cur.checked[id] ? onward() : refreshCard(); }

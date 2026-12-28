@@ -2,9 +2,10 @@
 // card; its bottom edge is the buttons, or the rest timer. Looking through a session in Build uses the older card (renderSlide, app.js). The sets are set-card.js.
 // There's one timer at a time (app.js) and it belongs to the card it was started on: it keeps counting when I look at another one.
 /* global esc, cur, preview, view:writable, idx:writable, list, activeEx, exKey, setsFor, saveState, setTabs, sessTitle, howTo, videoView, cueList, STAGE_LABEL, timer, timerKey, timerLen, timerInfo, parseHold, resetTimer, toggleTimer, adjustTimer,
-   timeLeft, startTick, stopTick, storeTimer, readTimer, toast, showPicker, removeItem, wholeSession, finishSession, fmtMins, suggestion, setList, setLine, openSet, cardUnit, inUnit, nextLine, isHold, setDone, skipSet, closeSet, undoSet, noNumbers,
+   timeLeft, startTick, stopTick, storeTimer, readTimer, toast, showPicker, removeItem, wholeSession, finishSession, discardSession, fmtMins, suggestion, setList, setLine, openSet, cardUnit, inUnit, nextLine, isHold, setDone, skipSet, closeSet, undoSet,
    editSet:writable, setErr:writable, resetSwap, openSwap, canSwap, SWAP_ICON, videoUrl, askAboutEx */
 const CHAT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg>';
+const CLOCK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2h5"/></svg>';
 let ending = null, lastDone = null, deckState = '';      // the session I'm on the last screen of, the set I just did ({ id, i }), and what the timer looked like when it was drawn
 const $deck = s => document.querySelector('.xc.now ' + s);
 const skipped = b => !!cur.skips?.[b.id] || (b.log && !!cur.sets[b.id]?.length && cur.sets[b.id].every(s => s.skip));
@@ -99,12 +100,13 @@ function cardFoot(){
       <div class="xt-ctl">${over ? '<button onclick="moreRest(30)">+30 sec</button><button onclick="moreRest(60)">+1 min</button>' : `<button aria-label="15 seconds less" onclick="adjustTimer(-15)">&minus;15</button><button onclick="toggleTimer()">${timer.running ? 'Pause' : 'Carry on'}</button><button aria-label="15 seconds more" onclick="adjustTimer(15)">+15</button>`}</div></div></div>
       ${row(goLabel(), 'goOn()')}</section>`;
   }
-  const mini = r || !done && canRest(b, ex) ? `<button class="xf-rest" onclick="openRest()"><span${r ? ' data-rest' : ''}>${r ? restOver() ? 'Rest over' : 'Rest ' + clock(timeLeft()) : 'Rest ' + clock(restOf(ex))}</span><span>${r ? 'Show' : 'Start'} timer</span></button>` : '';
+  // the rest timer when it isn't open: one small button beside the others, showing the time left while it counts
+  const mini = r || !done && canRest(b, ex) ? `<button class="xf-rest" aria-label="${r ? 'Show' : 'Start'} rest timer" onclick="openRest()">${CLOCK_ICON}<span${r ? ' data-rest' : ''}>${r ? restOver() ? 'Rest over' : 'Rest ' + clock(timeLeft()) : 'Rest ' + clock(restOf(ex))}</span></button>` : '', foot = (...a) => row(...a).replace('>', '>' + mini);
   if(editing(ex)) return row(`Save set ${editSet.i + 1}`, 'setDone()', 'Cancel', 'closeSet()');
   if(isOut(b)) return row('Carry on', 'onward()', 'Put it back in', 'resetSwap()');
-  if(done) return mini + row('Carry on', 'onward()', ...(ex.log ? [] : ['Do it again', 'redo()']));
+  if(done) return foot('Carry on', 'onward()', ...(ex.log ? [] : ['Do it again', 'redo()']));
   if(b.activity && list().every(x => x === b || handled(x))) return row('Finish &amp; save', 'finishSession()');
-  return mini + (ex.log ? row('Set done', 'setDone()', 'Skip set', 'skipSet()') : b.activity ? row('Done', 'tickOff()') : row('Done', 'tickOff()', 'Skip', 'tickOff(true)'));
+  return ex.log ? foot('Set done', 'setDone()', 'Skip set', 'skipSet()') : b.activity ? foot('Done', 'tickOff()') : foot('Done', 'tickOff()', 'Skip', 'tickOff(true)');
 }
 const editing = ex => editSet?.id === ex.id && !!setsFor(ex)[editSet.i]?.ok;
 // Warm-ups and the activity itself: done or skipped as a whole
@@ -115,7 +117,7 @@ function redo(){ const id = list()[idx].id; delete cur.checked[id]; if(cur.skips
 function barHtml(){
   const l = list(), part = b => handled(b) ? 100 : b.log && cur.sets[b.id]?.length ? cur.sets[b.id].filter(s => s.ok).length / cur.sets[b.id].length * 100 : 0;
   return `<div class="dk-segs" aria-hidden="true">${l.map((b, i) => `<span class="${i === idx && !isEnding() ? 'on' : ''}"><i style="width:${part(b)}%"></i></span>`).join('')}</div>
-    <button class="dk-cnt" aria-label="Exercise ${idx + 1} of ${l.length}, see them all" onclick="showCards()">${idx + 1} of ${l.length}</button>${isEnding() ? '' : `<button class="dk-more" aria-label="More for this exercise" onclick="cardMenu()"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>`}`;
+    <button class="dk-cnt" aria-label="Exercise ${idx + 1} of ${l.length}, see them all" onclick="showCards()">${idx + 1} of ${l.length}</button><button class="dk-more" aria-label="More for this session" onclick="cardMenu()"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>`;
 }
 const cardInner = key => `<div class="bd"><div class="xh">${cardHead()}</div><div class="xt">${cardHold()}</div><div class="xg">${cardGuide(key)}</div><div class="xs">${cardSets()}</div></div><div class="xf">${cardFoot()}</div>`;
 // the card before or after, drawn in full so what slides in is what I get; nothing in it can be tapped or plays
@@ -176,7 +178,7 @@ function endHere(){ dropTimer(); ending = cur.started_at; drawDeck(); }
   addEventListener('dragstart', e => { if(e.target.closest?.('.deck')) e.preventDefault(); });
 }
 
-// ---------------------------------------------------------------- the sheets: every exercise, and more for this one
+// ---------------------------------------------------------------- the sheets: every exercise, and more for the session
 let sheetNext = null;
 function openCardSheet(title, html){
   const box = document.getElementById('move'); box.classList.add('mid'); box.innerHTML = `<div class="mv-head"><h2 id="move-title">${title}</h2><button class="mv-x" aria-label="Close" onclick="sheetThen()">&times;</button></div>${html}`;
@@ -190,11 +192,10 @@ function showCards(){
   openCardSheet('This session', `${cur.fit ? `<div class="fit-line"><span>Fitted to ${fmtMins(cur.fit.mins)}</span><button onclick="sheetThen(wholeSession)">Do the full session</button></div>` : ''}<div class="dk-rows">${rows}</div>
     <button class="pf-btn dk-add" onclick="sheetThen(() => showPicker())">Add an exercise</button><div class="dk-rows">${sheetRow('Finish now', 'endHere()', "Saves the sets you've done")}</div>`);
 }
+// Only what's about the whole session: the rest is on the card
 function cardMenu(){
-  const b = list()[idx], ex = activeEx(), out = isOut(b), sets = ex.log && !out ? setsFor(ex) : [], left = sets.filter(s => !s.ok).length, open = left && cur.checked[b.id] !== true;
-  openCardSheet(esc(ex.name), `<div class="dk-rows">${canSwap(b) ? sheetRow('Swap this exercise', 'openSwap()') : ''}${sets.length ? sheetRow('Add a set', 'addSet()') : ''}${open && sets.length > 1 ? sheetRow('Remove a set', 'removeSet()') : ''}
-    ${open && left === sets.length ? sheetRow('Done, no numbers', 'noNumbers()') : ''}${open ? sheetRow('Skip the rest of this exercise', 'skipSet(true)') : ''}${b.activity || out ? '' : `<a class="dk-row" href="${ex.yt ? 'https://www.youtube.com/watch?v=' + esc(ex.yt) : videoUrl(ex.vid || ex.name)}" target="_blank" rel="noopener"><span>${ex.yt ? 'Open on YouTube' : 'Find a video on YouTube'}</span></a>`}
-    ${b.activity || out ? '' : sheetRow('Ask the coach about it', 'askAboutEx()')}${b.added && !b.activity ? sheetRow('Remove from this session', 'removeItem()', '', 'bad') : ''}</div>`);
+  const b = list()[idx], at = cur.started_at ? new Date(cur.started_at).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }) : '';
+  openCardSheet(esc(sessTitle()), `${at ? `<p class="xc-sub">Started ${at}</p>` : ''}<div class="dk-rows">${sheetRow('Add an exercise', 'showPicker()')}${b.added && !b.activity && !isEnding() ? sheetRow(`Remove ${esc(activeEx().name)}`, 'removeItem()') : ''}${sheetRow('Discard the session', 'discardSession()', '', 'bad')}</div>`);
 }
 
 // ---------------------------------------------------------------- the last screen: everything I did, to check before it's saved
