@@ -50,13 +50,12 @@ const tickBox = (i, on, call, id) => `<label class="tk"><input type="checkbox"${
 function setForm(ex, i, u){
   const s = setsFor(ex)[i], hold = isHold(ex), sp = setPlan(ex.detail || ''), p = planSet(ex, u, i), hasW = weighed(ex), load = loadOf(ex), T = inUnit(u);
   const why = s.ok ? '' : p.why, unit = T(load?.unit || 'kg').replace(/^kg\b/, u);
-  const lb = !hasW || isBand(ex) ? '' : `<div class="st-u" role="group" aria-label="Weights in">${['kg', 'lb'].map(k => `<button aria-pressed="${k === u}" onclick="setUnit('${k}')">${k}</button>`).join('')}</div>`;
   const w = !hasW ? '' : isBand(ex) ? pickBox('st-w', 'Band', [['', '–'], ...BANDS.map(b => [bandKg(b), bandName(bandKg(b))])], num(filled(s.w) ? s.w : p.kg), `chose(${i},'w',this.value)`)
     : `<label>${esc(unit)}<input id="st-w" inputmode="decimal" autocomplete="off" value="${esc(boxW(String(filled(s.w) ? s.w : p.kg ?? ''), u))}" onfocus="this.select()" oninput="typeW(${i},this.value)" onkeydown="if(event.key==='Enter') this.blur()"></label>`;
   const f = hold ? pickBox('st-r', 'Seconds', numbers(5, 300, 5, parseHold(ex.detail), s.r), num(s.r), `chose(${i},'r',this.value)`)
     : pickBox('st-r', 'Reps', numbers(1, 60, 1, sp.lo || 8, s.r), num(s.r), `chose(${i},'r',this.value)`)
       + pickBox('st-t', 'Could do more', [['', '–'], [FELT, 'Too light'], [5, '5+'], [4, 4], [3, 3], [2, 2], [1, 1], [0, 0]], s.rir, `chose(${i},'rir',this.value)`);
-  return `<div class="st-now"><div class="st-h">${tickBox(i, s.ok, s.ok ? `undoSet(${i})` : 'setDone()', 'st-k')}<h3>Set ${i + 1} <small>${esc(T(repsText(ex)))}</small></h3>${lb}</div>${why ? `<p>${esc(T(why))}</p>` : ''}
+  return `<div class="st-now"><div class="st-h">${tickBox(i, s.ok, s.ok ? `undoSet(${i})` : 'setDone()', 'st-k')}<h3>Set ${i + 1} <small>${esc(T(repsText(ex)))}</small></h3></div>${why ? `<p>${esc(T(why))}</p>` : ''}
     <div class="st-f${hasW && !hold ? ' three' : ''}">${w}${f}</div><p class="st-err" id="st-err" role="alert">${esc(setErr)}</p>${s.ok ? '<div class="st-end"><button class="st-lk" onclick="closeSet()">Cancel</button><button class="st-ok" onclick="setDone()">Save</button></div>' : ''}</div>`;
 }
 function setList(ex){
@@ -67,8 +66,9 @@ function setList(ex){
   const line = (s, i) => i === at ? setForm(ex, i, u) : s.ok ? `<div class="st-row">${tickBox(i, true, `undoSet(${i})`)}<button class="st-line" aria-label="Change set ${i + 1}" onclick="reopenSet(${i})"><b>Set ${i + 1}</b><span>${esc(setLine(ex, s, u))}</span></button></div>`
     : at < 0 ? '' : `<div class="st-row">${tickBox(i, false)}<div class="st-line later"><b>Set ${i + 1}</b><span data-set="${i}">${esc(T(nextLine(ex, i, u)))}</span></div></div>`;
   const lines = quiet ? '<div class="st-line"><b>Done, no sets written down</b></div>' : (just < 0 ? restSlot() : '') + sets.map((s, i) => i === just ? `<div class="st-set">${line(s, i)}${restSlot()}</div>` : line(s, i)).join('');
+  const lb = !weighed(ex) || isBand(ex) ? '' : `<div class="st-u" role="group" aria-label="Weights in">${['kg', 'lb'].map(k => `<button aria-pressed="${k === u}" onclick="setUnit('${k}')">${k}</button>`).join('')}</div>`;      // once for the exercise, beside + Set
   const f = at < 0 && !quiet ? findWeight(ex, u) : null, left = sets.some(s => !s.ok);
-  return `<div class="st">${lines}</div>${quiet ? '' : `<div class="st-tools"><button onclick="addSet()">+ Set</button><button onclick="removeSet()"${sets.length > 1 && left && at >= 0 ? '' : ' disabled'}>&minus; Set</button></div>`}
+  return `<div class="st">${lines}</div>${quiet ? '' : `<div class="st-tools"><button onclick="addSet()">+ Set</button><button onclick="removeSet()"${sets.length > 1 && left && at >= 0 ? '' : ' disabled'}>&minus; Set</button>${lb}</div>`}
     ${f?.over ? `<div class="xc-note"><b>Next time: ${esc(f.say)}</b><p>${esc(T(f.text))}</p></div>` : ''}`;
 }
 
