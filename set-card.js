@@ -55,7 +55,7 @@ function setForm(ex, i, u){
   const f = hold ? pickBox('st-r', 'Seconds', numbers(5, 300, 5, parseHold(ex.detail), s.r), num(s.r), `chose(${i},'r',this.value)`)
     : pickBox('st-r', 'Reps', numbers(1, 60, 1, sp.lo || 8, s.r), num(s.r), `chose(${i},'r',this.value)`)
       + pickBox('st-t', 'Could do more', [['', '–'], [FELT, 'Too light'], [5, '5+'], [4, 4], [3, 3], [2, 2], [1, 1], [0, 0]], s.rir, `chose(${i},'rir',this.value)`);
-  return `<div class="st-now"><div class="st-h">${tickBox(i, s.ok, s.ok ? `undoSet(${i})` : 'setDone()', 'st-k')}<h3>Set ${i + 1} <small>${esc(T(repsText(ex)))}</small></h3></div>${why ? `<p>${esc(T(why))}</p>` : ''}
+  return `<div class="st-now"><div class="st-h">${tickBox(i, s.ok, s.ok ? `undoSet(${i})` : 'setDone()', 'st-k')}<h3>Set ${i + 1} <small>${esc(T(repsText(ex)))}</small></h3></div>${why ? `<p>${esc(T(why))}</p>` : ''}${hold && !s.ok ? holdSlot() : ''}
     <div class="st-f${hasW && !hold ? ' three' : ''}">${w}${f}</div><p class="st-err" id="st-err" role="alert">${esc(setErr)}</p>${s.ok ? '<div class="st-end"><button class="st-lk" onclick="closeSet()">Cancel</button><button class="st-ok" onclick="setDone()">Save</button></div>' : ''}</div>`;
 }
 function setList(ex){
@@ -95,7 +95,7 @@ function setDone(){
   s.ok = true; s.skip = false; editSet = null; setErr = '';
   if(was){ saveState(); return refreshCard(); }
   settleSets(ex); saveState(); if(nextCard() < 0 && cur.mode === 'plan') return endHere();
-  if(!(lastDone?.id === ex.id && lastDone.i >= i && resting(ex) && !restOver())) startRest(i); refreshCard();
+  if(!(isFree() && timer.running) && !(lastDone?.id === ex.id && lastDone.i >= i && resting(ex) && !restOver())) startRest(i); refreshCard();
 }
 // Ticking the exercise off (markDone): a set I'd filled in counts; the ones I didn't do are left out, and come back if I untick it
 function finishSets(){ const ex = activeEx(), s = setsFor(ex)[openSet(ex)]; if(s && !s.ok && num(s.r) > 0){ keepW(ex, s); s.ok = true; } editSet = null; setErr = ''; }
