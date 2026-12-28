@@ -104,11 +104,18 @@ function cardFoot(){
   }
   // the rest timer when it isn't open: one link beside the others, showing the time left while it counts
   const mini = r || !done && canRest(b, ex) ? `<button class="xf-rest" aria-label="${r ? 'Show' : 'Start'} rest timer" onclick="openRest()">${CLOCK_ICON}<span${r ? ' data-rest' : ''}>${r ? restOver() ? 'Rest over' : 'Rest ' + clock(timeLeft()) : 'Rest ' + clock(restOf(ex))}</span></button>` : '';
-  const foot = (main, call, alt, altCall) => `<div class="xl-row">${mini}${alt ? `<button onclick="${altCall}">${alt}</button>` : ''}<button class="go" onclick="${call}">${main === 'Done' ? TICK_ICON : ''}${main}</button></div>`;
+  const foot = (main, call, alt, altCall) => `<div class="xl-row">${mini}${alt ? `<button onclick="${altCall}">${alt}</button>` : ''}<button class="go" onclick="${call}">${main}</button></div>`;
   if(isOut(b)) return foot('Next', 'onward()', 'Put it back in', 'resetSwap()');
-  if(done) return foot('Next', 'onward()', ...(ex.log ? [] : ['Do it again', 'redo()']));
-  if(b.activity && list().every(x => x === b || handled(x))) return row('Finish &amp; save', 'finishSession()');
-  return ex.log ? foot('Done', 'finishSets()') : b.activity ? foot('Done', 'tickOff()') : foot('Done', 'tickOff()', 'Skip', 'tickOff(true)');
+  if(b.activity && !done && list().every(x => x === b || handled(x))) return row('Finish &amp; save', 'finishSession()');
+  const on = done && !cur.skips?.[b.id];
+  return `<div class="xl-row">${mini}${done || ex.log || b.activity ? '' : '<button onclick="tickOff(true)">Skip</button>'}<label class="done-toggle${on ? ' checked' : ''}"><input type="checkbox" ${on ? 'checked ' : ''}onchange="markDone(this.checked)">${on ? 'Done' : 'Mark as done'}</label>${done ? '<button class="go" onclick="onward()">Next</button>' : ''}</div>`;
+}
+// The tick box: ticked, I see it land and then the next card comes; unticked, it's open again
+function markDone(on){
+  const b = list()[idx], ex = activeEx(), at = idx;
+  if(!on){ const sets = ex.log ? setsFor(ex) : []; return sets.length && sets.every(s => s.ok) ? undoSet(sets.length - 1) : redo(); }
+  if(ex.log) finishSets(); cur.checked[b.id] = true; if(cur.skips) delete cur.skips[b.id]; if(mine(ex, 'hold')) dropTimer(); saveState(); refreshCard();
+  setTimeout(() => { if(view === 'workout' && cur && idx === at && list()[at]?.id === b.id && cur.checked[b.id] === true && !isEnding()) onward(); }, 350);
 }
 // Warm-ups and the activity itself: done or skipped as a whole
 function tickOff(skip){ const id = list()[idx].id; if(skip) (cur.skips = cur.skips || {})[id] = true; else cur.checked[id] = true; saveState(); if(mine(activeEx(), 'hold')) dropTimer(); onward(); }

@@ -444,7 +444,7 @@ function setsFor(ex){
 }
 // Sets with numbers in are saved when I finish, whether or not I tapped Set done.
 function setVal(i, field, v){ const ex=activeEx(); setsFor(ex)[i][field] = field === 'w' ? fromBox(v, cardUnit(ex)) : v; saveState(); }
-function addSet(){ const ex=activeEx(); const s=setsFor(ex); s.push({ w:'', r:'' }); delete cur.checked[ex.id]; if(cur.skips) delete cur.skips[ex.id]; saveState(); refreshCard(); }
+function addSet(){ const ex=activeEx(); const s=setsFor(ex); if(cur.checked[ex.id] !== true || s.every(x => x.ok)) s.push({ w:'', r:'' }); delete cur.checked[ex.id]; if(cur.skips) delete cur.skips[ex.id]; saveState(); refreshCard(); }
 function removeSet(){ const ex=activeEx(), s=setsFor(ex); if(s.length<2 || s.at(-1).ok) return; s.pop(); if(s.every(x => x.ok)) settleSets(ex); saveState(); refreshCard(); }
 
 const num = v => { const m = String(v||'').replace(',', '.').match(/-?\d+(\.\d+)?/); return m ? parseFloat(m[0]) : null; };
