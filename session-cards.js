@@ -62,7 +62,7 @@ function refreshFree(){
 }
 // the card's own timer is going, or Finish is in the corner
 const busyCard = () => timer.running && (mine(activeEx(), 'rest') || mine(activeEx(), 'hold')) || !!$deck('.xf')?.innerHTML;
-function paintFree(){ const left = timeLeft(), at = timer.total ? left / timer.total : 0; document.querySelectorAll('.fb, .fp [data-ring]').forEach(x => { const t = x.querySelector('[data-clock]'), g = x.querySelector('.fg'); if(!t) return; t.textContent = left ? clock(left) : 'Go'; g.style.strokeDashoffset = 339.3 * (1 - at); g.style.opacity = left ? 1 : 0; }); }
+function paintFree(){ const left = timeLeft(), at = timer.total ? left / timer.total : 0; document.querySelectorAll('.fb, .fp [data-ring]').forEach(x => { const t = x.querySelector('[data-clock]'), g = x.querySelector('.fg'); if(!t) return; t.textContent = clock(left); g.style.strokeDashoffset = 339.3 * (1 - at); g.style.opacity = left ? 1 : 0; }); }
 function moreFree(s){ const up = freeUp; resetTimer(s, 'free', 'Timer'); Object.assign(timer, { on:true, key:'free' }); freeUp = up; toggleTimer(); }
 function freeFor(s){ if(!restOver()) return adjustTimer(s - timer.total); timerLen.free = s; moreFree(s); }
 function skipRest(){ dropTimer(); refreshFoot(); }
@@ -103,7 +103,7 @@ const timerLook = () => [timer.key, timer.mode, timer.running, timer.remaining <
 function paintTimer(){
   const left = timeLeft(), at = timer.total ? left / timer.total : 0;
   const x = $deck((timer.mode === 'rest' ? '.rest' : '.xt') + ' [data-ring]'); if(!x || !mine(activeEx(), timer.mode)) return;
-  x.querySelector('[data-clock]').textContent = left ? clock(left) : 'Go'; x.querySelector('.fg').style.strokeDashoffset = 339.3 * (1 - at); x.querySelector('.fg').style.opacity = left ? 1 : 0;
+  x.querySelector('[data-clock]').textContent = clock(left); x.querySelector('.fg').style.strokeDashoffset = 339.3 * (1 - at); x.querySelector('.fg').style.opacity = left ? 1 : 0;
 }
 
 // ---------------------------------------------------------------- a card, for whichever exercise idx is on
@@ -144,7 +144,7 @@ function freeRow(){ return isFree() ? countdown('Timer', 'hideFree(true)', 'more
 function countdown(name, shut, more, pick){
   const over = restOver(), total = timer.total, fresh = !timer.running && timer.remaining === total, free = timer.mode === 'free';
   const b1 = (text, call, attrs = '') => `<button${attrs} onclick="${call}">${text}</button>`, steps = [-15, -5, 5, 15], end = free ? fresh || over ? '' : 'Stop' : over ? 'Close' : 'Skip';
-  return `<div class="rest-top">${ring(over ? 'Go' : clock(timeLeft()))}<div><div class="rest-h"><h3>${over ? free ? 'Time is up' : 'Rest over' : timer.running || free && fresh ? name : 'Paused'}</h3>${end ? `<button class="st-lk" aria-label="${{ Skip:'Skip the rest', Stop:'Stop the timer', Close:'Close the timer' }[end]}" onclick="${shut}">${end}</button>` : ''}${free ? `<button class="fp-x" aria-label="Shrink the timer" onclick="hideFree()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>` : ''}</div><p>of ${clock(total)}</p>
+  return `<div class="rest-top">${ring(clock(timeLeft()))}<div><div class="rest-h"><h3>${over ? free ? 'Time is up' : 'Rest over' : timer.running || free && fresh ? name : 'Paused'}</h3>${end ? `<button class="st-lk" aria-label="${{ Skip:'Skip the rest', Stop:'Stop the timer', Close:'Close the timer' }[end]}" onclick="${shut}">${end}</button>` : ''}${free ? `<button class="fp-x" aria-label="Shrink the timer" onclick="hideFree()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>` : ''}</div><p>of ${clock(total)}</p>
     <div class="rest-b">${over ? b1('Again', `${more}(timer.total)`) : free && fresh ? b1('Start', 'toggleTimer()') : b1(timer.running ? 'Pause' : 'Resume', 'toggleTimer()') + b1('Restart', `${more}(timer.total)`)}</div></div></div>
     <div class="rest-b">${steps.map(d => b1((d < 0 ? '&minus;' : '+') + Math.abs(d), over ? `${more}(${d})` : `adjustTimer(${d})`, ` aria-label="${Math.abs(d)} seconds ${d < 0 ? 'less' : 'more'}"${over && d < 0 ? ' disabled' : ''}`)).join('')}</div>
     <div class="rest-b">${RESTS.map(s => b1(s < 60 ? s + 's' : clock(s), `${pick}(${s})`, ` aria-label="${name} for ${s} seconds" aria-pressed="${s === total}"`)).join('')}</div>`;
