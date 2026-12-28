@@ -2,7 +2,7 @@
 // change, the ones to come say what's planned. A set in the draft is { w, r, rir, ok, skip }: ok once I've said it's done (skip: from sessions started when a set could be skipped), rir 0-5 or
 // 'felt' (barely felt it, saved as sets.felt), w in kg. The card around it is session-cards.js; the weights to try come from start-weights.js.
 /* global esc, cur, idx, list, activeEx, exKey, setsFor, setPlan, parseHold, num, fmtW, boxW, fromBox, unitOf, loadOf, LOADS, LB, EXERCISES, BANDS, lastSets, suggestion, findWeight, lbText, saveState,
-   setVal, setN, addSet, removeSet, setUnit, askAboutEx, holdLeft, startRest, onward, nextCard, endHere, refreshCard, dropTimer, lastDone, restSlot, preview */
+   setVal, setN, addSet, removeSet, setUnit, askAboutEx, holdLeft, startRest, onward, nextCard, endHere, refreshCard, dropTimer, lastDone, restSlot, resting, restOver, preview */
 let editSet = null, setErr = '';                        // the done set I've opened again ({ id, i }), and what's missing from the one I tried to finish
 const FELT = 'felt', filled = v => String(v ?? '').trim() !== '';
 const openSet = ex => { const s = setsFor(ex); return editSet?.id === ex.id && s[editSet.i]?.ok ? editSet.i : cur.checked[ex.id] === true ? -1 : s.findIndex(x => !x.ok); };
@@ -62,11 +62,11 @@ function setForm(ex, i, u){
 function setList(ex){
   const sets = setsFor(ex), at = openSet(ex), u = cardUnit(ex), T = inUnit(u);
   const quiet = at < 0 && !sets.some(s => s.ok);      // finished with Done and no sets written down
-  // the rest goes under the set I just did, or the last one done
-  const just = lastDone?.id === ex.id && sets[lastDone.i]?.ok ? lastDone.i : sets.findLastIndex(s => s.ok);
+  // the rest is part of the set I just did (or the last one done): above the line that ends it
+  const just = lastDone?.id === ex.id && sets[lastDone.i] && (sets[lastDone.i].ok || resting(ex)) ? lastDone.i : sets.findLastIndex(s => s.ok);
   const line = (s, i) => i === at ? setForm(ex, i, u) : s.ok ? `<div class="st-row">${tickBox(i, true, `undoSet(${i})`)}<button class="st-line" aria-label="Change set ${i + 1}" onclick="reopenSet(${i})"><b>Set ${i + 1}</b><span>${esc(setLine(ex, s, u))}</span></button></div>`
     : at < 0 ? '' : `<div class="st-row">${tickBox(i, false)}<div class="st-line later"><b>Set ${i + 1}</b><span data-set="${i}">${esc(T(nextLine(ex, i, u)))}</span></div></div>`;
-  const lines = quiet ? '<div class="st-line"><b>Done, no sets written down</b></div>' : (just < 0 ? restSlot() : '') + sets.map((s, i) => line(s, i) + (i === just ? restSlot() : '')).join('');
+  const lines = quiet ? '<div class="st-line"><b>Done, no sets written down</b></div>' : (just < 0 ? restSlot() : '') + sets.map((s, i) => i === just ? `<div class="st-set">${line(s, i)}${restSlot()}</div>` : line(s, i)).join('');
   const f = at < 0 && !quiet ? findWeight(ex, u) : null, left = sets.some(s => !s.ok);
   return `<div class="st">${lines}</div>${quiet ? '' : `<div class="st-tools"><button onclick="addSet()">+ Set</button><button onclick="removeSet()"${sets.length > 1 && left && at >= 0 ? '' : ' disabled'}>&minus; Set</button></div>`}
     ${f?.over ? `<div class="xc-note"><b>Next time: ${esc(f.say)}</b><p>${esc(T(f.text))}</p></div>` : ''}`;
@@ -95,10 +95,11 @@ function setDone(){
   s.ok = true; s.skip = false; editSet = null; setErr = '';
   if(was){ saveState(); return refreshCard(); }
   settleSets(ex); saveState(); if(nextCard() < 0 && cur.mode === 'plan') return endHere();
-  startRest(i); refreshCard();
+  if(!(lastDone?.id === ex.id && lastDone.i >= i && resting(ex) && !restOver())) startRest(i); refreshCard();
 }
 // Ticking the exercise off (markDone): a set I'd filled in counts; the ones I didn't do are left out, and come back if I untick it
 function finishSets(){ const ex = activeEx(), s = setsFor(ex)[openSet(ex)]; if(s && !s.ok && num(s.r) > 0){ keepW(ex, s); s.ok = true; } editSet = null; setErr = ''; }
 // Every set done: the exercise counts as done
 function settleSets(ex){ const sets = setsFor(ex); if(sets.every(s => s.ok)) cur.checked[ex.id] = sets.some(s => !s.skip); else delete cur.checked[ex.id]; }
-function undoSet(i){ const ex = activeEx(), s = setsFor(ex)[i]; if(!s) return; s.ok = s.skip = false; delete cur.checked[ex.id]; editSet = null; setErr = ''; dropTimer(); saveState(); refreshCard(); }
+// Unticking a set leaves the rest running: it's the set I'm correcting, not the rest. Ticking it again carries on with the same rest
+function undoSet(i){ const ex = activeEx(), s = setsFor(ex)[i]; if(!s) return; s.ok = s.skip = false; delete cur.checked[ex.id]; editSet = null; setErr = ''; saveState(); refreshCard(); }

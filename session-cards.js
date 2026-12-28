@@ -27,6 +27,7 @@ const canRest = (b, ex) => !b.activity && !isOut(b) && (b.log || timerInfo(ex).m
 const holdLen = ex => timerLen[timerKey(ex)] || parseHold(ex.detail), sidesOf = ex => /each (side|leg|arm)/i.test(ex.detail || '') ? 2 : 1;
 function dropTimer(mode){ if(mode && timer.mode !== mode) return; stopTick(); Object.assign(timer, { running:false, key:'', remaining:0, total:0 }); storeTimer(); }
 function startRest(i){ const ex = activeEx(); if(i != null) lastDone = { id:ex.id, i }; resetTimer(restOf(ex), 'rest', ex.name); toggleTimer(); }
+function skipRest(){ dropTimer(); refreshFoot(); }
 function moreRest(s){ resetTimer(s, 'rest', activeEx().name); toggleTimer(); }
 function holdGo(){ const ex = activeEx(); if(!mine(ex, 'hold')) resetTimer(holdLen(ex), 'hold', ex.name); toggleTimer(); }
 function holdAdd(d){ const ex = activeEx(); if(mine(ex, 'hold')) return adjustTimer(d); timerLen[timerKey(ex)] = Math.max(5, holdLen(ex) + d); refreshHold(); }
@@ -84,7 +85,7 @@ const row = (main, call, alt, altCall) => `<div class="xf-row">${alt ? `<button 
 // The rest, in its place under the set I just did (empty until one starts). It's looked for again whenever the timer changes, so the sets aren't redrawn
 function restRow(){
   const b = list()[idx], ex = activeEx(); if(!canRest(b, ex) || !resting(ex)) return ''; const over = restOver();
-  return `<b data-rest>${over ? 'Rest over' : 'Rest ' + clock(timeLeft())}</b><div class="xt-ctl">${over ? '<button onclick="moreRest(30)">+30 sec</button><button onclick="moreRest(60)">+1 min</button>' : `<button aria-label="15 seconds less" onclick="adjustTimer(-15)">&minus;15</button><button onclick="toggleTimer()">${timer.running ? 'Pause' : 'Resume'}</button><button aria-label="15 seconds more" onclick="adjustTimer(15)">+15</button>`}</div>`;
+  return `<b data-rest>${over ? 'Rest over' : 'Rest ' + clock(timeLeft())}</b><div class="xt-ctl">${over ? '<button onclick="moreRest(30)">+30 sec</button><button onclick="moreRest(60)">+1 min</button>' : `<button aria-label="15 seconds less" onclick="adjustTimer(-15)">&minus;15</button><button onclick="toggleTimer()">${timer.running ? 'Pause' : 'Resume'}</button><button aria-label="15 seconds more" onclick="adjustTimer(15)">+15</button><button class="skip" aria-label="Skip the rest" onclick="skipRest()">Skip</button>`}</div>`;
 }
 const restSlot = () => `<div class="rest" role="group" aria-label="Rest timer">${restRow()}</div>`;
 // The end of the card: the tick for the whole exercise, and what else I can do. Only finishing an activity is fixed to the bottom edge (.xf)
