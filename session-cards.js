@@ -72,7 +72,7 @@ function cardHold(){
   const b = list()[idx], ex = activeEx(); if(isOut(b) || !isHold(ex) || handled(b)) return '';
   const on = mine(ex, 'hold'), total = on ? timer.total : holdLen(ex), left = on ? timeLeft() : total, part = on && left < total, two = sidesOf(ex) === 2, side = on && timer.side === 2 ? 2 : 1;
   const title = on && timer.running ? 'Hold' : on && side === 2 && !part ? 'Swap sides' : total >= 120 && total % 60 === 0 ? `${total / 60} minutes` : `Hold for ${total} sec`, sub = on && (timer.running || side === 2) ? two ? `side ${side} of 2` : '' : part ? 'paused' : two ? 'each side' : '';
-  return `${ring(clock(left))}<div><h3>${title}</h3><p>${sub}</p><div class="xt-ctl"><button aria-label="5 seconds less" onclick="holdAdd(-5)">&minus;5</button><button onclick="holdGo()">${on && timer.running ? 'Pause' : part ? 'Carry on' : side === 2 ? 'Side 2' : 'Start'}</button><button aria-label="5 seconds more" onclick="holdAdd(5)">+5</button></div></div>`;
+  return `${ring(clock(left))}<div><h3>${title}</h3><p>${sub}</p><div class="xt-ctl"><button aria-label="5 seconds less" onclick="holdAdd(-5)">&minus;5</button><button onclick="holdGo()">${on && timer.running ? 'Pause' : part ? 'Resume' : side === 2 ? 'Side 2' : 'Start'}</button><button aria-label="5 seconds more" onclick="holdAdd(5)">+5</button></div></div>`;
 }
 function cardGuide(key){
   const b = list()[idx], ex = activeEx(), u = cardUnit(ex), T = inUnit(u); if(isOut(b)) return '<div class="xc-note"><b>Left out for today</b><p>The coach will look at it after your session.</p></div>';
@@ -91,22 +91,22 @@ function upNext(){
   const say = () => { const ex = activeEx(), at = ex.log ? openSet(ex) : -1, u = cardUnit(ex); return at < 0 ? '' : inUnit(u)(nextLine(ex, at, u)); };
   if(!handled(list()[idx])) return say(); const n = nextCard(); return n < 0 ? 'the end' : onCard(n, () => [activeEx().name, say()].filter(Boolean).join(', '));
 }
-function goLabel(){ const b = list()[idx], ex = activeEx(), n = nextCard(); return !handled(b) ? ex.log ? `Go: set ${openSet(ex) + 1}` : 'Go' : n < 0 ? 'Carry on' : `Go: ${esc(onCard(n, () => activeEx().name))}`; }
+function goLabel(){ const b = list()[idx], ex = activeEx(), n = nextCard(); return !handled(b) ? ex.log ? `Go: set ${openSet(ex) + 1}` : 'Go' : n < 0 ? 'Next' : `Go: ${esc(onCard(n, () => activeEx().name))}`; }
 // What I can do next: text at the end of the card. Only a rest that's open, and finishing an activity, stay fixed at its bottom edge (.xf)
 function cardFoot(){
   const b = list()[idx], ex = activeEx(), done = handled(b), r = canRest(b, ex) && resting(ex);
   if(r && !timer.hid && !editing(ex)){
     const over = restOver(), undo = ex.log && lastDone?.id === ex.id && setsFor(ex)[lastDone.i]?.ok ? `<button class="st-lk" onclick="undoSet(${lastDone.i})">Undo set ${lastDone.i + 1}</button>` : '<span></span>', next = upNext();
     return `<section class="rest" aria-label="Rest timer"><div class="rest-top">${undo}<button class="st-lk" onclick="hideRest()">Hide timer</button></div><div class="xt-row">${ring(over ? 'Go' : clock(timeLeft()))}<div><h3 role="status">${over ? 'Rest over' : 'Rest'}</h3>${next ? `<p>Next: ${esc(next)}</p>` : ''}
-      <div class="xt-ctl">${over ? '<button onclick="moreRest(30)">+30 sec</button><button onclick="moreRest(60)">+1 min</button>' : `<button aria-label="15 seconds less" onclick="adjustTimer(-15)">&minus;15</button><button onclick="toggleTimer()">${timer.running ? 'Pause' : 'Carry on'}</button><button aria-label="15 seconds more" onclick="adjustTimer(15)">+15</button>`}</div></div></div>
+      <div class="xt-ctl">${over ? '<button onclick="moreRest(30)">+30 sec</button><button onclick="moreRest(60)">+1 min</button>' : `<button aria-label="15 seconds less" onclick="adjustTimer(-15)">&minus;15</button><button onclick="toggleTimer()">${timer.running ? 'Pause' : 'Resume'}</button><button aria-label="15 seconds more" onclick="adjustTimer(15)">+15</button>`}</div></div></div>
       ${row(goLabel(), 'goOn()')}</section>`;
   }
   // the rest timer when it isn't open: one link beside the others, showing the time left while it counts
   const mini = !editing(ex) && (r || !done && canRest(b, ex)) ? `<button class="xf-rest" aria-label="${r ? 'Show' : 'Start'} rest timer" onclick="openRest()">${CLOCK_ICON}<span${r ? ' data-rest' : ''}>${r ? restOver() ? 'Rest over' : 'Rest ' + clock(timeLeft()) : 'Rest ' + clock(restOf(ex))}</span></button>` : '';
   const foot = (main, call, alt, altCall) => `<div class="xl-row">${mini}${alt ? `<button onclick="${altCall}">${alt}</button>` : ''}<button class="go" onclick="${call}">${TICK_ICON}${main}</button></div>`;
   if(editing(ex)) return foot(`Save set ${editSet.i + 1}`, 'setDone()', 'Cancel', 'closeSet()');
-  if(isOut(b)) return foot('Carry on', 'onward()', 'Put it back in', 'resetSwap()');
-  if(done) return foot('Carry on', 'onward()', ...(ex.log ? [] : ['Do it again', 'redo()']));
+  if(isOut(b)) return foot('Next', 'onward()', 'Put it back in', 'resetSwap()');
+  if(done) return foot('Next', 'onward()', ...(ex.log ? [] : ['Do it again', 'redo()']));
   if(b.activity && list().every(x => x === b || handled(x))) return row('Finish &amp; save', 'finishSession()');
   return ex.log ? foot('Set done', 'setDone()', 'Skip set', 'skipSet()') : b.activity ? foot('Done', 'tickOff()') : foot('Done', 'tickOff()', 'Skip', 'tickOff(true)');
 }
