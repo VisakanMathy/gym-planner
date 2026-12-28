@@ -2,7 +2,7 @@
 // card; what to do next is text at the end of it, and the rest timer is its bottom edge. Looking through a session in Build uses the older card (renderSlide, app.js). The sets are set-card.js.
 // There's one timer at a time (app.js) and it belongs to the card it was started on: it keeps counting when I look at another one.
 /* global esc, cur, preview, view:writable, idx:writable, list, activeEx, exKey, setsFor, saveState, setTabs, sessTitle, howTo, videoView, cueList, STAGE_LABEL, timer, timerKey, timerLen, timerInfo, parseHold, resetTimer, toggleTimer, adjustTimer,
-   timeLeft, startTick, stopTick, storeTimer, readTimer, toast, showPicker, removeItem, wholeSession, finishSession, discardSession, fmtMins, suggestion, setList, setLine, openSet, cardUnit, inUnit, nextLine, isHold, setDone, closeSet, undoSet,
+   timeLeft, startTick, stopTick, storeTimer, readTimer, toast, showPicker, removeItem, wholeSession, finishSession, discardSession, fmtMins, suggestion, setList, setLine, openSet, cardUnit, inUnit, nextLine, isHold, setDone, finishSets, undoSet,
    editSet:writable, setErr:writable, resetSwap, openSwap, canSwap, SWAP_ICON, videoUrl, askAboutEx */
 const CHAT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg>';
 const TICK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
@@ -96,22 +96,20 @@ function goLabel(){ const b = list()[idx], ex = activeEx(), n = nextCard(); retu
 // What I can do next: text at the end of the card. Only a rest that's open, and finishing an activity, stay fixed at its bottom edge (.xf)
 function cardFoot(){
   const b = list()[idx], ex = activeEx(), done = handled(b), r = canRest(b, ex) && resting(ex);
-  if(r && !timer.hid && !editing(ex)){
+  if(r && !timer.hid){
     const over = restOver(), undo = ex.log && lastDone?.id === ex.id && setsFor(ex)[lastDone.i]?.ok ? `<button class="st-lk" onclick="undoSet(${lastDone.i})">Undo set ${lastDone.i + 1}</button>` : '<span></span>', next = upNext();
     return `<section class="rest" aria-label="Rest timer"><div class="rest-top">${undo}<button class="st-lk" onclick="hideRest()">Hide timer</button></div><div class="xt-row">${ring(over ? 'Go' : clock(timeLeft()))}<div><h3 role="status">${over ? 'Rest over' : 'Rest'}</h3>${next ? `<p>Next: ${esc(next)}</p>` : ''}
       <div class="xt-ctl">${over ? '<button onclick="moreRest(30)">+30 sec</button><button onclick="moreRest(60)">+1 min</button>' : `<button aria-label="15 seconds less" onclick="adjustTimer(-15)">&minus;15</button><button onclick="toggleTimer()">${timer.running ? 'Pause' : 'Resume'}</button><button aria-label="15 seconds more" onclick="adjustTimer(15)">+15</button>`}</div></div></div>
       ${row(goLabel(), 'goOn()')}</section>`;
   }
   // the rest timer when it isn't open: one link beside the others, showing the time left while it counts
-  const mini = !editing(ex) && (r || !done && canRest(b, ex)) ? `<button class="xf-rest" aria-label="${r ? 'Show' : 'Start'} rest timer" onclick="openRest()">${CLOCK_ICON}<span${r ? ' data-rest' : ''}>${r ? restOver() ? 'Rest over' : 'Rest ' + clock(timeLeft()) : 'Rest ' + clock(restOf(ex))}</span></button>` : '';
-  const foot = (main, call, alt, altCall) => `<div class="xl-row">${mini}${alt ? `<button onclick="${altCall}">${alt}</button>` : ''}<button class="go" onclick="${call}">${TICK_ICON}${main}</button></div>`;
-  if(editing(ex)) return foot(`Save set ${editSet.i + 1}`, 'setDone()', 'Cancel', 'closeSet()');
+  const mini = r || !done && canRest(b, ex) ? `<button class="xf-rest" aria-label="${r ? 'Show' : 'Start'} rest timer" onclick="openRest()">${CLOCK_ICON}<span${r ? ' data-rest' : ''}>${r ? restOver() ? 'Rest over' : 'Rest ' + clock(timeLeft()) : 'Rest ' + clock(restOf(ex))}</span></button>` : '';
+  const foot = (main, call, alt, altCall) => `<div class="xl-row">${mini}${alt ? `<button onclick="${altCall}">${alt}</button>` : ''}<button class="go" onclick="${call}">${main === 'Done' ? TICK_ICON : ''}${main}</button></div>`;
   if(isOut(b)) return foot('Next', 'onward()', 'Put it back in', 'resetSwap()');
   if(done) return foot('Next', 'onward()', ...(ex.log ? [] : ['Do it again', 'redo()']));
   if(b.activity && list().every(x => x === b || handled(x))) return row('Finish &amp; save', 'finishSession()');
-  return ex.log ? foot('Set done', 'setDone()') : b.activity ? foot('Done', 'tickOff()') : foot('Done', 'tickOff()', 'Skip', 'tickOff(true)');
+  return ex.log ? foot('Done', 'finishSets()') : b.activity ? foot('Done', 'tickOff()') : foot('Done', 'tickOff()', 'Skip', 'tickOff(true)');
 }
-const editing = ex => editSet?.id === ex.id && !!setsFor(ex)[editSet.i]?.ok;
 // Warm-ups and the activity itself: done or skipped as a whole
 function tickOff(skip){ const id = list()[idx].id; if(skip) (cur.skips = cur.skips || {})[id] = true; else cur.checked[id] = true; saveState(); if(mine(activeEx(), 'hold')) dropTimer(); onward(); }
 function redo(){ const id = list()[idx].id; delete cur.checked[id]; if(cur.skips) delete cur.skips[id]; saveState(); refreshCard(); }

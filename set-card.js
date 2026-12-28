@@ -2,7 +2,7 @@
 // change, the ones to come say what's planned. A set in the draft is { w, r, rir, ok, skip }: ok once I've said it's done (skip: from sessions started when a set could be skipped), rir 0-5 or
 // 'felt' (barely felt it, saved as sets.felt), w in kg. The card around it is session-cards.js; the weights to try come from start-weights.js.
 /* global esc, cur, idx, list, activeEx, exKey, setsFor, setPlan, parseHold, num, fmtW, boxW, fromBox, unitOf, loadOf, LOADS, LB, EXERCISES, BANDS, lastSets, suggestion, findWeight, lbText, saveState,
-   setVal, setN, addSet, removeSet, setUnit, askAboutEx, holdLeft, startRest, onward, nextCard, endHere, refreshCard, dropTimer, upNext, preview */
+   setVal, setN, addSet, removeSet, setUnit, askAboutEx, holdLeft, startRest, onward, nextCard, endHere, refreshCard, dropTimer, redo, TICK_ICON, upNext, preview */
 let editSet = null, setErr = '';                        // the done set I've opened again ({ id, i }), and what's missing from the one I tried to finish
 const FELT = 'felt', filled = v => String(v ?? '').trim() !== '';
 const openSet = ex => { const s = setsFor(ex); return editSet?.id === ex.id && s[editSet.i]?.ok ? editSet.i : cur.checked[ex.id] === true ? -1 : s.findIndex(x => !x.ok); };
@@ -55,16 +55,15 @@ function setForm(ex, i, u){
     : pickBox('st-r', 'Reps', numbers(1, 60, 1, sp.lo || 8, s.r), num(s.r), `chose(${i},'r',this.value)`)
       + pickBox('st-t', 'Could do more', [['', '–'], [FELT, 'Too light'], [5, '5+'], [4, 4], [3, 3], [2, 2], [1, 1], [0, 0]], s.rir, `chose(${i},'rir',this.value)`);
   return `<div class="st-now"><div class="st-h"><h3>Set ${i + 1} <small>${esc(T(repsText(ex)))}</small></h3>${lb}</div>${why ? `<p>${esc(T(why))}</p>` : ''}
-    <div class="st-f${hasW && !hold ? ' three' : ''}">${w}${f}</div><p class="st-err" id="st-err" role="alert">${esc(setErr)}</p></div>`;
+    <div class="st-f${hasW && !hold ? ' three' : ''}">${w}${f}</div><div class="st-end"><p class="st-err" id="st-err" role="alert">${esc(setErr)}</p>${s.ok ? `<button class="st-lk" onclick="closeSet()">Cancel</button>` : ''}<button class="st-ok" onclick="setDone()">${s.ok ? 'Save' : `${TICK_ICON}Set done`}</button></div></div>`;
 }
 function setList(ex){
   const sets = setsFor(ex), at = openSet(ex), u = cardUnit(ex), T = inUnit(u);
-  // a hold is timed at the top of the card, so its numbers only open when there's a weight, or the time needs putting in
-  const form = i => i === at && (!isHold(ex) || weighed(ex) || sets[i].ok || filled(sets[i].r) || setErr);
-  const lines = sets.map((s, i) => form(i) ? setForm(ex, i, u) : s.ok ? `<button class="st-line" aria-label="Change set ${i + 1}" onclick="reopenSet(${i})"><b>Set ${i + 1}</b><span>${esc(setLine(ex, s, u))}</span></button>`
-      : at < 0 ? '' : `<div class="st-line later${i === at ? ' cur' : ''}"><b>Set ${i + 1}</b><span data-set="${i}">${esc(T(nextLine(ex, i, u)))}</span></div>`).join('');
-  const f = at < 0 ? findWeight(ex, u) : null, left = sets.some(s => !s.ok);
-  return `<div class="st">${lines}</div><div class="st-tools"><button onclick="addSet()">+ Set</button><button onclick="removeSet()"${sets.length > 1 && left ? '' : ' disabled'}>&minus; Set</button></div>
+  const quiet = at < 0 && !sets.some(s => s.ok);      // finished with Done and no sets written down
+  const lines = quiet ? '<div class="st-line"><b>Done, no sets written down</b><button class="st-lk" onclick="redo()">Undo</button></div>' : sets.map((s, i) => i === at ? setForm(ex, i, u) : s.ok ? `<button class="st-line" aria-label="Change set ${i + 1}" onclick="reopenSet(${i})"><b>Set ${i + 1}</b><span>${esc(setLine(ex, s, u))}</span></button>`
+      : at < 0 ? '' : `<div class="st-line later"><b>Set ${i + 1}</b><span data-set="${i}">${esc(T(nextLine(ex, i, u)))}</span></div>`).join('');
+  const f = at < 0 && !quiet ? findWeight(ex, u) : null, left = sets.some(s => !s.ok);
+  return `<div class="st">${lines}</div>${quiet ? '' : `<div class="st-tools"><button onclick="addSet()">+ Set</button><button onclick="removeSet()"${sets.length > 1 && left ? '' : ' disabled'}>&minus; Set</button></div>`}
     ${f?.over ? `<div class="xc-note"><b>Next time: ${esc(f.say)}</b><p>${esc(T(f.text))}</p></div>` : ''}`;
 }
 
@@ -92,6 +91,12 @@ function setDone(){
   if(was){ settleSets(ex); saveState(); return refreshCard(); }
   settleSets(ex); saveState(); if(nextCard() < 0 && cur.mode === 'plan') return endHere();
   startRest(i); refreshCard();
+}
+// Done with the exercise: a set I'd filled in counts, the ones I didn't do go, and it's on to the next. With none done it's still down as done, without numbers
+function finishSets(){
+  const ex = activeEx(), sets = setsFor(ex), s = sets[openSet(ex)]; if(s && !s.ok && num(s.r) > 0){ keepW(ex, s); s.ok = true; }
+  if(sets.some(x => x.ok)) sets.splice(0, sets.length, ...sets.filter(x => x.ok));
+  cur.checked[ex.id] = true; editSet = null; setErr = ''; dropTimer('hold'); saveState(); onward();
 }
 // Every set done: the exercise counts as done
 function settleSets(ex){ const sets = setsFor(ex); if(sets.every(s => s.ok)) cur.checked[ex.id] = sets.some(s => !s.skip); else delete cur.checked[ex.id]; }
