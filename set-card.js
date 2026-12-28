@@ -52,7 +52,7 @@ function setForm(ex, i, u){
   const why = s.ok ? '' : p.why, unit = T(load?.unit || 'kg').replace(/^kg\b/, u);
   const w = !hasW ? '' : isBand(ex) ? pickBox('st-w', 'Band', [['', '–'], ...BANDS.map(b => [bandKg(b), bandName(bandKg(b))])], num(filled(s.w) ? s.w : p.kg), `chose(${i},'w',this.value)`)
     : `<label>${esc(unit)}<input id="st-w" inputmode="decimal" autocomplete="off" value="${esc(boxW(String(filled(s.w) ? s.w : p.kg ?? ''), u))}" onfocus="this.select()" oninput="typeW(${i},this.value)" onkeydown="if(event.key==='Enter') this.blur()"></label>`;
-  const f = hold ? pickBox('st-r', 'Seconds', numbers(5, 300, 5, parseHold(ex.detail), s.r), num(s.r), `chose(${i},'r',this.value)`)
+  const f = hold ? `<label>Seconds<input id="st-r" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="–" value="${esc(s.r ?? '')}" onfocus="this.select()" oninput="this.value=this.value.replace(/\\D/g,'');chose(${i},'r',this.value)" onkeydown="if(event.key==='Enter') this.blur()"></label>`
     : pickBox('st-r', 'Reps', numbers(1, 60, 1, sp.lo || 8, s.r), num(s.r), `chose(${i},'r',this.value)`)
       + pickBox('st-t', 'Could do more', [['', '–'], [FELT, 'Too light'], [5, '5+'], [4, 4], [3, 3], [2, 2], [1, 1], [0, 0]], s.rir, `chose(${i},'rir',this.value)`);
   return `<div class="st-now"><div class="st-h">${tickBox(i, s.ok, s.ok ? `undoSet(${i})` : 'setDone()', 'st-k')}<h3>Set ${i + 1} <small>${esc(T(repsText(ex)))}</small></h3></div>${why ? `<p>${esc(T(why))}</p>` : ''}${hold && !s.ok ? holdSlot() : ''}
@@ -82,7 +82,7 @@ function closeSet(){ editSet = null; setErr = ''; refreshCard(); }
 // what's still missing from a set, and the box it goes in
 function lacking(ex, s, find){
   const hold = isHold(ex);
-  return !(num(s.r) > 0) ? [hold ? 'Start the hold, or choose how many seconds you held it.' : 'Choose how many reps you did.', 'st-r']
+  return !(num(s.r) > 0) ? [hold ? 'Start the hold, or type how many seconds you held it.' : 'Choose how many reps you did.', 'st-r']
     : find && !filled(s.w) && loadOf(ex) !== LOADS.bag ? ['Put in the weight you used.', 'st-w']
     : find && !hold && !filled(s.rir) ? ['Choose how many more you could have done, so the next weight suits you.', 'st-t'] : null;
 }
