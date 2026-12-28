@@ -26,10 +26,44 @@ const resting = ex => mine(ex, 'rest') && !!timer.on, restOver = () => !timer.ru
 const restOf = ex => { const t = timerInfo(ex); return timerLen[timerKey(ex) + '|rest'] || (t.mode === 'rest' ? t.seconds : ex.rest || 60); };
 const canRest = (b, ex) => !b.activity && !isOut(b) && (b.log || timerInfo(ex).mode === 'rest');
 const holdLen = ex => timerLen[timerKey(ex)] || parseHold(ex.detail), sidesOf = ex => /each (side|leg|arm)/i.test(ex.detail || '') ? 2 : 1;
-function dropTimer(mode){ if(mode && timer.mode !== mode) return; stopTick(); Object.assign(timer, { running:false, key:'', remaining:0, total:0, on:false }); storeTimer(); }
+function dropTimer(mode){ if(mode && timer.mode !== mode) return; stopTick(); Object.assign(timer, { running:false, key:'', remaining:0, total:0, on:false }); storeTimer(); refreshFree(); }
 function startRest(i){ const ex = activeEx(); if(i != null) lastDone = { id:ex.id, i }; moreRest(restOf(ex)); }
-function openFree(){ resetTimer(timerLen.free || 60, 'free', 'Timer'); timer.on = true; storeTimer(); refreshHold(); refreshFoot(); $deck('.free')?.scrollIntoView({ block:'nearest' }); }
-function moreFree(s){ resetTimer(s, 'free', 'Timer'); timer.on = true; toggleTimer(); }
+// My own timer: a tiny clock in the bottom corner. Once it's going it comes loose as a bubble that floats over every tab, can be dragged, and opens into the full timer
+let freeUp = false, freeAt = null;      // freeAt: where I dragged it
+function floatBox(){
+  let f = document.getElementById('ft'); if(f) return f; f = document.createElement('div'); f.id = 'ft';
+  f.innerHTML = '<button class="fb"></button><div class="fp rest" role="group" aria-label="Timer"></div>'; document.body.append(f); const b = f.firstChild; let at = null;
+  b.onpointerdown = e => { const q = b.getBoundingClientRect(); at = { x:e.clientX - q.x, y:e.clientY - q.y, sx:e.clientX, sy:e.clientY, moved:false }; b.setPointerCapture(e.pointerId); };
+  b.onpointermove = e => { if(!at || !at.moved && Math.hypot(e.clientX - at.sx, e.clientY - at.sy) < 6) return; at.moved = true; freeAt = { x:e.clientX - at.x, y:e.clientY - at.y }; placeFree(); };
+  b.onpointerup = b.onpointercancel = () => { if(!at) return; const m = at.moved; at = null; if(!m) return; const was = b.getBoundingClientRect(); freeAt.x = was.x + was.width / 2 < innerWidth / 2 ? 0 : innerWidth; placeFree(); if(!calm()) b.animate([{ transform:`translateX(${was.x - b.getBoundingClientRect().x}px)` }, { transform:'none' }], { duration:200, easing:'ease-out' }); b.dataset.moved = 1; setTimeout(() => delete b.dataset.moved); };
+  b.onclick = () => { if(!b.dataset.moved) openFree(); }; addEventListener('resize', placeFree); return f;
+}
+function placeFree(){
+  const b = document.querySelector('.fb'), nav = document.getElementById('btn-home').parentElement.getBoundingClientRect().top, w = document.querySelector('.fw')?.getBoundingClientRect(); if(!b) return;
+  const p = freeAt || (w ? { x:w.right - 60, y:w.bottom - 62 } : { x:innerWidth, y:nav - 72 }), keep = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
+  b.style.left = keep(p.x, 8, innerWidth - 56) + 'px'; b.style.top = keep(p.y, 8, nav - 56) + 'px'; b.nextSibling.style.bottom = innerHeight - nav + 10 + 'px';
+}
+// the panel grows out of the clock, and shrinks back into it
+function growFree(p, back){
+  const b = document.querySelector('.fb'), q = p.getBoundingClientRect(), x = parseFloat(b.style.left) + 24, y = parseFloat(b.style.top) + 24, from = { transform:`translate(${x - q.x - q.width / 2}px,${y - q.y - q.height / 2}px) scale(.12)`, opacity:0 }, to = { transform:'none', opacity:1 };
+  return p.animate(back ? [to, from] : [from, to], { duration:back ? 180 : 260, easing:back ? 'ease-in' : 'cubic-bezier(.2,.8,.3,1)', fill:back ? 'forwards' : 'none' });
+}
+function openFree(){ if(!isFree()){ resetTimer(timerLen.free || 60, 'free', 'Timer'); Object.assign(timer, { on:true, key:'free' }); storeTimer(); } freeUp = true; freshen(); const p = document.querySelector('.fp'); p.querySelector('.rest-b button')?.focus({ preventScroll:true }); if(!calm()) growFree(p); }
+function hideFree(stop){
+  const p = document.querySelector('.fp'), end = () => { freeUp = false; if(isFree() && (stop || !timer.running && (timer.remaining <= 0 || timer.remaining === timer.total))) dropTimer(); freshen(); };
+  if(calm()) return end(); p.inert = true; const a = growFree(p, true); a.onfinish = () => { end(); p.inert = false; a.cancel(); };
+}
+const freshen = () => { if(view === 'workout' && cur && !isEnding()){ refreshHold(); refreshFoot(); } refreshFree(); };
+function refreshFree(){
+  const c = document.querySelector('.fc'), on = isFree() && !!cur && !preview; if(!on && !document.getElementById('ft')) { if(c) c.hidden = busyCard(); return; }
+  const f = floatBox(), [b, p] = f.children, up = on && freeUp; if(c) c.hidden = on || busyCard();
+  b.hidden = !on || up; p.hidden = !up; p.innerHTML = up ? freeRow() : ''; if(on && !b.innerHTML) b.innerHTML = `${ringSvg}<b data-clock></b>`;
+  b.classList.toggle('up', on && restOver()); b.setAttribute('aria-label', restOver() ? 'Timer, time is up' : timer.running ? 'Timer, running' : 'Timer, paused'); placeFree(); if(on) paintFree();
+}
+// the card's own timer is going, or Finish is in the corner
+const busyCard = () => timer.running && (mine(activeEx(), 'rest') || mine(activeEx(), 'hold')) || !!$deck('.xf')?.innerHTML;
+function paintFree(){ const left = timeLeft(), at = timer.total ? left / timer.total : 0; document.querySelectorAll('.fb, .fp [data-ring]').forEach(x => { const t = x.querySelector('[data-clock]'), g = x.querySelector('.fg'); if(!t) return; t.textContent = left ? clock(left) : 'Go'; g.style.strokeDashoffset = 339.3 * (1 - at); g.style.opacity = left ? 1 : 0; }); }
+function moreFree(s){ const up = freeUp; resetTimer(s, 'free', 'Timer'); Object.assign(timer, { on:true, key:'free' }); freeUp = up; toggleTimer(); }
 function freeFor(s){ if(!restOver()) return adjustTimer(s - timer.total); timerLen.free = s; moreFree(s); }
 function skipRest(){ dropTimer(); refreshFoot(); }
 function moreRest(s){ resetTimer(s, 'rest', activeEx().name); timer.on = true; toggleTimer(); }
@@ -59,14 +93,16 @@ function holdOver(){
 function deckTimer(done){
   const ex = cur && list()[idx] && activeEx();
   if(done && timer.mode === 'rest' && !(view === 'workout' && ex && timer.key === timerKey(ex))) toast('Rest over: ' + timer.label);
-  if(done && timer.mode === 'free' && view !== 'workout') toast('Time is up');
+  if(done && isFree() && !freeUp) toast('Time is up');
+  if(isFree()){ const look = timerLook(); if(look !== freeLook){ freeLook = look; refreshFree(); } else paintFree(); }
   if(view !== 'workout' || !ex || !$deck('.xf')) return;
   if(timerLook() !== deckState){ refreshHold(); refreshFoot(); } else paintTimer();
 }
+let freeLook = '';
 const timerLook = () => [timer.key, timer.mode, timer.running, timer.remaining <= 0, timer.total, timer.side].join();
 function paintTimer(){
   const left = timeLeft(), at = timer.total ? left / timer.total : 0;
-  const x = $deck(({ rest:'.rest:not(.free)', free:'.free' }[timer.mode] || '.xt') + ' [data-ring]'); if(!x || !mine(activeEx(), timer.mode)) return;
+  const x = $deck((timer.mode === 'rest' ? '.rest' : '.xt') + ' [data-ring]'); if(!x || !mine(activeEx(), timer.mode)) return;
   x.querySelector('[data-clock]').textContent = left ? clock(left) : 'Go'; x.querySelector('.fg').style.strokeDashoffset = 339.3 * (1 - at); x.querySelector('.fg').style.opacity = left ? 1 : 0;
 }
 
@@ -103,24 +139,24 @@ function cardSets(){
 const row = (main, call, alt, altCall) => `<div class="xf-row">${alt ? `<button class="alt" onclick="${altCall}">${alt}</button>` : ''}<button class="pf-btn go" onclick="${call}">${main}</button></div>`;
 // The rest, in its place under the set I just did (empty until one starts). It's looked for again whenever the timer changes, so the sets aren't redrawn
 function restRow(){ const b = list()[idx], ex = activeEx(); return canRest(b, ex) && resting(ex) ? countdown('Rest', 'skipRest()', 'moreRest', 'restFor') : ''; }
-// My own timer, opened from the bottom of any card: nothing to do with a set, and it stays with me from card to card
-function freeRow(){ return isFree() ? countdown('Timer', 'skipRest()', 'moreFree', 'freeFor') : ''; }
+// My own timer, opened from the clock: nothing to do with a set, and it stays with me from card to card
+function freeRow(){ return isFree() ? countdown('Timer', 'hideFree(true)', 'moreFree', 'freeFor') : ''; }
 function countdown(name, shut, more, pick){
   const over = restOver(), total = timer.total, fresh = !timer.running && timer.remaining === total, free = timer.mode === 'free';
-  const b1 = (text, call, attrs = '') => `<button${attrs} onclick="${call}">${text}</button>`, steps = [-15, -5, 5, 15], end = over || free ? 'Close' : 'Skip';
-  return `<div class="rest-top">${ring(over ? 'Go' : clock(timeLeft()))}<div><div class="rest-h"><h3>${over ? free ? 'Time is up' : 'Rest over' : timer.running || free && fresh ? name : 'Paused'}</h3><button class="st-lk" aria-label="${end === 'Skip' ? 'Skip the rest' : 'Close the timer'}" onclick="${shut}">${end}</button></div><p>of ${clock(total)}</p>
+  const b1 = (text, call, attrs = '') => `<button${attrs} onclick="${call}">${text}</button>`, steps = [-15, -5, 5, 15], end = free ? fresh || over ? '' : 'Stop' : over ? 'Close' : 'Skip';
+  return `<div class="rest-top">${ring(over ? 'Go' : clock(timeLeft()))}<div><div class="rest-h"><h3>${over ? free ? 'Time is up' : 'Rest over' : timer.running || free && fresh ? name : 'Paused'}</h3>${end ? `<button class="st-lk" aria-label="${{ Skip:'Skip the rest', Stop:'Stop the timer', Close:'Close the timer' }[end]}" onclick="${shut}">${end}</button>` : ''}${free ? `<button class="fp-x" aria-label="Shrink the timer" onclick="hideFree()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>` : ''}</div><p>of ${clock(total)}</p>
     <div class="rest-b">${over ? b1('Again', `${more}(timer.total)`) : free && fresh ? b1('Start', 'toggleTimer()') : b1(timer.running ? 'Pause' : 'Resume', 'toggleTimer()') + b1('Restart', `${more}(timer.total)`)}</div></div></div>
     <div class="rest-b">${steps.map(d => b1((d < 0 ? '&minus;' : '+') + Math.abs(d), over ? `${more}(${d})` : `adjustTimer(${d})`, ` aria-label="${Math.abs(d)} seconds ${d < 0 ? 'less' : 'more'}"${over && d < 0 ? ' disabled' : ''}`)).join('')}</div>
     <div class="rest-b">${RESTS.map(s => b1(s < 60 ? s + 's' : clock(s), `${pick}(${s})`, ` aria-label="${name} for ${s} seconds" aria-pressed="${s === total}"`)).join('')}</div>`;
 }
 const restSlot = () => `<div class="rest" role="group" aria-label="Rest timer">${restRow()}</div>`;
-const freeSlot = () => `<div class="rest free" role="group" aria-label="Timer">${freeRow()}</div>`;
+const freeSlot = () => `<div class="fw"><button class="fc" aria-label="Timer" onclick="openFree()">${CLOCK_ICON}</button></div>`;
 // The end of the card: the tick for the whole exercise, and what else I can do. Only finishing an activity is fixed to the bottom edge (.xf)
 function cardFoot(){
   const b = list()[idx], ex = activeEx(), done = handled(b), on = done && !cur.skips?.[b.id];
   if(isOut(b)) return '<div class="xl-row"><button onclick="resetSwap()">Put it back in</button><button class="go" onclick="onward()">Next</button></div>';
   if(b.activity && !done && list().every(x => x === b || handled(x))) return row('Finish &amp; save', 'finishSession()');
-  const more = done ? '<button class="go" onclick="onward()">Next</button>' : (!b.activity && !isFree() && (ex.log || !isHold(ex)) && !(resting(ex) && !restOver()) && !(mine(ex, 'hold') && timer.running) ? `<button class="go" onclick="openFree()">${CLOCK_ICON}Timer</button>` : '') + (ex.log || b.activity ? '' : '<button onclick="tickOff(true)">Skip</button>');
+  const more = done ? '<button class="go" onclick="onward()">Next</button>' : (ex.log || b.activity ? '' : '<button onclick="tickOff(true)">Skip</button>');
   return `<div class="xl-row"><label class="done-toggle${on ? ' checked' : ''}"><input type="checkbox" ${on ? 'checked ' : ''}onchange="markDone(this.checked)"><span>${on ? 'Done' : 'Mark as done'}</span></label><div>${more}</div></div>`;
 }
 // The tick box: ticked, only the tick changes and then the next card comes; unticked, it's open again. Either way the box stays where I tapped it
@@ -142,7 +178,7 @@ function barHtml(){
     <button class="dk-cnt" aria-label="Exercise ${idx + 1} of ${l.length}, see them all" onclick="showCards()">${idx + 1} of ${l.length}</button><button class="dk-more" aria-label="More for this session" onclick="cardMenu()"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>`;
 }
 const inText = html => html.startsWith('<div class="xl-row"');
-const cardInner = key => { const f = cardFoot(); return `<div class="bd"><div class="xh">${cardHead()}</div><div class="xg">${cardGuide(key)}</div><div class="xs">${cardSets()}</div>${freeSlot()}<div class="xl">${inText(f) ? f : ''}</div></div><div class="xf">${inText(f) ? '' : f}</div>`; };
+const cardInner = key => { const f = cardFoot(); return `<div class="bd"><div class="xh">${cardHead()}</div><div class="xg">${cardGuide(key)}</div><div class="xs">${cardSets()}</div><div class="xl">${inText(f) ? f : ''}</div></div><div class="xf">${inText(f) ? '' : f}</div>`; };
 // the card before or after, drawn in full so what slides in is what I get; nothing in it can be tapped or plays
 function sideCard(i, where){
   const t = document.createElement('template'); t.innerHTML = `<div class="xc pk ${where}" inert aria-hidden="true">${onCard(i, () => cardInner('card-' + where))}</div>`;
@@ -156,7 +192,7 @@ function drawDeck(){
   if(deckFor !== cur.started_at){ deckFor = cur.started_at; deckAt = null; if(!idx){ const t = timer.key ? list().findIndex((b, i) => onCard(i, () => timerKey(activeEx())) === timer.key) : -1; idx = t >= 0 ? t : Math.max(0, nextCard()); } }
   const root = document.getElementById('root'), old = root.querySelector('.xc.now'), y = old?.querySelector('.bd').scrollTop || 0, from = deckAt, dx = letGo, b = list()[idx], end = isEnding(); letGo = 0;
   if(editSet && editSet.id !== b.id) editSet = null; if(from?.id !== b.id) setErr = '';
-  root.innerHTML = `<div class="dk"><div class="dk-bar">${barHtml()}</div><div class="deck"><div class="xc now">${end ? endHtml() : cardInner('card')}</div></div></div>`;
+  root.innerHTML = `<div class="dk"><div class="dk-bar">${barHtml()}</div><div class="deck"><div class="xc now">${end ? endHtml() : cardInner('card')}</div></div>${end ? '' : freeSlot()}</div>`; if(!end) refreshFree();
   const d = root.querySelector('.deck'), now = d.firstElementChild, same = from?.id === b.id && from.end === end; deckAt = { id:b.id, i:idx, end }; window.scrollTo(0, 0);
   if(!end){ if(idx) d.append(sideCard(idx - 1, 'l')); if(list()[idx + 1]) d.append(sideCard(idx + 1, 'r')); }
   if(same && old) now.querySelector('.bd').scrollTop = y;
@@ -174,7 +210,7 @@ function refreshCard(){
   const f = document.activeElement?.id; $deck('.xh').innerHTML = cardHead(); $deck('.xs').innerHTML = cardSets(); document.querySelector('.dk-bar').innerHTML = barHtml(); refreshHold(); refreshFoot(); if(f?.startsWith('st-')) document.getElementById(f)?.focus({ preventScroll:true });
 }
 function refreshHold(){ const x = $deck('.xt'); if(x) x.innerHTML = cardHold(); paintTimer(); }
-function refreshFoot(){ const x = $deck('.xf'); if(!x) return; const f = cardFoot(), l = $deck('.xl'), t = $deck('.rest:not(.free)'), o = $deck('.free'); if(o) o.innerHTML = freeRow(); x.innerHTML = inText(f) ? '' : f; if(l) l.innerHTML = inText(f) ? f : ''; if(t) t.innerHTML = restRow(); deckState = timerLook(); paintTimer(); }
+function refreshFoot(){ const x = $deck('.xf'); if(!x) return; const f = cardFoot(), l = $deck('.xl'), t = $deck('.rest'); x.innerHTML = inText(f) ? '' : f; if(l) l.innerHTML = inText(f) ? f : ''; if(t) t.innerHTML = restRow(); refreshFree(); deckState = timerLook(); paintTimer(); }
 
 // ---------------------------------------------------------------- moving between cards
 const holding = () => timer.running && mine(activeEx(), 'hold');      // no sliding away from a hold by accident

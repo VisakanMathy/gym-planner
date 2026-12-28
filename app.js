@@ -649,7 +649,8 @@ function howToInner(key){
 // ---------------------------------------------------------------- top bar
 function setTabs(active){
   drawOff(); document.body.classList.toggle('on-deck', active === 'workout');      // the open session's card fills the screen
-  if(active !== 'preview') endPreview();
+  if(active !== 'preview'){ endPreview(); if(cur && !timer.key){ readTimer(); if(timer.running) startTick(); } }
+  refreshFree();      // my own timer floats over every tab, but not a preview
   const bar = document.getElementById('tabs');
   if(cur && active !== 'preview' && active && active !== 'start'){
     const at = cur.started_at ? new Date(cur.started_at).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }) : '';
