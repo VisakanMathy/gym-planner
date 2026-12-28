@@ -581,7 +581,7 @@ function tick(){
   else updateTimerUI();
 }
 function startTick(){ stopTick(); timer.id = setInterval(tick, 250); }
-function resetTimer(secs, mode, label){ stopTick(); timer.running=false; timer.key=timerKey(activeEx()); timer.total=secs; timer.remaining=secs; timer.mode=mode; timer.label=label; Object.assign(timer, { side:1, first:null }); storeTimer(); updateTimerUI(); }
+function resetTimer(secs, mode, label){ stopTick(); timer.running=false; timer.key=timerKey(activeEx()); timer.total=secs; timer.remaining=secs; timer.mode=mode; timer.label=label; Object.assign(timer, { on:false, side:1, first:null }); storeTimer(); updateTimerUI(); }
 function toggleTimer(){
   if(timer.running){ timer.remaining=timeLeft(); stopTick(); timer.running=false; storeTimer(); updateTimerUI(); return; }
   if(timer.remaining<=0) timer.remaining=timer.total;
@@ -753,7 +753,7 @@ function renderSlide(){
 // After the phone reloads the page, the session's timer comes back from localStorage
 function readTimer(){ try { const t = JSON.parse(localStorage.getItem(TIMER_KEY) || 'null'); if(t && t.key && Date.now() - Math.max(t.savedAt||0, t.endsAt||0) < 3*3600e3) Object.assign(timer, t); } catch(e){} }
 // Each card of a preview starts its timer fresh
-function showCardTimer(ex){ const ti = timerInfo(ex); stopTick(); Object.assign(timer, { running:false, key:timerKey(ex), total:ti.seconds, remaining:ti.seconds, mode:ti.mode, label:ti.label }); updateTimerUI(); }
+function showCardTimer(ex){ const ti = timerInfo(ex); stopTick(); Object.assign(timer, { running:false, on:false, key:timerKey(ex), total:ti.seconds, remaining:ti.seconds, mode:ti.mode, label:ti.label }); updateTimerUI(); }
 
 // ---------------------------------------------------------------- the Plan tab: what's coming up and what I've done
 function fmtDay(iso){ return new Date(iso+'T12:00').toLocaleDateString(undefined,{weekday:'short', day:'numeric', month:'short'}); }

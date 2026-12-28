@@ -21,14 +21,17 @@ const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const ringSvg = '<svg viewBox="0 0 120 120" aria-hidden="true"><circle class="bg" cx="60" cy="60" r="54"/><circle class="fg" cx="60" cy="60" r="54"/></svg>';
 const ring = text => `<div class="xt-ring" data-ring>${ringSvg}<b data-clock>${text}</b></div>`;
 const mine = (ex, mode) => timer.key === timerKey(ex) && timer.mode === mode;
-const resting = ex => mine(ex, 'rest') && (timer.running || timer.remaining < timer.total), restOver = () => !timer.running && timer.remaining <= 0;
+const RESTS = [30, 60, 90, 120, 150];                 // the quick lengths, in seconds
+const resting = ex => mine(ex, 'rest') && !!timer.on, restOver = () => !timer.running && timer.remaining <= 0;
 const restOf = ex => { const t = timerInfo(ex); return timerLen[timerKey(ex) + '|rest'] || (t.mode === 'rest' ? t.seconds : ex.rest || 60); };
 const canRest = (b, ex) => !b.activity && !isOut(b) && (b.log || timerInfo(ex).mode === 'rest');
 const holdLen = ex => timerLen[timerKey(ex)] || parseHold(ex.detail), sidesOf = ex => /each (side|leg|arm)/i.test(ex.detail || '') ? 2 : 1;
-function dropTimer(mode){ if(mode && timer.mode !== mode) return; stopTick(); Object.assign(timer, { running:false, key:'', remaining:0, total:0 }); storeTimer(); }
-function startRest(i){ const ex = activeEx(); if(i != null) lastDone = { id:ex.id, i }; resetTimer(restOf(ex), 'rest', ex.name); toggleTimer(); }
+function dropTimer(mode){ if(mode && timer.mode !== mode) return; stopTick(); Object.assign(timer, { running:false, key:'', remaining:0, total:0, on:false }); storeTimer(); }
+function startRest(i){ const ex = activeEx(); if(i != null) lastDone = { id:ex.id, i }; moreRest(restOf(ex)); }
 function skipRest(){ dropTimer(); refreshFoot(); }
-function moreRest(s){ resetTimer(s, 'rest', activeEx().name); toggleTimer(); }
+function moreRest(s){ resetTimer(s, 'rest', activeEx().name); timer.on = true; toggleTimer(); }
+// A quick length: the time I've already rested counts, and the exercise's other sets get it too
+function restFor(s){ const ex = activeEx(); if(!restOver()) return adjustTimer(s - timer.total); timerLen[timerKey(ex) + '|rest'] = s; moreRest(s); }
 function holdGo(){ const ex = activeEx(); if(!mine(ex, 'hold')) resetTimer(holdLen(ex), 'hold', ex.name); toggleTimer(); }
 function holdAdd(d){ const ex = activeEx(); if(mine(ex, 'hold')) return adjustTimer(d); timerLen[timerKey(ex)] = Math.max(5, holdLen(ex) + d); refreshHold(); }
 // how long I've held so far, when I stop before the end. With two sides it's the shorter one
@@ -51,8 +54,7 @@ function deckTimer(done){
 const timerLook = () => [timer.key, timer.mode, timer.running, timer.remaining <= 0, timer.total, timer.side].join();
 function paintTimer(){
   const left = timeLeft(), at = timer.total ? left / timer.total : 0;
-  document.querySelectorAll('.xc [data-rest]').forEach(x => { x.textContent = restOver() ? 'Rest over' : 'Rest ' + clock(left); });
-  const x = $deck('[data-ring]'); if(!x || !mine(activeEx(), 'hold')) return;
+  const x = $deck((timer.mode === 'rest' ? '.rest' : '.xt') + ' [data-ring]'); if(!x || !mine(activeEx(), timer.mode)) return;
   x.querySelector('[data-clock]').textContent = left ? clock(left) : 'Go'; x.querySelector('.fg').style.strokeDashoffset = 339.3 * (1 - at); x.querySelector('.fg').style.opacity = left ? 1 : 0;
 }
 
@@ -85,7 +87,11 @@ const row = (main, call, alt, altCall) => `<div class="xf-row">${alt ? `<button 
 // The rest, in its place under the set I just did (empty until one starts). It's looked for again whenever the timer changes, so the sets aren't redrawn
 function restRow(){
   const b = list()[idx], ex = activeEx(); if(!canRest(b, ex) || !resting(ex)) return ''; const over = restOver();
-  return `<b data-rest>${over ? 'Rest over' : 'Rest ' + clock(timeLeft())}</b><div class="xt-ctl">${over ? '<button onclick="moreRest(30)">+30 sec</button><button onclick="moreRest(60)">+1 min</button>' : `<button aria-label="15 seconds less" onclick="adjustTimer(-15)">&minus;15</button><button onclick="toggleTimer()">${timer.running ? 'Pause' : 'Resume'}</button><button aria-label="15 seconds more" onclick="adjustTimer(15)">+15</button><button class="skip" aria-label="Skip the rest" onclick="skipRest()">Skip</button>`}</div>`;
+  const b1 = (text, call, more = '') => `<button${more} onclick="${call}">${text}</button>`, steps = [-15, -5, 5, 15], total = timer.total;
+  return `<div class="rest-top">${ring(over ? 'Go' : clock(timeLeft()))}<div><div class="rest-h"><h3>${over ? 'Rest over' : timer.running ? 'Rest' : 'Paused'}</h3><button class="st-lk" aria-label="${over ? 'Close the timer' : 'Skip the rest'}" onclick="skipRest()">${over ? 'Close' : 'Skip'}</button></div><p>of ${clock(total)}</p>
+    <div class="rest-b">${over ? b1('Again', 'moreRest(timer.total)') : b1(timer.running ? 'Pause' : 'Resume', 'toggleTimer()') + b1('Restart', 'moreRest(timer.total)')}</div></div></div>
+    <div class="rest-b">${steps.map(d => b1((d < 0 ? '&minus;' : '+') + Math.abs(d), over ? `moreRest(${d})` : `adjustTimer(${d})`, ` aria-label="${Math.abs(d)} seconds ${d < 0 ? 'less' : 'more'}"${over && d < 0 ? ' disabled' : ''}`)).join('')}</div>
+    <div class="rest-b">${RESTS.map(s => b1(s < 60 ? s + 's' : clock(s), `restFor(${s})`, ` aria-label="Rest for ${s} seconds" aria-pressed="${s === total}"`)).join('')}</div>`;
 }
 const restSlot = () => `<div class="rest" role="group" aria-label="Rest timer">${restRow()}</div>`;
 // The end of the card: the tick for the whole exercise, and what else I can do. Only finishing an activity is fixed to the bottom edge (.xf)
