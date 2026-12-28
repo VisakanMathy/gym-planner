@@ -581,7 +581,7 @@ function tick(){
   else updateTimerUI();
 }
 function startTick(){ stopTick(); timer.id = setInterval(tick, 250); }
-function resetTimer(secs, mode, label){ stopTick(); timer.running=false; timer.key=timerKey(activeEx()); timer.total=secs; timer.remaining=secs; timer.mode=mode; timer.label=label; Object.assign(timer, { hid:false, side:1, first:null }); storeTimer(); updateTimerUI(); }
+function resetTimer(secs, mode, label){ stopTick(); timer.running=false; timer.key=timerKey(activeEx()); timer.total=secs; timer.remaining=secs; timer.mode=mode; timer.label=label; Object.assign(timer, { side:1, first:null }); storeTimer(); updateTimerUI(); }
 function toggleTimer(){
   if(timer.running){ timer.remaining=timeLeft(); stopTick(); timer.running=false; storeTimer(); updateTimerUI(); return; }
   if(timer.remaining<=0) timer.remaining=timer.total;

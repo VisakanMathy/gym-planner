@@ -2,7 +2,7 @@
 // change, the ones to come say what's planned. A set in the draft is { w, r, rir, ok, skip }: ok once I've said it's done (skip: from sessions started when a set could be skipped), rir 0-5 or
 // 'felt' (barely felt it, saved as sets.felt), w in kg. The card around it is session-cards.js; the weights to try come from start-weights.js.
 /* global esc, cur, idx, list, activeEx, exKey, setsFor, setPlan, parseHold, num, fmtW, boxW, fromBox, unitOf, loadOf, LOADS, LB, EXERCISES, BANDS, lastSets, suggestion, findWeight, lbText, saveState,
-   setVal, setN, addSet, removeSet, setUnit, askAboutEx, holdLeft, startRest, onward, nextCard, endHere, refreshCard, dropTimer, TICK_ICON, upNext, preview */
+   setVal, setN, addSet, removeSet, setUnit, askAboutEx, holdLeft, startRest, onward, nextCard, endHere, refreshCard, dropTimer, lastDone, restSlot, preview */
 let editSet = null, setErr = '';                        // the done set I've opened again ({ id, i }), and what's missing from the one I tried to finish
 const FELT = 'felt', filled = v => String(v ?? '').trim() !== '';
 const openSet = ex => { const s = setsFor(ex); return editSet?.id === ex.id && s[editSet.i]?.ok ? editSet.i : cur.checked[ex.id] === true ? -1 : s.findIndex(x => !x.ok); };
@@ -45,6 +45,8 @@ function numbers(from, to, step, near, now){
   const n = num(now); if(n != null && !all.includes(n)){ all.push(n); all.sort((a, b) => a - b); }
   const out = all.map(v => [v, v]), at = out.findIndex(x => x[0] >= near); out.splice(at < 0 ? 0 : at, 0, ['', '–']); return out;
 }
+// Ticking a set says it's done; unticking opens it again. The ones to come wait their turn
+const tickBox = (i, on, call, id) => `<label class="tk"><input type="checkbox"${id ? ` id="${id}"` : ''} aria-label="Set ${i + 1} done"${on ? ' checked' : ''}${call ? ` onchange="${call}"` : ' disabled'}></label>`;
 function setForm(ex, i, u){
   const s = setsFor(ex)[i], hold = isHold(ex), sp = setPlan(ex.detail || ''), p = planSet(ex, u, i), hasW = weighed(ex), load = loadOf(ex), T = inUnit(u);
   const why = s.ok ? '' : p.why, unit = T(load?.unit || 'kg').replace(/^kg\b/, u);
@@ -54,14 +56,17 @@ function setForm(ex, i, u){
   const f = hold ? pickBox('st-r', 'Seconds', numbers(5, 300, 5, parseHold(ex.detail), s.r), num(s.r), `chose(${i},'r',this.value)`)
     : pickBox('st-r', 'Reps', numbers(1, 60, 1, sp.lo || 8, s.r), num(s.r), `chose(${i},'r',this.value)`)
       + pickBox('st-t', 'Could do more', [['', '–'], [FELT, 'Too light'], [5, '5+'], [4, 4], [3, 3], [2, 2], [1, 1], [0, 0]], s.rir, `chose(${i},'rir',this.value)`);
-  return `<div class="st-now"><div class="st-h"><h3>Set ${i + 1} <small>${esc(T(repsText(ex)))}</small></h3>${lb}</div>${why ? `<p>${esc(T(why))}</p>` : ''}
-    <div class="st-f${hasW && !hold ? ' three' : ''}">${w}${f}</div><div class="st-end"><p class="st-err" id="st-err" role="alert">${esc(setErr)}</p>${s.ok ? `<button class="st-lk" onclick="closeSet()">Cancel</button>` : ''}<button class="st-ok" onclick="setDone()">${s.ok ? 'Save' : `${TICK_ICON}Set done`}</button></div></div>`;
+  return `<div class="st-now"><div class="st-h">${tickBox(i, s.ok, s.ok ? `undoSet(${i})` : 'setDone()', 'st-k')}<h3>Set ${i + 1} <small>${esc(T(repsText(ex)))}</small></h3>${lb}</div>${why ? `<p>${esc(T(why))}</p>` : ''}
+    <div class="st-f${hasW && !hold ? ' three' : ''}">${w}${f}</div><p class="st-err" id="st-err" role="alert">${esc(setErr)}</p>${s.ok ? '<div class="st-end"><button class="st-lk" onclick="closeSet()">Cancel</button><button class="st-ok" onclick="setDone()">Save</button></div>' : ''}</div>`;
 }
 function setList(ex){
   const sets = setsFor(ex), at = openSet(ex), u = cardUnit(ex), T = inUnit(u);
   const quiet = at < 0 && !sets.some(s => s.ok);      // finished with Done and no sets written down
-  const lines = quiet ? '<div class="st-line"><b>Done, no sets written down</b></div>' : sets.map((s, i) => i === at ? setForm(ex, i, u) : s.ok ? `<button class="st-line" aria-label="Change set ${i + 1}" onclick="reopenSet(${i})"><b>Set ${i + 1}</b><span>${esc(setLine(ex, s, u))}</span></button>`
-      : at < 0 ? '' : `<div class="st-line later"><b>Set ${i + 1}</b><span data-set="${i}">${esc(T(nextLine(ex, i, u)))}</span></div>`).join('');
+  // the rest goes under the set I just did, or the last one done
+  const just = lastDone?.id === ex.id && sets[lastDone.i]?.ok ? lastDone.i : sets.findLastIndex(s => s.ok);
+  const line = (s, i) => i === at ? setForm(ex, i, u) : s.ok ? `<div class="st-row">${tickBox(i, true, `undoSet(${i})`)}<button class="st-line" aria-label="Change set ${i + 1}" onclick="reopenSet(${i})"><b>Set ${i + 1}</b><span>${esc(setLine(ex, s, u))}</span></button></div>`
+    : at < 0 ? '' : `<div class="st-row">${tickBox(i, false)}<div class="st-line later"><b>Set ${i + 1}</b><span data-set="${i}">${esc(T(nextLine(ex, i, u)))}</span></div></div>`;
+  const lines = quiet ? '<div class="st-line"><b>Done, no sets written down</b></div>' : (just < 0 ? restSlot() : '') + sets.map((s, i) => line(s, i) + (i === just ? restSlot() : '')).join('');
   const f = at < 0 && !quiet ? findWeight(ex, u) : null, left = sets.some(s => !s.ok);
   return `<div class="st">${lines}</div>${quiet ? '' : `<div class="st-tools"><button onclick="addSet()">+ Set</button><button onclick="removeSet()"${sets.length > 1 && left && at >= 0 ? '' : ' disabled'}>&minus; Set</button></div>`}
     ${f?.over ? `<div class="xc-note"><b>Next time: ${esc(f.say)}</b><p>${esc(T(f.text))}</p></div>` : ''}`;
@@ -69,7 +74,7 @@ function setList(ex){
 
 // ---------------------------------------------------------------- filling it in. Nothing is redrawn while I type or choose, so the next tap is never lost
 function typeW(i, v){ const ex = activeEx(), u = cardUnit(ex); setVal(i, 'w', v); document.querySelectorAll('.xc.now [data-set]').forEach(x => { x.textContent = inUnit(u)(nextLine(ex, Number(x.dataset.set), u)); }); }
-// Reps put in without tapping Set done are still saved when I finish, so the weight that was already in the box goes with them
+// Reps put in without ticking the set are still saved when I finish, so the weight that was already in the box goes with them
 function chose(i, k, v){ const ex = activeEx(), s = setsFor(ex)[i]; if(k === 'r') keepW(ex, s); s[k] = v; saveState(); setErr = ''; const e = document.getElementById('st-err'); if(e) e.textContent = ''; }
 function keepW(ex, s){ const b = document.getElementById('st-w'); if(b && !filled(s.w) && filled(b.value)) s.w = fromBox(b.value, cardUnit(ex)); }
 function reopenSet(i){ editSet = { id:activeEx().id, i }; setErr = ''; refreshCard(); }
@@ -84,7 +89,7 @@ function lacking(ex, s, find){
 function setDone(){
   const ex = activeEx(), i = openSet(ex), s = setsFor(ex)[i]; if(!s) return;
   const was = s.ok, find = !was && planSet(ex, cardUnit(ex), i).find; keepW(ex, s);
-  if(!was && isHold(ex) && !filled(s.r)){ const held = holdLeft(ex); if(held > 0){ s.r = String(held); dropTimer(); saveState(); refreshCard(); document.getElementById('st-r')?.scrollIntoView({ block:'center' }); return; } }      // stopped early: I check the seconds first
+  if(!was && isHold(ex) && !filled(s.r)){ const held = holdLeft(ex); if(held > 0){ s.r = String(held); setErr = `You held it for ${held} seconds. Change that if it's wrong, then tick the set again.`; dropTimer(); saveState(); refreshCard(); document.getElementById('st-r')?.scrollIntoView({ block:'center' }); return; } }      // stopped early: I check the seconds first
   const miss = lacking(ex, s, find);
   if(miss){ setErr = miss[0]; refreshCard(); const b = document.getElementById(miss[1]); b?.scrollIntoView({ block:'center' }); b?.focus({ preventScroll:true }); return; }
   s.ok = true; s.skip = false; editSet = null; setErr = '';

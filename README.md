@@ -7,8 +7,8 @@ Mobile web app that guides gym sessions one exercise at a time. Data (plan, sess
 - `plan-drafts.js`: My splits: build and edit splits in the app (`plans` rows with version `draft`). A split is a Draft until it's marked Ready; switching to a Ready one makes it Active (the next major version of the live plan), and edits to the active one go live with Update (a minor version).
 - `profile.js`: My profile: about me and activities; and the forms and saving for goals (in my own words, drag to set priority; gym ones can track exercises from logged sets), injuries and improvements, which show in the Coach tab. Rows edit in place.
 - `build-split.js`: building a split from my answers, first or again: how often and how long, the coach drafts it (`coach_jobs` kind `split`), then I look before using it. A first split has `no_days`: Train offers the next session instead of putting them on days.
-- `session-cards.js`: the open session as cards slid left and right, with a tick box for done at the end of the card and the rest timer as its bottom edge. Previews in Build use the older card in `app.js`.
-- `set-card.js`: the sets on a card, in one list under the how-to; each with its own "Set done", which starts the rest and opens the next.
+- `session-cards.js`: the open session as cards slid left and right, with a tick for the whole exercise at the end of the card. Previews in Build use the older card in `app.js`.
+- `set-card.js`: the sets on a card, in one list under the how-to, each with its own tick; ticking one starts the rest, which counts down under it, and opens the next.
 - `swap.js`: "Swap this exercise": say why, do something that fits today, or leave it out if it hurts. The coach asks about changing it for good after the session.
 - `start-weights.js`: what to try on the first set of an exercise I've no weight for; it changes after each set. First weights and ratios are in its table.
 - `onboarding.js`: setting up, for someone new: consent for health details, about me, activities, a goal and injuries, one screen at a time. Saves each screen and picks up where they left off.

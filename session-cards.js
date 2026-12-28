@@ -1,11 +1,10 @@
 // The open session: one card per exercise, slid left and right, with the ones either side showing at the edges. How to do it and the sets scroll inside the
-// card; what to do next is text at the end of it, and the rest timer is its bottom edge. Looking through a session in Build uses the older card (renderSlide, app.js). The sets are set-card.js.
+// card; the tick for the whole exercise is at the end of it, and the rest counts down under the set just done. Looking through a session in Build uses the older card (renderSlide, app.js). The sets are set-card.js.
 // There's one timer at a time (app.js) and it belongs to the card it was started on: it keeps counting when I look at another one.
 /* global esc, cur, preview, view:writable, idx:writable, list, activeEx, exKey, setsFor, saveState, setTabs, sessTitle, howTo, videoView, cueList, STAGE_LABEL, timer, timerKey, timerLen, timerInfo, parseHold, resetTimer, toggleTimer, adjustTimer,
-   timeLeft, startTick, stopTick, storeTimer, readTimer, toast, showPicker, removeItem, wholeSession, finishSession, discardSession, fmtMins, suggestion, setList, setLine, openSet, cardUnit, inUnit, nextLine, isHold, setDone, finishSets, undoSet,
+   timeLeft, startTick, stopTick, storeTimer, readTimer, toast, showPicker, removeItem, wholeSession, finishSession, discardSession, fmtMins, suggestion, setList, setLine, openSet, cardUnit, inUnit, isHold, setDone, finishSets, undoSet,
    editSet:writable, setErr:writable, resetSwap, openSwap, canSwap, SWAP_ICON, videoUrl, askAboutEx */
 const CHAT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/></svg>';
-const TICK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const CLOCK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9.5 2h5"/></svg>';
 let ending = null, lastDone = null, deckState = '';      // the session I'm on the last screen of, the set I just did ({ id, i }), and what the timer looked like when it was drawn
 const $deck = s => document.querySelector('.xc.now ' + s);
@@ -26,12 +25,9 @@ const resting = ex => mine(ex, 'rest') && (timer.running || timer.remaining < ti
 const restOf = ex => { const t = timerInfo(ex); return timerLen[timerKey(ex) + '|rest'] || (t.mode === 'rest' ? t.seconds : ex.rest || 60); };
 const canRest = (b, ex) => !b.activity && !isOut(b) && (b.log || timerInfo(ex).mode === 'rest');
 const holdLen = ex => timerLen[timerKey(ex)] || parseHold(ex.detail), sidesOf = ex => /each (side|leg|arm)/i.test(ex.detail || '') ? 2 : 1;
-function dropTimer(mode){ if(mode && timer.mode !== mode) return; stopTick(); Object.assign(timer, { running:false, key:'', remaining:0, total:0, hid:false }); storeTimer(); }
+function dropTimer(mode){ if(mode && timer.mode !== mode) return; stopTick(); Object.assign(timer, { running:false, key:'', remaining:0, total:0 }); storeTimer(); }
 function startRest(i){ const ex = activeEx(); if(i != null) lastDone = { id:ex.id, i }; resetTimer(restOf(ex), 'rest', ex.name); toggleTimer(); }
-function openRest(){ if(resting(activeEx())){ timer.hid = false; storeTimer(); refreshFoot(); } else startRest(); }
-function hideRest(){ if(restOver()) dropTimer(); else { timer.hid = true; storeTimer(); } refreshFoot(); }
 function moreRest(s){ resetTimer(s, 'rest', activeEx().name); toggleTimer(); }
-function goOn(){ handled(list()[idx]) ? onward() : hideRest(); }
 function holdGo(){ const ex = activeEx(); if(!mine(ex, 'hold')) resetTimer(holdLen(ex), 'hold', ex.name); toggleTimer(); }
 function holdAdd(d){ const ex = activeEx(); if(mine(ex, 'hold')) return adjustTimer(d); timerLen[timerKey(ex)] = Math.max(5, holdLen(ex) + d); refreshHold(); }
 // how long I've held so far, when I stop before the end. With two sides it's the shorter one
@@ -51,14 +47,12 @@ function deckTimer(done){
   if(view !== 'workout' || !ex || !$deck('.xf')) return;
   if(timerLook() !== deckState){ refreshHold(); refreshFoot(); } else paintTimer();
 }
-const timerLook = () => [timer.key, timer.mode, timer.running, timer.remaining <= 0, timer.total, timer.side, !!timer.hid].join();
+const timerLook = () => [timer.key, timer.mode, timer.running, timer.remaining <= 0, timer.total, timer.side].join();
 function paintTimer(){
   const left = timeLeft(), at = timer.total ? left / timer.total : 0;
   document.querySelectorAll('.xc [data-rest]').forEach(x => { x.textContent = restOver() ? 'Rest over' : 'Rest ' + clock(left); });
-  document.querySelectorAll('.xc [data-ring]').forEach(x => {
-    if(x.closest('.xt') && timer.mode !== 'hold' || x.closest('.xf') && timer.mode !== 'rest' || x.closest('.pk') && !x.closest('.xf')) return;
-    const on = x.closest('.xf') || mine(activeEx(), 'hold'); if(!on) return;
-    x.querySelector('[data-clock]').textContent = left ? clock(left) : 'Go'; x.querySelector('.fg').style.strokeDashoffset = 339.3 * (1 - at); x.querySelector('.fg').style.opacity = left ? 1 : 0; });
+  const x = $deck('[data-ring]'); if(!x || !mine(activeEx(), 'hold')) return;
+  x.querySelector('[data-clock]').textContent = left ? clock(left) : 'Go'; x.querySelector('.fg').style.strokeDashoffset = 339.3 * (1 - at); x.querySelector('.fg').style.opacity = left ? 1 : 0;
 }
 
 // ---------------------------------------------------------------- a card, for whichever exercise idx is on
@@ -84,31 +78,22 @@ function cardGuide(key){
 }
 function cardSets(){
   const b = list()[idx], ex = activeEx(); if(b.activity || isOut(b)) return '';
-  return ex.log ? setList(ex) + `<input class="xc-felt" type="text" placeholder="How it felt" aria-label="How it felt" value="${esc(cur.notes[b.id] || '')}" oninput="setN(this.value)">` : '';
+  return ex.log ? setList(ex) + `<input class="xc-felt" type="text" placeholder="How it felt" aria-label="How it felt" value="${esc(cur.notes[b.id] || '')}" oninput="setN(this.value)">` : restSlot();
 }
 const row = (main, call, alt, altCall) => `<div class="xf-row">${alt ? `<button class="alt" onclick="${altCall}">${alt}</button>` : ''}<button class="pf-btn go" onclick="${call}">${main}</button></div>`;
-// what's after this set, or after this exercise
-function upNext(){
-  const say = () => { const ex = activeEx(), at = ex.log ? openSet(ex) : -1, u = cardUnit(ex); return at < 0 ? '' : inUnit(u)(nextLine(ex, at, u)); };
-  if(!handled(list()[idx])) return say(); const n = nextCard(); return n < 0 ? 'the end' : onCard(n, () => [activeEx().name, say()].filter(Boolean).join(', '));
+// The rest, in its place under the set I just did (empty until one starts). It's looked for again whenever the timer changes, so the sets aren't redrawn
+function restRow(){
+  const b = list()[idx], ex = activeEx(); if(!canRest(b, ex) || !resting(ex)) return ''; const over = restOver();
+  return `<b data-rest>${over ? 'Rest over' : 'Rest ' + clock(timeLeft())}</b><div class="xt-ctl">${over ? '<button onclick="moreRest(30)">+30 sec</button><button onclick="moreRest(60)">+1 min</button>' : `<button aria-label="15 seconds less" onclick="adjustTimer(-15)">&minus;15</button><button onclick="toggleTimer()">${timer.running ? 'Pause' : 'Resume'}</button><button aria-label="15 seconds more" onclick="adjustTimer(15)">+15</button>`}</div>`;
 }
-function goLabel(){ const b = list()[idx], ex = activeEx(), n = nextCard(); return !handled(b) ? ex.log ? `Go: set ${openSet(ex) + 1}` : 'Go' : n < 0 ? 'Next' : `Go: ${esc(onCard(n, () => activeEx().name))}`; }
-// What I can do next: text at the end of the card. Only a rest that's open, and finishing an activity, stay fixed at its bottom edge (.xf)
+const restSlot = () => `<div class="rest" role="group" aria-label="Rest timer">${restRow()}</div>`;
+// The end of the card: the tick for the whole exercise, and what else I can do. Only finishing an activity is fixed to the bottom edge (.xf)
 function cardFoot(){
-  const b = list()[idx], ex = activeEx(), done = handled(b), r = canRest(b, ex) && resting(ex);
-  if(r && !timer.hid){
-    const over = restOver(), undo = ex.log && lastDone?.id === ex.id && setsFor(ex)[lastDone.i]?.ok ? `<button class="st-lk" onclick="undoSet(${lastDone.i})">Undo set ${lastDone.i + 1}</button>` : '<span></span>', next = upNext();
-    return `<section class="rest" aria-label="Rest timer"><div class="rest-top">${undo}<button class="st-lk" onclick="hideRest()">Hide timer</button></div><div class="xt-row">${ring(over ? 'Go' : clock(timeLeft()))}<div><h3 role="status">${over ? 'Rest over' : 'Rest'}</h3>${next ? `<p>Next: ${esc(next)}</p>` : ''}
-      <div class="xt-ctl">${over ? '<button onclick="moreRest(30)">+30 sec</button><button onclick="moreRest(60)">+1 min</button>' : `<button aria-label="15 seconds less" onclick="adjustTimer(-15)">&minus;15</button><button onclick="toggleTimer()">${timer.running ? 'Pause' : 'Resume'}</button><button aria-label="15 seconds more" onclick="adjustTimer(15)">+15</button>`}</div></div></div>
-      ${row(goLabel(), 'goOn()')}</section>`;
-  }
-  // the rest timer when it isn't open: one link beside the others, showing the time left while it counts
-  const mini = r || !done && canRest(b, ex) ? `<button class="xf-rest" aria-label="${r ? 'Show' : 'Start'} rest timer" onclick="openRest()">${CLOCK_ICON}<span${r ? ' data-rest' : ''}>${r ? restOver() ? 'Rest over' : 'Rest ' + clock(timeLeft()) : 'Rest ' + clock(restOf(ex))}</span></button>` : '';
-  const foot = (main, call, alt, altCall) => `<div class="xl-row">${mini}${alt ? `<button onclick="${altCall}">${alt}</button>` : ''}<button class="go" onclick="${call}">${main}</button></div>`;
-  if(isOut(b)) return foot('Next', 'onward()', 'Put it back in', 'resetSwap()');
+  const b = list()[idx], ex = activeEx(), done = handled(b), on = done && !cur.skips?.[b.id];
+  if(isOut(b)) return '<div class="xl-row"><button onclick="resetSwap()">Put it back in</button><button class="go" onclick="onward()">Next</button></div>';
   if(b.activity && !done && list().every(x => x === b || handled(x))) return row('Finish &amp; save', 'finishSession()');
-  const on = done && !cur.skips?.[b.id];
-  return `<div class="xl-row">${mini}${done || ex.log || b.activity ? '' : '<button onclick="tickOff(true)">Skip</button>'}${done ? '<button class="go" onclick="onward()">Next</button>' : ''}<label class="done-toggle${on ? ' checked' : ''}"><input type="checkbox" ${on ? 'checked ' : ''}onchange="markDone(this.checked)"><span>${on ? 'Done' : 'Mark as done'}</span></label></div>`;
+  const more = done ? '<button class="go" onclick="onward()">Next</button>' : (canRest(b, ex) && !resting(ex) ? `<button class="go" aria-label="Start rest timer" onclick="startRest()">${CLOCK_ICON}Rest ${clock(restOf(ex))}</button>` : '') + (ex.log || b.activity ? '' : '<button onclick="tickOff(true)">Skip</button>');
+  return `<div class="xl-row"><label class="done-toggle${on ? ' checked' : ''}"><input type="checkbox" ${on ? 'checked ' : ''}onchange="markDone(this.checked)"><span>${on ? 'Done' : 'Mark as done'}</span></label><div>${more}</div></div>`;
 }
 // The tick box: ticked, only the tick changes and then the next card comes; unticked, it's open again. Either way the box stays where I tapped it
 function markDone(on){
@@ -161,7 +146,7 @@ function refreshCard(){
   const f = document.activeElement?.id; $deck('.xh').innerHTML = cardHead(); $deck('.xs').innerHTML = cardSets(); document.querySelector('.dk-bar').innerHTML = barHtml(); refreshHold(); refreshFoot(); if(f?.startsWith('st-')) document.getElementById(f)?.focus({ preventScroll:true });
 }
 function refreshHold(){ const x = $deck('.xt'); if(x) x.innerHTML = cardHold(); paintTimer(); }
-function refreshFoot(){ const x = $deck('.xf'); if(!x) return; const was = !!x.querySelector('.rest'); const f = cardFoot(), l = $deck('.xl'); x.innerHTML = inText(f) ? '' : f; if(l) l.innerHTML = inText(f) ? f : ''; deckState = timerLook(); paintTimer(); const r = x.querySelector('.rest'); if(r && !was && !calm()) r.animate([{ transform:'translateY(40%)', opacity:0 }, { transform:'none', opacity:1 }], { duration:220, easing:'ease-out' }); }
+function refreshFoot(){ const x = $deck('.xf'); if(!x) return; const f = cardFoot(), l = $deck('.xl'), t = $deck('.rest'); x.innerHTML = inText(f) ? '' : f; if(l) l.innerHTML = inText(f) ? f : ''; if(t) t.innerHTML = restRow(); deckState = timerLook(); paintTimer(); }
 
 // ---------------------------------------------------------------- moving between cards
 const holding = () => timer.running && mine(activeEx(), 'hold');      // no sliding away from a hold by accident
