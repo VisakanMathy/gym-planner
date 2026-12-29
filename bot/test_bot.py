@@ -876,12 +876,22 @@ class PaidApi(unittest.TestCase):
         self.assertEqual(seen, ["Go ", "Go for 20kg."])
         head, a = self.asked[0]
         self.assertEqual([x["cache_control"] for x in a["system"]], [{"type": "ephemeral"}] * 2)
-        self.assertEqual([x["name"] for x in a["tools"]], ["open_file", "web_search", "hand_over"]); self.assertNotIn("fallbacks", a)
+        self.assertEqual([x["name"] for x in a["tools"]], ["open_file", "hand_over"]); self.assertNotIn("fallbacks", a)
         self.replies = [("end_turn", self.say("Rest it."))]
         self.go(self.llm.CAREFUL)
         head, a = self.asked[1]
         self.assertEqual(a["fallbacks"], "default"); self.assertIn("server-side-fallback-2026-07-01", str(head)); self.assertNotIn("tools", a)
         self.assertNotIn("me", [str(v) for v in (a.get("metadata") or {}).values()])
+
+    def test_the_coach_cannot_search_the_web(self):
+        import claude_code, research
+        chat, guide = (" ".join(claude_code.command("m", "s", f, r)) for f, r in (({"lifts.md": "x"}, False), ({}, True)))
+        self.assertIn("Read", chat); self.assertNotIn("Web", chat); self.assertIn("WebSearch", guide)
+        for model in (self.llm.QUICK, self.llm.CAREFUL):
+            self.replies = [("end_turn", self.say("Fine."))]
+            self.go(model, files={"lifts.md": "x"})
+            self.assertNotIn("web", str(self.asked[-1][1]["tools"]))
+        self.assertTrue(research.WEB)
 
     def test_it_opens_only_what_it_was_handed(self):
         self.replies = [("tool_use", self.say("Let me look."), self.use("open_file", name="lifts.md")), ("tool_use", self.use("open_file", name="../.env")), ("end_turn", self.say("Done."))]
@@ -1194,9 +1204,10 @@ class Guides(unittest.TestCase):
     OWN = {"Upper H", "Lower", "Run 5k in under 20 minutes", "Running"}
 
     def guide(self, **change):
-        c = {"title": "Leave 48 hours before heavy pulling", "text": "Or do fewer sets.", "basis": "studies", "strength": "weak", "evidence": "one study, 16 players", "sources": [1],
+        c = {"title": "Leave 48 hours before heavy pulling", "text": "Or do fewer sets.", "studies": "Grip took two days to recover.", "basis": "studies", "strength": "weak", "evidence": "one study, 16 players", "sources": [1],
              "links": [["exercise", "lat-pulldown"], ["type", "Rows"], ["muscle", "back"]], **change}
-        return {"summary": "Keep it simple.", "changes": [c], "points": [], "injuries": [],
+        levels = [{"level": n, "text": "Start light.", "basis": "judgement", "sources": []} for n in ("new", "casual", "regular", "competitive")]
+        return {"summary": "Keep it simple.", "changes": [c], "points": [], "injuries": [], "levels": levels,
                 "sources": [{"n": 1, "title": "Running injuries", "url": "https://pubmed.ncbi.nlm.nih.gov/1/"}]}
 
     def test_a_guide_about_the_activity_is_kept(self):
@@ -1218,6 +1229,19 @@ class Guides(unittest.TestCase):
         g = self.guide(); g["sources"][0]["url"] = "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=1&format=json"
         self.assertTrue(guides.problems(g, self.EX))
 
+    def test_advice_is_short_and_studies_have_their_own_line(self):
+        import guides
+        self.assertIn("over 30 words", guides.problems(self.guide(text="word " * 31), self.EX)[0])
+        self.assertIn("studies is missing", guides.problems(self.guide(studies=" "), self.EX)[0])
+        for text in ("No study we found tests this.", "I found no trial."):
+            self.assertIn("Leave the writer out", guides.problems(self.guide(studies=text), self.EX)[0])
+        self.assertEqual(guides.problems(self.guide(studies="A grade I strain healed. No study was found."), self.EX), [])
+
+    def test_every_level_has_its_note(self):
+        import guides
+        for levels in (None, self.guide()["levels"][:3], self.guide()["levels"][::-1], [{**x, "text": " "} for x in self.guide()["levels"]]):
+            self.assertIn("levels: needs", guides.problems({**self.guide(), "levels": levels}, self.EX)[0])
+
     def test_own_words(self):
         import guides
         own = guides.own_words([{"name": "Push / Pull", "day_labels": {"a": "Upper H"}, "split": {"name": "Upper/Lower"}}], [{"goal": "12 dips"}],
@@ -1238,7 +1262,7 @@ class Research(unittest.TestCase):
             asked.append(prompt); return replies[min(len(asked), len(replies)) - 1]
         real, self.r.time.sleep = self.r.time.sleep, lambda s: None
         try:
-            return self.r.write_guide("climbing", "casual", [{"name": e["id"], **e} for e in Guides.EX], Guides.OWN,
+            return self.r.write_guide("climbing", [{"name": e["id"], **e} for e in Guides.EX], Guides.OWN,
                                       lambda k, t: steps.append((k, t)), run, kw.get("look", lambda u: "Running injuries.")), asked, steps
         finally:
             self.r.time.sleep = real
@@ -1255,42 +1279,44 @@ class Research(unittest.TestCase):
         self.assertEqual(len(asked), 2)
         self.assertIn("changes 1: the trial had 16 players", asked[1])
 
-    def test_a_job_becomes_a_shared_guide(self):
-        row, calls = self.job("api")
-        self.assertEqual((row["activity"], row["level"], row["version"], "user_id" in row), ("climb", "casual", 3, False))
-        self.assertTrue(any("guides?" in p and "user_id=is.null" in p for _, p, _ in calls))
-        self.assertEqual(calls[-1][2], {"status": "done", "output": {"guide": "new"}})
-
-    def test_what_claude_code_writes_is_private(self):
-        row, calls = self.job("claude-code")
-        self.assertEqual((row["user_id"], row["version"]), ("me", 3))
-        self.assertTrue(any("guides?" in p and "user_id=eq.me" in p for _, p, _ in calls))
-        self.assertEqual(self.run_for["private"], True)
-
-    def job(self, route):
+    def test_a_published_guide_is_for_everyone_and_says_what_wrote_it(self):
         import sb
-        calls, me = [], {"id": "a", "key": "climb", "name": "Climbing", "level": "casual"}
+        calls = []
         def call(method, path, body=None, **kw):
-            calls.append((method, path, body))
-            if method != "GET": return 200, [{"id": "new", **(body or {})}]
-            return 200, ([{"id": "j", "kind": "research", "input": {"activity": "11111111-1111-1111-1111-111111111111"}}] if "coach_jobs" in path
-                         else [me] if "select=id,key" in path else [{"version": 2}] if "guides" in path else [])
-        was, sb.call, mine, sb.mine = sb.call, call, sb.mine, lambda t, q="", uid=None: f"/rest/v1/{t}?{q}"
-        def write(*a):
-            self.run_for = a[-1].keywords
-            return self.g
-        try:
-            with unittest.mock.patch.object(self.r.llm, "route", lambda user=True: route), unittest.mock.patch.object(sb, "user_id", lambda: "me"):
-                self.assertTrue(self.r.work(lambda *a: None, write))
-        finally:
-            sb.call, sb.mine = was, mine
-        return next(b for m, p, b in calls if m == "POST"), calls
+            calls.append((method, path, body)); return (200, [{"version": 2}]) if method == "GET" else (201, [body])
+        with unittest.mock.patch.object(sb, "call", call):
+            row = self.r.save("climb", self.g, [], "claude-code")
+        self.assertEqual((row["activity"], row["level"], row["version"], row["wrote"], "user_id" in row), ("climb", "all", 3, "claude-code", False))
+        self.assertIn("user_id=is.null", calls[0][1])
+
+    def test_the_owner_sees_which_guides_are_needed(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("guides_tool", pathlib.Path(__file__).resolve().parents[1] / "tools" / "guides.py")
+        tool = importlib.util.module_from_spec(spec); spec.loader.exec_module(tool)
+        acts = [{"key": k, "status": s} for k, s in (("run", "active"), ("yoga", "active"), ("judo", "active"), ("judo", "paused"), ("golf", "inactive"))]
+        self.assertEqual(tool.wanted(acts, {"run"}, {"yoga"}), ["judo: 2 people", "yoga: 1 person, a draft is waiting to be read"])
+        self.assertEqual(tool.wanted(acts[:1], {"run"}, set()), [])
+
+    def test_nothing_in_the_app_starts_research(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        for f in [*root.glob("*.js"), *(f for f in (root / "bot").glob("*.py") if f.name not in ("research.py", "test_bot.py"))]:
+            self.assertNotRegex(f.read_text(), r"write_guide|kind:\s*'research'", f.name)
+
+    def test_the_guide_is_picked_for_them(self):
+        row = lambda i, level, v=1, who=None, a="run": {"id": i, "activity": a, "level": level, "version": v, "user_id": who}
+        rows = [row("old", "casual"), row("a1", "all"), row("a2", "all", 2), row("mine", "regular", 1, "me"), row("theirs", "all", 9, "you"), row("other", "all", 1, None, "swim")]
+        pick = lambda rows, me="me", level="casual": (self.r.pick(rows, "run", level, me) or {}).get("id")
+        self.assertEqual((pick(rows), pick(rows, "new"), pick(rows[:1], "new"), pick(rows[:1], "new", "regular"), pick([])), ("mine", "a2", "old", None, None))
+
+    def test_only_their_own_level_is_sent(self):
+        row = {"guide": self.g, "sources": [], "level": "all", "checked_on": "2026-12-25"}
+        self.assertEqual([self.r.as_text("Run", row, x).count("Start light.") for x in ("new", None)], [1, 4])
 
     def test_the_guide_reads_well_and_its_sources_are_cut_for_the_coach(self):
         import message
         g = {**self.g, "sources": [{**self.g["sources"][0], "authors": "A", "year": 2020, "who": "W", "found": "F"}]}
         t = self.r.as_text("Climbing", {"guide": g, "sources": g["sources"], "level": "casual", "checked_on": "2026-12-25"})
-        self.assertIn("weak evidence: one study, 16 players", t); self.assertIn("pubmed", t); self.assertNotIn("pubmed", message.no_sources(t))
+        self.assertIn("What studies say: Grip took two days to recover.", t); self.assertIn("weak evidence: one study, 16 players", t); self.assertIn("pubmed", t); self.assertNotIn("pubmed", message.no_sources(t))
 
     def test_nothing_personal_is_sent(self):
         _, asked, _ = self.go([json.dumps(self.g)])
@@ -1405,16 +1431,16 @@ class WhatIsSent(unittest.TestCase):
         ideas = self.build("suggestions")["message"]
         self.assertIn("guide text", ideas); self.assertNotIn("study", ideas)
 
-    def test_the_chosen_guides_reach_the_coach(self):
+    def test_the_guides_reach_the_coach(self):
         import context, research, snapshot
         m, asked = unittest.mock, []
-        me = {"activities": [{"key": "climb", "name": "Climbing", "status": "active", "guide_id": "g1"}], "goals": [], "injuries": []}
-        row = {"id": "g1", "guide": {}, "sources": []}
+        me = {"activities": [{"key": "climb", "name": "Climbing", "status": "active", "level": None}], "goals": [], "injuries": []}
+        row = {"id": "g1", "guide": {}, "sources": [], "activity": "climb", "level": "all", "version": 1, "user_id": None}
         with m.patch.object(context.plans, "live", lambda: {"days": {}}), m.patch.object(context.plans, "exercises", lambda: []), m.patch.object(context.user_profile, "load", lambda: me), m.patch.object(context, "gym_weeks", lambda t: ""), \
              m.patch.object(context.weekplan, "rows", lambda t: []), m.patch.object(snapshot, "bundle", lambda t: {}), m.patch.object(snapshot, "summary", lambda b: ""), \
-             m.patch.object(research, "get", lambda p: asked.append(p) or [row]), m.patch.object(research, "as_text", lambda n, r: "the guide"), m.patch.object(research.sb, "user_id", lambda: "me"):
+             m.patch.object(research, "get", lambda p: asked.append(p) or [row]), m.patch.object(research, "as_text", lambda n, r, level: "the guide"), m.patch.object(research.sb, "user_id", lambda: "me"):
             self.assertEqual(context.load(T)["guides"], {"climb": "the guide"})
-        self.assertIn("g1", asked[0]); self.assertIn("or=(user_id.is.null,user_id.eq.me)", asked[0])          # shared or their own, never someone else's
+        self.assertIn("climb", asked[0]); self.assertIn("or=(user_id.is.null,user_id.eq.me)", asked[0])          # shared or their own, never someone else's
 
     def test_no_instructions_no_answer(self):
         with self.assertRaises(RuntimeError):

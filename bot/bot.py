@@ -44,12 +44,12 @@ def coach(prompt, timeout=900, on_text=None, kind="chat", **about):
     ask = lambda model: llm.run(kind, model, b["system"], b["message"], b["files"], on_text, timeout)
     model = llm.pick(kind, about.get("topic") or "other", prompt, b["said"])
     try:
-        text, pages = ask(model)
+        text, _ = ask(model)
         if model == llm.QUICK and not all(isinstance(o, dict) and actions.is_auto(o) for o in parse(text)[1]):
             raise llm.HandOver()
     except llm.HandOver:
-        text, pages = ask(llm.CAREFUL)
-    return text + ("\n\nFrom the web: " + " , ".join(pages) if pages else "")
+        text, _ = ask(llm.CAREFUL)
+    return text
 
 
 def parse(reply):
@@ -469,9 +469,9 @@ def chat_approve(job):
     return {"reply": reply}
 
 
-def researcher():
-    """Guides take minutes, so they're apart from the rest; the suggestions are written in between."""
-    research.work(log, tell=remember) or suggest.work(coach, log)
+def suggester():
+    """Apart from the rest, so nobody waits for it."""
+    suggest.work(coach, log)
 
 
 def chat_work():
@@ -536,7 +536,7 @@ def run():
         with sb.acting(uid):
             jobs.reset()
     queued = lambda kinds: lambda: sb.whose("coach_jobs", f"status=eq.pending&kind=in.({kinds})&order=created_at")
-    for a in (("app chat", here(queued("chat,approve")), chat_work, 2, 5), ("app jobs", people, app_jobs, 4), ("researcher", people, researcher, 4)):
+    for a in (("app chat", here(queued("chat,approve")), chat_work, 2, 5), ("app jobs", people, app_jobs, 4), ("suggester", people, suggester, 4)):
         threading.Thread(target=for_each, args=a, daemon=True).start()
     for_each("checks", people, checks, 30)
 

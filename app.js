@@ -868,7 +868,8 @@ function activityName(type){
 }
 // The type to save for a name someone typed: their own activity, a standard one by its usual names, or the name itself.
 const ALSO_CALLED = { running:'run', jog:'run', jogging:'run', cycling:'cycle', 'bike-ride':'cycle', swimming:'swim', soccer:'football', climbing:'climb',
-                      bouldering:'climb', snowboarding:'snowboard', surfing:'surf', walking:'walk', hike:'walk', hiking:'walk', yoga:'mobility', stretching:'mobility' };
+                      bouldering:'climb', snowboarding:'snowboard', surfing:'surf', walking:'walk', hike:'walk', hiking:'walk', yoga:'mobility', stretching:'mobility',
+                      bike:'cycle', biking:'cycle', ski:'skiing', row:'rowing', rower:'rowing', 'indoor-rowing':'rowing', hockey:'field-hockey', 'rugby-union':'rugby', 'rugby-league':'rugby', box:'boxing' };
 function activityKey(name){
   const k = slugify(name).slice(0,40).replace(/-+$/,''), mine = MY_ACTS.find(a => a.key === k || slugify(a.name) === k);
   return !k ? 'other' : mine ? mine.key : Object.hasOwn(ALSO_CALLED, k) ? ALSO_CALLED[k] : k;

@@ -1,10 +1,10 @@
 """Suggestions for you: how to train for each activity, given my goals in order and everything else I do. The coach writes them, for the
-activities whose guide I use; they're kept on the activity (profile_activities.coach.suggestions). Written again when my goals or
+activities the app has a guide to; they're kept on the activity (profile_activities.coach.suggestions). Written again when my goals or
 activities change, and once a week. They change nothing in the plan: that takes my OK in My week.
 """
 import datetime as dt, hashlib, json, re, sys, pathlib, time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "db"))
-import sb, texts
+import research, sb, texts
 
 EVERY, SETTLE, WEEK = 60, 600, 7 * 86400         # look once a minute; wait until I've finished editing; then weekly
 _next, _tried = {}, {}           # when to look again, for each person; what was tried when
@@ -50,6 +50,9 @@ def work(coach, log=print):
         if s != 200:
             raise RuntimeError(f"Supabase {s}: {read[t]}")
     acts, goals = read["profile_activities"], read["profile_goals"]
+    guides = research.get(f"/rest/v1/guides?select=id,user_id,activity,level,version&or=(user_id.is.null,user_id.eq.{sb.user_id()})")
+    for a in acts:                                          # a new guide counts as a change too
+        a["guide_id"] = (research.pick(guides, a["key"], a.get("level"), sb.user_id()) or {}).get("id")
     todo, b = due(acts, goals, time.time()), basis(acts, goals)
     todo = [a for a in todo if time.time() - _tried.get((a["id"], b), 0) > 3600]        # one that failed waits an hour
     if not todo:

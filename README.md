@@ -24,7 +24,8 @@ Mobile web app that guides gym sessions one exercise at a time. Data (plan, sess
 - `db/calendar_timer.sql`: runs that service once a minute.
 - `privacy.html`: the public privacy page, which Google links to from its sign-in screen. **Update it, and its date, in the same change** whenever this changes: what data is kept or where, who handles it (Supabase, the AI model, GitHub, Google, Garmin…), what we ask Google for, or how to disconnect and delete.
 - `db/schema.sql`: database tables and row-level security
-- `db/user_profile.py`: the profile (about me, activities, goals, injuries), read from and saved to the database, the only copy. `guides`: shared ones every user can read, and private ones (`user_id` set), which Claude Code wrote on one person's subscription and only they can read. Only the coach writes them.
+- `db/user_profile.py`: the profile (about me, activities, goals, injuries), read from and saved to the database, the only copy. `guides`: the app's own, the same for everyone, one per activity for all levels, and older private ones (`user_id` set) only that person can read.
+- `tools/guides.py`: the only way a guide gets written. The owner researches one, reads the draft, then publishes it. `needed` lists the sports people do that have no guide yet, with counts and no names. Nothing in the app starts research. `wrote` on each guide says whether it was the API or the owner's Claude plan; write the latter again with `--api` before the app charges anyone.
 - `db/sb.py`: `sb.mine(table, query)` is the path for one user's rows. The scripts' key skips row security, so every read, change and delete uses it.
 - `db/shared_exercises.json` + `db/shared_exercises.py`: the exercises everyone has (table `shared_exercises`), and loading them. What a person adds stays in `exercises`, seen only by them; their own version of one wins. Shared guides may only point at the shared list.
 - `db/strength.py`: what each muscle group can handle lately, worked out from the logged sets. Used by the coach; meant for a stats section later.
@@ -39,7 +40,7 @@ Mobile web app that guides gym sessions one exercise at a time. Data (plan, sess
 The same code; the folder's `.env` decides which one it is.
 - **Production:** the database real people use and Anthropic's paid API. Needs `ANTHROPIC_API_KEY` and `OWNER_EMAIL`. With `COACH_AI=claude-code` as well, the owner's own account (`OWNER_EMAIL`) is answered by Claude Code on their subscription, and everyone else by the API.
 - **Developer:** its own Supabase project (`gym-planner-dev`) with made-up people, and Claude Code (`COACH_AI=claude-code`). `tools/dev_people.py` makes the people afresh, `tools/dev_app.py` opens the app as any of them, `bot/bot.py run` answers them.
-- Checked in code: in production Claude Code never answers anyone but the owner, and what it researches is private to them, the developer tools refuse production, and the always-on jobs and the Garmin sync refuse anything else.
+- Checked in code: in production Claude Code never answers anyone but the owner, the developer tools refuse production, and the always-on jobs and the Garmin sync refuse anything else.
 
 ## Coach bot
 - `bot/bot.py`: the coach behind the app's Coach tab. `run` (daemon, launchd `com.gymplanner.coach` via `tools/install_coach.sh`), `ask "…"` (dry), `nudge --dry-run`.

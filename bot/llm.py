@@ -7,7 +7,7 @@ import anthropic
 import awake, claude_code, sb, usage
 
 QUICK, CAREFUL = "claude-haiku-5-5", "claude-sonnet-5-6"
-ROUNDS = 8                       # replies in one call, counting those that only open a file or search
+ROUNDS = 8                       # replies in one call, counting those that only open a file or search (only guides are researched on the web)
 EVERYDAY = {"exercise", "session", "week", "other"}          # conversations the quick model may answer
 # Haiku got these wrong when tested: it allowed running on a sharply painful knee, and put two gym sessions on one day.
 word = lambda *lists: re.compile(r"\b(" + "|".join(x for l in lists for x in l.split()) + ")", re.I)      # the start of a word, or a whole one with \\b
@@ -18,7 +18,6 @@ PLANNING = word(r"plan move swap switch instead replac chang resched skip miss c
                 r"(mon|tues|wednes|thurs|fri|satur|sun)day (mon|tue|wed|thu|fri|sat|sun)s?\b january february april june july august september october november",
                 r"december deload lighter split program routine schedul goal target race event football hyrox interval marathon minutes mins diet calorie",
                 r"rest\sday long\srun lose\sweight weight\sloss (?<!how\s)should\si\s(do|run|train|go)")
-SEARCH = {"type": "web_search_20260318", "name": "web_search", "max_uses": 3, "allowed_callers": ["direct"]}
 HAND_OVER = {"name": "hand_over", "description": "Passes this to a more experienced coach. Use it before writing anything if it involves pain, illness, injury, goals, "
              "changing sessions or exercises, or if you aren't sure.", "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}}
 
@@ -28,7 +27,7 @@ _owner = None
 
 def route(user=True):
     """api unless .env says otherwise; a typing mistake stops the coach rather than pick one. In production Claude Code only ever answers its
-    owner: a personal subscription can't be used for other people. Neither one steps in when the other fails. user: False for what everyone will read."""
+    owner: a personal subscription can't answer other people. Neither one steps in when the other fails. user: False for what everyone will read."""
     global _owner
     r = sb.ENV.get("COACH_AI") or "api"
     if r not in ("api", "claude-code"):
@@ -90,7 +89,7 @@ def run(kind, model, system, message, files=None, on_text=None, timeout=900, too
     api, end = api or client(), time.time() + timeout
     if user:
         usage.allow(kind)
-    tools = list(tools or []) + ([opener(files), SEARCH] if files else []) + ([HAND_OVER] if model == QUICK else [])
+    tools = list(tools or []) + ([opener(files)] if files else []) + ([HAND_OVER] if model == QUICK else [])
     ask = {"model": model, "max_tokens": max_tokens, "output_config": {"effort": "medium"},
            "system": [{"type": "text", "text": s, "cache_control": {"type": "ephemeral"}} for s in system]}
     if tools:
