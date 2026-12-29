@@ -1,21 +1,19 @@
-"""Researches an activity and writes its guide, following the guide-rules text (texts.py). Only the activity, the level and the
-exercise list go in: nothing about the user. The model is one function (`model`), so another can take its place. Whatever it
+"""Researches an activity and writes the app's guide to it, following the guide-rules text (texts.py). Only the activity and the
+exercise list go in: nothing about any user. Only the owner starts it, with tools/guides.py: nothing in the app can. The model is one function (`model`), so another can take its place. Whatever it
 writes is checked in code (guides.py, and each source's title against the published record) and sent back until it's right.
 """
-import difflib, functools, json, re, time, urllib.parse, urllib.request, uuid
-import guides, jobs, llm, plans, sb, texts
+import difflib, json, re, time, urllib.parse, urllib.request
+import guides, llm, sb, texts
 
 WEB = [{"type": "web_search_20260318", "name": "web_search", "max_uses": 20}, {"type": "web_fetch_20260318", "name": "web_fetch", "max_uses": 30}]
 LEVELS = {"new": "new to it", "casual": "casual", "regular": "regular", "competitive": "competitive"}
 TRIES = 3
-class Stopped(Exception):
-    """Withdrawn in the app."""
 
 
-def model(prompt, on_step, timeout=900, private=False):
-    """One run of a model that can search the web and open pages. on_step(kind, text): search, open or write. private: only the user will read it."""
+def model(prompt, on_step, timeout=900, paid=False):
+    """One run of a model that can search the web and open pages. on_step(kind, text): search, open or write. paid: on the API key, not the owner's own plan."""
     return llm.run("research", llm.CAREFUL, ["You research training evidence carefully and report only what you have opened and checked."], prompt, tools=WEB,
-                   on_step=on_step, timeout=timeout, max_tokens=64000, user=private)[0]
+                   on_step=on_step, timeout=timeout, max_tokens=64000, user=not paid)[0]
 
 
 def parse(text):
@@ -50,15 +48,15 @@ def wrong_titles(g, look=published_title, wait=0.4):
 def unfair(g, run, on_step):
     """What a second reader finds when it compares the guide with its sources."""
     on_step("check", "A second reader is comparing each point with its source")
-    text = run(texts.text("guide-check") + "\n" + json.dumps({k: g.get(k) for k in ("activity", "level", "changes", "points", "injuries", "sources")}, ensure_ascii=False), on_step)
+    text = run(texts.text("guide-check") + "\n" + json.dumps({k: g.get(k) for k in ("activity", "changes", "points", "levels", "injuries", "sources")}, ensure_ascii=False), on_step)
     found = json.loads(text[text.index("["):text.rindex("]") + 1])
     return [f'{x["where"]}: {x["problem"]}' for x in found if isinstance(x, dict) and x.get("where") and x.get("problem")]
 
 
-def write_guide(activity, level, exercises, own=(), on_step=lambda kind, text: None, run=model, look=published_title):
+def write_guide(activity, exercises, own=(), on_step=lambda kind, text: None, run=model, look=published_title):
     """The finished guide. Raises if it still breaks the rules after TRIES."""
     listed = "\n".join(f'{e["id"]} | {e["name"]} | {", ".join(e.get("groups") or [])}' for e in exercises)
-    ask = f"{texts.text("guide-rules")}\n\n# This guide\n\nActivity: {activity}\nLevel: {LEVELS[level]}\n\nExercise list (id | name | muscle groups):\n{listed}\n"
+    ask = f"{texts.text("guide-rules")}\n\n# This guide\n\nActivity: {activity}\n\nExercise list (id | name | muscle groups):\n{listed}\n"
     todo, prompt, read = [], ask, False
     for n in range(TRIES + 1):                              # one more for what the second reader finds
         text = run(prompt, on_step)
@@ -79,7 +77,7 @@ def write_guide(activity, level, exercises, own=(), on_step=lambda kind, text: N
     raise RuntimeError("still not right after %d tries: %s" % (TRIES + 1, "; ".join(todo[:5])))
 
 
-# ---------------------------------------------------------------- asked for in the app: a coach_jobs row of kind 'research'
+# ---------------------------------------------------------------- kept in the database
 def get(path):
     s, r = sb.call("GET", path)
     if s != 200:
@@ -87,79 +85,39 @@ def get(path):
     return r
 
 
-def progress(job):
-    """Shows each step in the app. Raises Stopped once I've stopped it there."""
-    steps, last = [], [0]
-
-    def step(kind, text):
-        steps.append({"kind": kind, "text": str(text)[:300], "at": round(time.time() - start)})
-        if kind in ("search", "open") and time.time() - last[0] < 1.5:
-            return
-        last[0] = time.time()
-        s, r = jobs.patch(job, {"output": {"steps": steps[-80:]}}, only="working")
-        if s == 200 and not r:
-            raise Stopped()
-    start = time.time()
-    return step, steps
-
-
-def save(activity, level, g, steps, private=False):
-    """A new version: for everyone, with nothing in the row to say who asked, or private to the user."""
-    whose = f"eq.{sb.user_id()}" if private else "is.null"
-    old = get(f"/rest/v1/guides?select=version&user_id={whose}&activity=eq.{activity}&level=eq.{level}&order=version.desc&limit=1")
-    row = {"activity": activity, "level": level, "version": (old[0]["version"] if old else 0) + 1, "sources": g["sources"],
-           "guide": {**{k: v for k, v in g.items() if k != "sources"}, "steps": steps}, **({"user_id": sb.user_id()} if private else {})}
-    s, r = sb.call("POST", "/rest/v1/guides", row, prefer="return=representation")
+def save(activity, g, steps, wrote):
+    """A new version, for everyone. wrote: 'api' or 'claude-code', so the ones to write again are easy to find."""
+    old = get(f"/rest/v1/guides?select=version&user_id=is.null&activity=eq.{activity}&level=eq.all&order=version.desc&limit=1")
+    s, r = sb.call("POST", "/rest/v1/guides", {"activity": activity, "level": "all", "version": (old[0]["version"] if old else 0) + 1, "sources": g["sources"], "wrote": wrote,
+                                               "guide": {**{k: v for k, v in g.items() if k != "sources"}, "steps": steps}}, prefer="return=representation")
     if s >= 300:
         raise RuntimeError(f"Supabase {s}: {r}")
     return r[0]
 
 
-def work(log=print, write=write_guide, tell=None):
-    """One request, if there is one. True when something was done."""
-    todo = get(sb.mine("coach_jobs", "select=id,kind,input&status=eq.pending&kind=eq.research&order=created_at&limit=1"))
-    if not todo:
-        return False
-    job = todo[0]
-    s, got = jobs.patch(job, {"status": "working"}, only="pending")
-    if s != 200 or not got:
-        return True
-    try:
-        a = get(sb.mine("profile_activities", f"select=id,key,name,level&id=eq.{uuid.UUID(str(job['input'].get('activity')))}"))
-        if not a or a[0]["level"] not in LEVELS:
-            raise RuntimeError("the activity needs a level first")
-        a = a[0]
-        own = guides.own_words([p["plan"] for p in get(sb.mine("plans", "select=plan&or=(active.is.true,version.eq.draft)"))],
-                               get(sb.mine("profile_goals", "select=goal")), get(sb.mine("profile_activities", "select=key,name")), a["key"])
-        step, steps = progress(job)
-        private = llm.route() == "claude-code"              # their own subscription, so it's for them alone. The paid API writes for everyone
-        g = write(a["name"], a["level"], plans.exercises() if private else plans.shared_exercises(), own, step, functools.partial(model, private=private))
-        row = save(a["key"], a["level"], g, steps, private)
-        jobs.patch(job, {"status": "done", "output": {"guide": row["id"]}})
-        if tell:                                            # lights the dot in the app, and starts that activity's conversation
-            tell("agent", f"The {a['name'].lower()} guide is ready to read.", "app", f"act:{a['id']}")
-        log("guide written:", a["key"], a["level"], "version", row["version"], "private" if private else "shared")
-    except Stopped:
-        log("research stopped in the app")
-    except Exception as e:
-        log("research failed:", e)
-        jobs.patch(job, {"status": "failed", "error": str(e)[:300]}, only="working")
-    return True
-
-
 # ---------------------------------------------------------------- the guides in use, as files any model can read
-def as_text(name, row):
+def as_text(name, row, level=None):
+    """level: the reader's, so only the note for theirs goes in; all of them when it isn't known."""
     g, tag = row["guide"], lambda x: "judgement" if x["basis"] != "studies" else f'{x.get("strength")} evidence: {x.get("evidence")}; sources {", ".join(map(str, x.get("sources") or []))}'
     link = lambda c: ", ".join(l[1] for l in c.get("links") or [])
-    return "\n".join([f"# {name}: activity guide", "", f"Level: {LEVELS[row['level']]}. Checked {row['checked_on']}.", "", g.get("summary") or "", "", "## What changes in the gym",
-                      *(f'- **{c["title"]}.** {c["text"]} ({link(c)}) [{tag(c)}]' for c in g["changes"]), "", "## What matters",
-                      *(f'- {p["do"]} {p["use"]} [{tag(p)}]' for p in g.get("points") or []), "", "## Injuries to watch",
+    return "\n".join([f"# {name}: activity guide", "", f"Level: {LEVELS.get(row['level'], 'everyone')}. Checked {row['checked_on']}.", "", g.get("summary") or "", "", "## What changes in the gym",
+                      *(f'- **{c["title"]}.** {c["text"]} ({link(c)}){" What studies say: " + c["studies"] if c.get("studies") else ""} [{tag(c)}]' for c in g["changes"]), "", "## What matters",
+                      *(f'- {p["do"]} {p["use"]} [{tag(p)}]' for p in g.get("points") or []), "", *(["## By level", *(f'- {LEVELS[x["level"]]}: {x["text"]} [{tag(x)}]' for x in g["levels"] if level in (None, x["level"])), ""] if g.get("levels") else []), "## Injuries to watch",
                       *(f'- **{x["name"]}** ({x["risk"]} risk): {x.get("cause") or ""} {x["action"]}' for x in g.get("injuries") or []), "", "## Sources",
                       *(f'{s["n"]}. [{s["authors"]} {s["year"]}: {s["title"]}]({s["url"]}). {s["who"]}. {s["found"]}' for s in row["sources"]), ""])
 
 
+def pick(rows, activity, level, me):
+    """The guide for one of my activities, without me choosing: my own if I have one, then the app's, then an older one for my level."""
+    mine = [r for r in rows if r["activity"] == activity and (r.get("user_id") in (None, me)) and (r.get("user_id") or r["level"] in ("all", level))]
+    return max(mine, key=lambda r: (r.get("user_id") == me, r["level"] == "all", r["level"] == level, r["version"]), default=None)
+
+
 def in_use(activities):
-    """{activity key: the guide as text} for the ones this user chose in the app."""
-    chosen = {a["guide_id"]: a for a in activities if a.get("guide_id") and a["status"] != "inactive"}
-    rows = get(f"/rest/v1/guides?select=*&id=in.({','.join(chosen)})&or=(user_id.is.null,user_id.eq.{sb.user_id()})") if chosen else []      # never someone else's
-    return {chosen[r["id"]]["key"]: as_text(chosen[r["id"]]["name"], r) for r in rows}
+    """{activity key: the guide as text} for everything they do that has one."""
+    acts = [a for a in activities if a["status"] != "inactive"]
+    if not acts:
+        return {}
+    rows = get(f"/rest/v1/guides?select=*&activity=in.({','.join(a['key'] for a in acts)})&or=(user_id.is.null,user_id.eq.{sb.user_id()})")     # never someone else's
+    found = {a["key"]: (a, pick(rows, a["key"], a.get("level"), sb.user_id())) for a in acts}
+    return {k: as_text(a["name"], r, a.get("level")) for k, (a, r) in found.items() if r}

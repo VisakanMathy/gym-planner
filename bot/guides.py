@@ -5,7 +5,10 @@ never to a session, a split, a goal or another activity.
 import re
 
 LINKS, BASIS, LEVELS = {"exercise", "type", "muscle"}, {"studies", "judgement"}, {"High", "Medium", "Low"}
+FOR = ["new", "casual", "regular", "competitive"]          # one guide covers them all, with a note on each
 STRENGTH = {"strong", "moderate", "weak"}
+ADVICE = 30                        # words, at most, in the advice of a change: what studies say has its own line
+WRITER = r"\b(?:[Ww]e|[Oo]ur|I (?:found|did|could|read|opened|saw))\b"          # a guide is the app's, not one writer's
 PERSONAL = r"\b(?:(?:your|my|their|the user's) (?:goals?|plan|week|split|injur(?:y|ies))|block review|Session [A-Z0-9]|the user)\b"
 
 
@@ -18,7 +21,7 @@ def own_words(plans, goals, activities, activity):
 def texts(g):
     """Every sentence shown in the guide, with where it is. Sources keep their papers' own words."""
     yield "summary", g.get("summary")
-    for part, keys in (("changes", ("title", "text")), ("points", ("do", "use")), ("injuries", ("name", "cause", "action"))):
+    for part, keys in (("changes", ("title", "text", "studies", "evidence")), ("points", ("do", "use", "evidence")), ("levels", ("text", "evidence")), ("injuries", ("name", "cause", "action"))):
         for i, x in enumerate(g.get(part) or [], 1):
             for k in keys:
                 yield f"{part} {i} {k}", x.get(k)
@@ -33,16 +36,23 @@ def problems(g, exercises, own=()):
     for where, t in texts(g):
         found = [m[0] for m in re.finditer(PERSONAL, t or "", re.I)] + [w for w in own if re.search(rf"(?<!\w){re.escape(w)}(?!\w)", t or "")]
         out += [f'{where}: mentions "{w}". Only exercises, exercise types and muscle groups are allowed' for w in dict.fromkeys(found)]
+        out += [f'{where}: says "{m[0]}". Leave the writer out of it' for m in [re.search(WRITER, t or "")] if m]
     if not g.get("changes"):
         out.append("changes: missing")
+    if [x.get("level") for x in g.get("levels") or []] != FOR or not all((x.get("text") or "").strip() for x in g["levels"]):
+        out.append("levels: needs one entry with a text for each of new, casual, regular and competitive, in that order")
     for i, c in enumerate(g.get("changes") or [], 1):
+        if len((c.get("text") or "").split()) > ADVICE:
+            out.append(f"changes {i}: the advice is over {ADVICE} words. Keep only what to do, and put what studies found in studies")
+        if not (c.get("studies") or "").strip():
+            out.append(f"changes {i}: studies is missing")
         for link in c.get("links") or []:
             kind, to = (link + [None, None])[:2] if isinstance(link, list) else (None, link)
             if kind not in LINKS:
                 out.append(f"changes {i}: can't link to {kind or to}")
             elif (kind == "exercise" and to not in ids) or (kind == "muscle" and to not in muscles):
                 out.append(f'changes {i}: "{to}" isn\'t in the exercise list')
-    for part in ("changes", "points", "injuries"):
+    for part in ("changes", "points", "levels", "injuries"):
         for i, x in enumerate(g.get(part) or [], 1):
             if part != "injuries" and x.get("basis") not in BASIS:
                 out.append(f"{part} {i}: basis must be studies or judgement")

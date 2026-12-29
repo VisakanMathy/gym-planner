@@ -327,7 +327,7 @@ create index if not exists profile_injuries_user on profile_injuries (user_id);
 create table if not exists guides (
   id          uuid primary key default gen_random_uuid(),
   activity    text not null,                               -- the activity's key
-  level       text not null check (level in ('new', 'casual', 'regular', 'competitive')),
+  level       text not null check (level in ('all', 'new', 'casual', 'regular', 'competitive')),   -- all: one guide for everybody. The rest are older ones
   version     integer not null default 1,
   guide       jsonb not null,
   sources     jsonb not null default '[]'::jsonb,
@@ -336,12 +336,16 @@ create table if not exists guides (
   created_at  timestamptz not null default now(),
   unique (activity, level, version)
 );
--- user_id: null = shared. Set = only that person's: written by Claude Code on their own subscription, which can't be used for other people.
+-- Only the owner has guides written (tools/guides.py). 2026-12: one guide for every level, and what wrote it, so some can be written again
+alter table guides drop constraint if exists guides_level_check;
+alter table guides add constraint guides_level_check check (level in ('all', 'new', 'casual', 'regular', 'competitive'));
+alter table guides add column if not exists wrote text check (wrote in ('api', 'claude-code'));      -- null = before this was kept
+-- user_id: null = the app's, for everyone. Set = only that person's, from before guides were part of the app.
 alter table guides add column if not exists user_id uuid references auth.users on delete cascade;
 alter table guides drop constraint if exists guides_activity_level_version_key;
 create unique index if not exists guides_version on guides (activity, level, version, user_id) nulls not distinct;
 
--- The guide I've chosen to use for an activity; the coach plans with it. Null = none yet.
+-- No longer used: everyone gets the newest guide for what they do (bot/research.py, pick).
 alter table profile_activities add column if not exists guide_id uuid references guides on delete set null;
 
 -- Features switched on for one person while they're being tried. Rows are added by hand.

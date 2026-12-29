@@ -8,7 +8,7 @@
 /* global db, esc, toast, view:writable, cur, loaded, setTabs, goHome, fmtDay, fmtKg, activityName, setLines, setsFor, activeEx, unitOf, fmtW, num, todayISO, addDays, comingUp, planName, soon, SCHED, RECENT,
    loadSched, planOffer, offerParts, isWaiting, WAITING, SESSION_LABEL, PLAN, SPLIT, EXERCISES, lastSets, exKey, DRAFTS, loadDrafts, isSession, stateOf, dName, viewDraft, showDrafts, backIcon, ICON, REVIEW_RE, reviewAsked, shortReview,
    PF, pfName, pfMeasure, pfKnownTrigger, pfOtherTrigger, pf, loadProfile, pfBar, pfNow, pfEx, pfRound, pfGoalFor, pfDate, pfGoalForm, pfNewGoal, pfEditGoal, pfIssueForm, pfNewIssue, pfEditIssue, pfIssueName, pfIssueLine, pfHealed, pfFacts, pfStar, pfWait, pfHint, pfBtn, renderProfile,
-   loadGuides, guideNew, guideBusy, watchGuide, actsPage, actPage, openAct */
+   loadGuides, watchGuide, actsPage, actPage, openAct */
 let chatMsgs = [], chatJobs = [], chatReviews = [], chatPoll = null, chatAll = false;
 let chatAbout = null;                                   // { title, detail }: what the next message is about, when the topic doesn't say it all
 let chatDetail = '';                                    // facts only this screen knows (today's sets so far), sent to the coach with each message
@@ -160,7 +160,7 @@ async function fillForm(id){
   renderProfile(); window.scrollTo(0, 0);
 }
 // ---- every conversation, newest first, by what it's about. My week has its own place at the top of the home page.
-const actsNow = () => { const n = pf.acts.filter(a => guideNew(a) && !guideBusy(a)).length, busy = pf.acts.find(guideBusy); return n ? `${n} guide${n === 1 ? '' : 's'} to read` : busy ? `Researching ${busy.name.toLowerCase()}` : 'Guides and suggestions'; };
+const actsNow = () => 'Guides and suggestions';
 const KIND = { goal:'Goal', goals:'Goals', injury:'Injury or improvement', injuries:'Injuries', session:'Session', exercise:'Exercise', split:'Split', splits:'New splits', act:'Activity', other:'Anything else' };
 function topicName(t){                                  // null when what it was about is gone
   const { kind, id } = topicOf(t), find = (rows, name) => { const x = rows.find(r => r.id === id); return x ? name(x) : null; };

@@ -48,7 +48,7 @@ def person(p, plan_text, notes="", full=True, guides=None):
             continue
         c = x.get("coach") or {}
         bits = [f"{x['name']} ({x['key']})", "wants to start" if x.get("status") == "wanted" else "", (x.get("often") or "").replace("_", " "),
-                "usually " + ", ".join(x["days"]) if x.get("days") else "", f"level: {x['level']}" if x.get("level") else "", season, "" if guides is None else f"guide: guide-{x['key']}.md" if x["key"] in guides else "not researched yet"]
+                "usually " + ", ".join(x["days"]) if x.get("days") else "", f"level: {x['level']}" if x.get("level") else "", season, "" if guides is None else f"guide: guide-{x['key']}.md" if x["key"] in guides else "no guide in the app yet"]
         more = ([f"{k}: {v}" for k, v in (x.get("details") or {}).items()] if full else []) + (c.get("use") or [])
         tips = [s.get("title") for s in (c.get("suggestions") or {}).get("items") or [] if s.get("title")]
         acts.append("- " + ", ".join(b for b in bits if b) + ("." + " ".join(f" {m.rstrip('.')}." for m in more) if more else "") + (f" You suggested: {'; '.join(tips)}." if tips and full else ""))

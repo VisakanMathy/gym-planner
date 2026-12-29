@@ -9,7 +9,7 @@ PASS = "<hand_over/>"            # what the quick model replies instead of calli
 
 
 def command(model, system_file, files, research):
-    allowed = ["WebSearch", "WebFetch"] if research else ["Read(./**)", "WebSearch"] if files else []
+    allowed = ["WebSearch", "WebFetch"] if research else ["Read(./**)"] if files else []
     return [str(CLAUDE), "-p", "--model", model, "--system-prompt-file", str(system_file), "--setting-sources", "", "--strict-mcp-config",
             "--disable-slash-commands", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--no-session-persistence",
             "--tools", ",".join(a.split("(")[0] for a in allowed), *(["--allowedTools", *allowed] if allowed else [])]
