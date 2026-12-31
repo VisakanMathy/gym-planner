@@ -4,7 +4,7 @@ what that is about, and a glimpse of the others, so a sore knee mentioned in one
 Nudges and the weekly review are kept under week.
 """
 import json, re
-import sb
+import sb, texts
 
 KINDS = {"week": "this week and next", "goals": "their goals together", "goal": "one of their goals", "injuries": "injuries and improvements in general",
          "injury": "one injury or improvement", "session": "a session they finished", "exercise": "one exercise", "splits": "drafting a new split or session",
@@ -16,6 +16,13 @@ def of(q):
     """The topic of a job from the app; anything that isn't one of ours is week."""
     t = str((q or {}).get("topic") or "week")
     return t if re.fullmatch(r"[a-z]+(:[A-Za-z0-9_-]+)?", t) and t.split(":")[0] in KINDS else "week"
+
+
+def around(a):
+    """The warm-up, extras and cool-down kept with an activity, and how to change them."""
+    r = a.get("routine") or {}
+    now = "\n".join(f"{name}: " + (", ".join(f"{x['exercise']} {x.get('detail') or ''} {x.get('startW') or ''}".strip() for x in r.get(p) or []) or "none yet") for p, name in (("warmup", "Warm-up"), ("main", "Main session, besides the activity itself"), ("cooldown", "Cool-down")))
+    return f"\nTheir session around it, edited in Build under Activities:\n{now}\n" + texts.text("routine-change", key=a.get("key"))
 
 
 def subject(topic, session_detail, call, mine):
@@ -31,7 +38,7 @@ def subject(topic, session_detail, call, mine):
                           ensure_ascii=False) if r else "(they have removed it since)"
     if kind == "act":
         r = row("profile_activities")
-        return json.dumps({k: r.get(k) for k in ("name", "status", "often", "days", "months", "level", "details", "coach") if r.get(k)}, ensure_ascii=False) if r else "(they have removed it since)"
+        return json.dumps({k: r.get(k) for k in ("name", "status", "often", "days", "months", "level", "details", "coach") if r.get(k)}, ensure_ascii=False) + around(r) if r else "(they have removed it since)"
     if kind == "session":
         a = row("activities")
         return session_detail(a) if a else "(they have deleted it since)"

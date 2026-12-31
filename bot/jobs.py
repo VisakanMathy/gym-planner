@@ -86,10 +86,22 @@ PARTS = {"warmup": ("warm-up", "raise the pulse, loosen the joints they use, the
          "cooldown": ("cool-down", "gentle stretches for the muscles they worked.", 5)}
 
 
+def ask_extras(q, live):
+    done = [f"- {s['exercise']} {s.get('detail') or ''} {s.get('startW') or ''}".rstrip() for ss in live["days"].values() for s in ss if s.get("stage") == "main"]
+    return (texts.text("routine-extras") + f"\n\nACTIVITY: {q.get('name')}" + (f"\nLEVEL: {q['level']}" if q.get("level") else "")
+            + f"\nALREADY IN THE SESSION: {', '.join(q.get('have') or []) or 'nothing else'}" + "\nTHE LIFTS IN THEIR SPLIT:\n" + "\n".join(done))
+
+
 def ask_routine(q, live):
+    if q["section"] == "main":                       # something to do besides the activity
+        return ask_extras(q, live)
     what, aim, mins = PARTS[q["section"]]
     names = [f"{d}: " + ", ".join(f"{s['exercise']} {s.get('detail') or ''}".strip() for s in ss if s["stage"] == q["section"])
              for d, ss in live["days"].items() if any(s["stage"] == q["section"] for s in ss)]
+    if q.get("around"):
+        return (texts.text("routine", what=what, aim=aim, mins=mins) + f"\n\nSESSION: {q.get('name')}" + (f", level: {q['level']}" if q.get("level") else "")
+                + "\n" + texts.text("routine-around")
+                + f"\nALREADY IN THE SESSION: {', '.join(q.get('have') or []) or 'nothing else'}" + f"\nTHE {what.upper()}S THEY DO IN THE GYM:\n" + "\n".join(names))
     mains = [f"- {x.get('name') or x['exercise']} {x.get('set_rep') or ''} {x.get('current') or ''}".rstrip() for x in q["main"]]
     return (texts.text("routine", what=what, aim=aim, mins=mins) + f"\n\nSESSION: {q.get('name') or 'a session'}\nMAIN LIFTS:\n" + "\n".join(mains)
             + f"\nALREADY IN THE SESSION: {', '.join(q.get('have') or []) or 'nothing else'}"
@@ -138,7 +150,7 @@ def run_activity(q, coach):
     if s != 200 or not r:
         raise RuntimeError("that activity isn't in the profile any more")
     out = parse_activity(coach(ask_activity(r[0], plans.live(), r[0].get("routine"))), {e["id"] for e in plans.exercises()})
-    s, r = sb.call("PATCH", where, {"routine": {**out, "at": dt.datetime.now(dt.timezone.utc).isoformat()}}, prefer="return=minimal")
+    s, r = sb.call("PATCH", where, {"routine": {**out, **{k: v for k, v in (r[0].get("routine") or {}).items() if k == "main"}, "at": dt.datetime.now(dt.timezone.utc).isoformat()}}, prefer="return=minimal")
     if s >= 300:
         raise RuntimeError(f"warm-up not saved: {s} {r}")
     return out
@@ -147,6 +159,11 @@ def run_activity(q, coach):
 def run_routine(q, coach):
     if q.get("activity"):
         return run_activity(q, coach)
+    if q.get("around"):                             # one part of an activity's session, asked for in Build: suggestions to add, nothing is saved
+        s, r = sb.call("GET", sb.mine("profile_activities", f"id=eq.{uuid.UUID(str(q['around']))}&select=name,level"))
+        if s != 200 or not r:
+            raise RuntimeError("that activity isn't in the profile any more")
+        q = {**q, **r[0]}
     live, ex = plans.live(), plans.exercises()
     return parse_routine(coach(ask_routine(q, live)), q, {e["id"] for e in ex})
 

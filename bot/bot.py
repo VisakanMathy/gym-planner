@@ -206,6 +206,8 @@ def session_detail(a):
         notes = (a.get("data") or {}).get("notes")
         if notes:
             bits.append(f"notes: {notes}")
+        if a.get("notes"):
+            bits.append(f"what they wrote about it: {' '.join(a['notes'].split())[:1000]}")
         return ", ".join(bits)
 
     plan = {x["id"]: x for slots in plans.live()["days"].values() for x in slots}

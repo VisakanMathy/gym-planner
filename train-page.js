@@ -1,6 +1,6 @@
 // The Train page: what's on today with one Start button, then the week: my split's sessions and the weekdays, with everything I've done
 // and planned, gym or not. Tapping a session or a day shows it underneath: the coach's review once it's done, what's in it before that.
-/* global db, esc, view:writable, cur, PLAN, PLAN_META, SPLIT, MY_ACTS, SESSION_LABEL, SCHED, RECENT, STAR, WAITING, doneThisWeek, setTabs, chatDot, refreshHome, watchActs, actDetail, actCount, actBusy,
+/* global db, esc, view:writable, cur, PLAN, PLAN_META, SPLIT, MY_ACTS, SESSION_LABEL, SCHED, RECENT, STAR, WAITING, doneThisWeek, setTabs, chatDot, refreshHome, watchActs, actDetail, trEdit, actCount, actBusy,
    activityName, comingUp, planName, planKind, planFor, planBar, skippedNow, forThisWeek, whenOf, about, fitOf, fitSlots, fmtMins, fmtDay, soon, cap, addButton, trBuild, trNext, watchBuild, pdSummary, setLines, todayISO, mondayISO, addDays */
 const trFresh = () => ({ day:null, item:null, key:null, brk:null, choose:false, kind:'gym' });
 let TR = trFresh();      // the day and the item I've opened, today's breakdown, and whether I'm choosing what to start
@@ -30,7 +30,7 @@ function trBreakdown(type, key, r){
   const why = r?.details ? `<p>${esc(r.details)}</p>` : '', f = trFit(r);
   if(type !== 'gym'){ const a = MY_ACTS.find(x => x.key === type); return why + (a ? actDetail(a) : ''); }
   if(!PLAN[key]) return why || '<p>Pick exercises as you do them.</p>';
-  return f ? `<p>${esc(f.note)}</p>${pdSummary({ ...PLAN_META, days:{ ...PLAN_META.days, [key]:fitSlots(PLAN_META.days[key], f.keep) } }, key)}` : pdSummary(PLAN_META, key);
+  return (f ? `<p>${esc(f.note)}</p>${pdSummary({ ...PLAN_META, days:{ ...PLAN_META.days, [key]:fitSlots(PLAN_META.days[key], f.keep) } }, key)}` : pdSummary(PLAN_META, key)) + trEdit(`editLive('${esc(key)}')`);
 }
 
 // ---------------------------------------------------------------- one row: done, planned, or just something I could start
