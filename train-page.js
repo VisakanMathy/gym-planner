@@ -1,6 +1,6 @@
 // The Train page: what's on today with one Start button, then the week: my split's sessions and the weekdays, with everything I've done
 // and planned, gym or not. Tapping a session or a day shows it underneath: the coach's review once it's done, what's in it before that.
-/* global db, esc, view:writable, cur, PLAN, PLAN_META, SPLIT, MY_ACTS, SESSION_LABEL, SCHED, RECENT, STAR, WAITING, doneThisWeek, setTabs, chatDot, refreshHome, watchActs, actDetail, trEdit, actCount, actBusy,
+/* global db, esc, view:writable, cur, PLAN, PLAN_META, SPLIT, MY_ACTS, SESSION_LABEL, SCHED, RECENT, STAR, WAITING, doneThisWeek, setTabs, chatDot, refreshHome, actDetail, trEdit, actCount,
    activityName, comingUp, planName, planKind, planFor, planBar, skippedNow, forThisWeek, whenOf, about, fitOf, fitSlots, fmtMins, fmtDay, soon, cap, addButton, trBuild, trNext, watchBuild, pdSummary, setLines, todayISO, mondayISO, addDays */
 const trFresh = () => ({ day:null, item:null, key:null, brk:null, choose:false, kind:'gym' });
 let TR = trFresh();      // the day and the item I've opened, today's breakdown, and whether I'm choosing what to start
@@ -21,7 +21,7 @@ function trFacts(a){
 // what's in it: a line, and the breakdown
 function trLine(type, key, r){
   const f = trFit(r), mins = about(r || { type, session_key:key }).toLowerCase();
-  if(type !== 'gym'){ const a = MY_ACTS.find(x => x.key === type); return [a && actBusy(a) ? 'The coach is building a warm-up' : cap(a ? actCount(a) : '') || 'No warm-up yet', mins].filter(Boolean).join(', '); }
+  if(type !== 'gym'){ const a = MY_ACTS.find(x => x.key === type); return [cap(a ? actCount(a) : '') || 'No warm-up yet', mins].filter(Boolean).join(', '); }
   if(!PLAN[key]) return 'Pick exercises as you do them';
   const n = f ? fitSlots(PLAN[key], f.keep).length : PLAN[key].length;
   return `${n} exercise${n === 1 ? '' : 's'}${f ? `, fitted to ${fmtMins(f.mins)}` : mins ? ', ' + mins : ''}`;
@@ -106,7 +106,7 @@ function showStart(still){
   document.getElementById('root').innerHTML = `<div class="tr${still ? ' still' : ''}">${TR.choose ? trChoose() : trBuild() + trToday() + trWeek()}</div>`;
   if(at) document.querySelector(`[data-f="${CSS.escape(at)}"]`)?.focus({ preventScroll:true });
   for(const el of document.querySelectorAll('.tr [data-act]')) if(el.querySelector('.pd-sum:not([hidden])') && !reviewPolls[el.dataset.act]) loadReview(el.dataset.act);
-  chatDot(); refreshHome(); watchActs(); watchBuild();
+  chatDot(); refreshHome(); watchBuild();
 }
 
 // ---------------------------------------------------------------- a finished session's or activity's review

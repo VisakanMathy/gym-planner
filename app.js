@@ -95,7 +95,7 @@ async function loadAll(){
     db.from('profile_goals').select('activity_id,goal,due').order('position').order('id'),
     db.from('shared_exercises').select('id,name,target,groups,imgs,caps,cues,vid,yt,svgs,aliases,measure,per,load').order('id').limit(1000),
     db.from('profile').select('data').limit(1),
-    fetchSched(), loadFlags(), loadActJobs(), loadBuild(),
+    fetchSched(), loadFlags(), loadBuild(),
   ]);
   const err = e1||e2||e3||e4||e5||e6||e7||e8||e9;
   if(err){ document.getElementById('root').innerHTML = `<div class="empty">Couldn't load your data.<br>${esc(err.message)}</div>`; return; }

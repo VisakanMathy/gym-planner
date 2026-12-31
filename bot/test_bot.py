@@ -6,7 +6,7 @@ import datetime as dt, json, pathlib, sys, tempfile, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).parent)]
 import actions, loads, nudge, texts
 
-NAMES = ("coach chat new-split sources review nudge fit fit-gym fit-other injuries progression routine routine-activity alternates alternates-new alternates-keep "
+NAMES = ("coach chat new-split sources review nudge fit fit-gym fit-other injuries progression routine alternates alternates-new alternates-keep "
          "split suggestions form-goal form-injury apply calendar waiting weekly routine-change routine-around routine-extras guide-rules guide-check").split()
 TEXTS = {n: f"[{n}]" for n in NAMES} | {"alternates": "[alternates] {what}", "routine-change": "[routine-change] {key}"}       # stand-ins: the real ones are in the database
 texts._got, texts._at = TEXTS, float("inf")
@@ -312,19 +312,6 @@ class Swaps(unittest.TestCase):
 
 
 class ActivitySession(unittest.TestCase):
-    def test_warmup_and_cooldown(self):
-        import jobs
-        live = {"days": {"lower": [{"stage": "warmup", "exercise": "hip-circles"}, {"stage": "main", "exercise": "squat"}]}}
-        text = jobs.ask_activity({"name": "Football", "level": "casual"}, live, {"warmup": [{"exercise": "cat-cow"}]})
-        self.assertTrue(all(x in text for x in ("ACTIVITY: Football", "hip-circles", "asked you to replace", "cat-cow")))
-        self.assertNotIn("squat", text)
-        ids = {"hip-circles", "calf-stretch"}
-        out = jobs.parse_activity('Here: {"warmup":[{"exercise":"hip-circles","detail":"x 8","why":"w"},{"exercise":"made-up"}],"cooldown":[{"exercise":"calf-stretch"}]}', ids)
-        self.assertEqual([[x["exercise"] for x in out[p]] for p in ("warmup", "cooldown")], [["hip-circles"], ["calf-stretch"]])
-        for bad in ("sorry", '{"warmup":[{"exercise":"hip-circles"}]}'):
-            with self.assertRaises(ValueError):
-                jobs.parse_activity(bad, ids)
-
     def test_recording_goes_to_the_session_at_that_time(self):
         import garmin_sync as g
         app = lambda i, at, mins, t="run", st="done", ext=None: {"id": i, "type": t, "started_at": f"2026-12-26T{at}:00+00:00", "duration_min": mins, "status": st, "external_id": ext}
@@ -1783,7 +1770,8 @@ class AroundAnActivity(unittest.TestCase):
         import jobs, topics
         text = topics.subject("act:a1", None, lambda *a: (200, [{**self.ACT, "name": "Climbing"}]), lambda t, q="": t)
         self.assertIn("Warm-up: cat-cow x 10", text); self.assertIn("[routine-change] climb", text)
-        ask = jobs.ask_routine({"around": "a1", "section": "warmup", "name": "Climbing", "have": ["cat-cow"], "main": [{"name": "Climbing", "exercise": "climb"}], "routine": self.ACT["routine"]}, {"days": {}})
+        ask = jobs.ask_routine({"around": "a1", "section": "warmup", "name": "Climbing", "have": ["cat-cow"], "main": [{"name": "Climbing", "exercise": "climb"}], "replaces": ["arm-circles"]}, {"days": {}})
+        self.assertIn("want a different one: arm-circles", ask)
         self.assertIn("[routine-around]", ask); self.assertIn("SESSION: Climbing", ask)
 
     def test_the_coach_reads_what_they_wrote(self):
