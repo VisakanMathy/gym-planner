@@ -4,8 +4,8 @@ answer up from the same row; the bot runs work() every few seconds. The kinds:
     split         a whole split from someone's answers (onboarding.js), saved as a draft. The answer says which one
 
     progression   current progressions (weight now and aim) for a list of exercises, from their logged sets
-    routine       a suggested warm-up or cool-down for one session, from its main lifts. With input.activity: both, for a session
-                  around that activity (a run, football...), written straight to profile_activities.routine
+    routine       a suggested warm-up or cool-down for one session, from its main lifts. With input.around: for the session
+                  around that activity (a run, football...). Suggestions only: the app saves what the user picks
     alternates    swaps for the live plan's exercises, with their own set/rep, progression and tip. Made when a split is
                   published and refreshed when a main exercise's numbers change; written to the live plan from here
 """
@@ -101,7 +101,8 @@ def ask_routine(q, live):
     if q.get("around"):
         return (texts.text("routine", what=what, aim=aim, mins=mins) + f"\n\nSESSION: {q.get('name')}" + (f", level: {q['level']}" if q.get("level") else "")
                 + "\n" + texts.text("routine-around")
-                + f"\nALREADY IN THE SESSION: {', '.join(q.get('have') or []) or 'nothing else'}" + f"\nTHE {what.upper()}S THEY DO IN THE GYM:\n" + "\n".join(names))
+                + f"\nALREADY IN THE SESSION: {', '.join(q.get('have') or []) or 'nothing else'}"
+                + (f"\nWHAT THEY HAVE NOW, and want a different one: {', '.join(q['replaces'])}" if q.get("replaces") else "") + f"\nTHE {what.upper()}S THEY DO IN THE GYM:\n" + "\n".join(names))
     mains = [f"- {x.get('name') or x['exercise']} {x.get('set_rep') or ''} {x.get('current') or ''}".rstrip() for x in q["main"]]
     return (texts.text("routine", what=what, aim=aim, mins=mins) + f"\n\nSESSION: {q.get('name') or 'a session'}\nMAIN LIFTS:\n" + "\n".join(mains)
             + f"\nALREADY IN THE SESSION: {', '.join(q.get('have') or []) or 'nothing else'}"
@@ -127,38 +128,7 @@ def picks(rows, ids, seen):
     return out
 
 
-def ask_activity(a, live, now):
-    does = {p: sorted({s["exercise"] for ss in live["days"].values() for s in ss if s["stage"] == p}) for p in PARTS}
-    old = [f"{PARTS[p][0]}: " + ", ".join(x["exercise"] for x in now[p]) for p in PARTS if (now or {}).get(p)]
-    return (texts.text("routine-activity") + f"\n\nACTIVITY: {a['name']}" + (f"\nLEVEL: {a['level']}" if a.get("level") else "")
-            + "".join(f"\n{PARTS[p][0].upper()}S THEY DO IN THE GYM: {', '.join(v) or 'none'}" for p, v in does.items())
-            + ("\nWHAT THEY HAVE NOW, and asked you to replace:\n" + "\n".join(old) if old else ""))
-
-
-def parse_activity(reply, ids):
-    m = re.search(r"\{.*\}", reply, re.S)
-    got = json.loads(m.group(0)) if m else {}
-    out = {p: picks(got.get(p), ids, set())[:7] for p in PARTS}
-    if not all(out.values()):
-        raise ValueError("the coach had no usable suggestions")
-    return out
-
-
-def run_activity(q, coach):
-    where = sb.mine("profile_activities", f"id=eq.{uuid.UUID(str(q['activity']))}")
-    s, r = sb.call("GET", where + "&select=name,level,routine")
-    if s != 200 or not r:
-        raise RuntimeError("that activity isn't in the profile any more")
-    out = parse_activity(coach(ask_activity(r[0], plans.live(), r[0].get("routine"))), {e["id"] for e in plans.exercises()})
-    s, r = sb.call("PATCH", where, {"routine": {**out, **{k: v for k, v in (r[0].get("routine") or {}).items() if k == "main"}, "at": dt.datetime.now(dt.timezone.utc).isoformat()}}, prefer="return=minimal")
-    if s >= 300:
-        raise RuntimeError(f"warm-up not saved: {s} {r}")
-    return out
-
-
 def run_routine(q, coach):
-    if q.get("activity"):
-        return run_activity(q, coach)
     if q.get("around"):                             # one part of an activity's session, asked for in Build: suggestions to add, nothing is saved
         s, r = sb.call("GET", sb.mine("profile_activities", f"id=eq.{uuid.UUID(str(q['around']))}&select=name,level"))
         if s != 200 or not r:
