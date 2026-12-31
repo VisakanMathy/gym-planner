@@ -35,6 +35,8 @@ def about(op):
         return ("planned", op["id"][:8]) if op.get("id") else ("event", op["event"]) if op.get("event") else ("add", str(op["add"]).removeprefix("gym ").strip().lower(), op.get("day"))
     if op["op"] == "set":
         return "set", op["slot"], op["field"]
+    if op["op"] == "routine":
+        return "routine", op["activity"]
     if op["op"] == "swap":
         return "swap", op["slot"]
     v = op.get("value")
@@ -43,6 +45,8 @@ def about(op):
 
 def together(old, new):
     """The newer change, keeping what it doesn't mention: "only 45 min" after "move it to Sunday" is still on Sunday."""
+    if old["op"] == new["op"] == "routine" and about(old) == about(new):
+        return {**old, **new}                      # a new warm-up keeps the cool-down already on the list
     if old["op"] != "schedule" or new["op"] != "schedule" or old.get("skip") or new.get("skip") or about(old)[0] != about(new)[0] or new.get("event"):
         return new
     return {**{k: old[k] for k in ("day", "part", "mins", "why") if k in old}, **new}

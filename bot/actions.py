@@ -3,6 +3,7 @@
     {"op": "set", "slot": "upperH:dumbbell-chest-press", "field": "startW", "value": {"now": {"one_dumbbell_kg": 16}, "aim": {"one_dumbbell_kg": 18}}, "why": "..."}
     {"op": "swap", "slot": "lower:nordic-curl", "exercise": "lying-leg-curl", "why": "..."}
     {"op": "profile", "path": "activities.football.days", "value": ["Sat"], "why": "..."}
+    {"op": "routine", "activity": "climb", "warmup": [{"exercise": "cat-cow", "detail": "x 10", "why": "..."}]}: the warm-up, extras or cool-down around an activity
     {"op": "schedule", ...}: move, skip or add something coming up (weekplan.py)
 
 Auto (applied straight away, agreed 2026-12-10): `set` on the card fields (prog, tips, cues, startW), i.e. weight/rep
@@ -17,6 +18,7 @@ import loads, plans, weekplan
 
 AUTO_FIELDS = {"prog", "tips", "cues", "startW"}
 LIST_FIELDS = {"cues", "tips"}                 # bullets on the card
+ROUTINE = {"warmup": "warm-up", "main": "main session, besides the activity", "cooldown": "cool-down"}       # the parts around an activity
 GATED_FIELDS = {"detail", "rest", "log", "stage"}
 
 
@@ -86,6 +88,12 @@ def check_shape(op):
     elif kind == "schedule":
         if weekplan.problem(op):
             raise Bad(weekplan.problem(op))
+    elif kind == "routine":
+        parts = [op[p] for p in ROUTINE if p in op]
+        if not str(op.get("activity") or "").strip() or not parts:
+            raise Bad("routine needs activity, and warmup, main or cooldown")
+        if not all(isinstance(p, list) and all(isinstance(x, dict) and x.get("exercise") for x in p) for p in parts):
+            raise Bad("every exercise in a routine needs an exercise id")
     elif kind == "plan_draft":
         ses = op.get("sessions")
         if not str(op.get("name") or "").strip() or not isinstance(ses, list) or not ses:
@@ -154,7 +162,7 @@ def apply_ops(ops, plan, exercises, profile):
     for op in ops:
         op = own_order(op)
         check_shape(op)
-        if op["op"] in ("plan_draft", "schedule"):
+        if op["op"] in ("plan_draft", "schedule", "routine"):
             continue                            # a draft goes to the app's My splits, a move to the schedule; neither touches the live plan
         if op["op"] == "set":
             s = find_slot(plan, op["slot"])
@@ -189,6 +197,9 @@ def describe(op):
         return f"{op['slot']}: swap to {op['exercise']}{why}"
     if op["op"] == "schedule":
         return weekplan.describe(op)
+    if op["op"] == "routine":
+        row = lambda x: f"{str(x['exercise']).replace('-', ' ')} {x.get('detail') or ''}".strip()
+        return f"{str(op['activity']).replace('-', ' ').capitalize()} " + "; ".join(f"{name}: {', '.join(map(row, op[p])) or 'none'}" for p, name in ROUTINE.items() if p in op) + why
     if op["op"] == "plan_draft":
         return f"draft split: {op['name']} ({len(op['sessions'])} sessions)"
     if op["path"] in ("goals", "injuries") and isinstance(op["value"], dict):
@@ -201,10 +212,14 @@ LOCK = threading.RLock()        # chat and the other jobs run side by side; only
 
 def commit(ops, note, *, dry=False):
     """Apply the ops. Returns the new plan version (the would-be one when dry), or None when only the profile or the week changed."""
-    week, ops = [o for o in ops if o.get("op") == "schedule"], [o for o in ops if o.get("op") != "schedule"]
+    around = [o for o in ops if o.get("op") == "routine"]
+    week, ops = [o for o in ops if o.get("op") == "schedule"], [o for o in ops if o.get("op") not in ("schedule", "routine")]
+    rows = new_routines(around) if around else []       # refused here if an exercise or activity isn't real, before anything is saved
     if week and not dry:
         weekplan.planned_now(week)                  # all of it can be done, or none of it is
     version = commit_plan(ops, note, dry=dry) if ops else None
+    if rows and not dry:
+        save_routines(rows)
     if week and not dry:
         try:
             weekplan.save(week)
@@ -213,10 +228,46 @@ def commit(ops, note, *, dry=False):
     return version
 
 
+def new_routines(ops):
+    """[(activity id, its routine with these parts replaced)]. A part that isn't sent stays as it is."""
+    import sb
+    s, acts = sb.call("GET", sb.mine("profile_activities", "select=id,key,routine"))
+    if s != 200:
+        raise RuntimeError(f"couldn't read the activities: {s}")
+    ids, acts, out = {e["id"]: e for e in plans.exercises()}, {a["key"]: a for a in acts}, {}
+    for op in ops:
+        a = acts.get(op["activity"])
+        if not a:
+            raise Bad(f"no activity {op['activity']!r} in the profile")
+        now = out.get(a["id"]) or a.get("routine") or {}
+        new = {p: now.get(p) or [] for p in ROUTINE}
+        for p in ROUTINE:
+            if p not in op:
+                continue
+            old = {x["exercise"]: x for x in now.get(p) or []}
+            bad = [x["exercise"] for x in op[p] if x["exercise"] not in ids and x["exercise"] not in old]
+            if bad:
+                raise Bad(f"no exercise {bad[0]!r} in the catalogue")
+            new[p] = [{**old.get(x["exercise"], {}), "exercise": x["exercise"], **{f: str(x[f])[:n] for f, n in (("detail", 60), ("why", 160)) if x.get(f)},
+                       **({"startW": progression(x["weight"], ids.get(x["exercise"]) or {})} if p == "main" and x.get("weight") else {})} for x in op[p]]
+        out[a["id"]] = {**now, **new, "at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")}
+    return list(out.items())
+
+
+def save_routines(rows):
+    import sb
+    for rid, routine in rows:
+        s, r = sb.call("PATCH", sb.mine("profile_activities", f"id=eq.{rid}"), {"routine": routine}, prefer="return=minimal")
+        if s >= 300:
+            raise RuntimeError(f"the activity session isn't saved: {s} {r}")
+
+
 def saved(version, ops):
     """What to tell the user once commit has worked."""
     if version:
         return f"✅ Done. Plan is now {version}."
+    if any(o.get("op") == "routine" for o in ops):
+        return "✅ Done. Your activity session is updated." if len(ops) == 1 else "✅ Done. All of it is updated."
     return "✅ Done. Your week is updated." if any(o.get("op") == "schedule" for o in ops) else "✅ Done. Your profile is updated."
 
 

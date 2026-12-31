@@ -8,7 +8,7 @@
 // A row with kind 'session' is one additional session (Morning, Home, or a new one): the same states, but any number can be
 // on the Train page. Sessions outside the split are never part of a split's row and stay put when I switch.
 // Only useDraft(), updateLive() and takeOff() change the live plan. Loaded before app.js; uses its globals at run time.
-/* global db, imgSrc, PLAN_META, EXERCISES, STAGE_LABEL, fmtDay, esc, slugify, exKey, toast, setTabs, backIcon, showPicker */
+/* global MY_ACTS, actDraft, isAct, editAct, saveAct, actItems, routineOf, actList, actCount, actBusy, actCard, actTop, actWaits, askAboutAct, loadActs, db, imgSrc, PLAN_META, EXERCISES, STAGE_LABEL, fmtDay, esc, slugify, exKey, toast, setTabs, backIcon, showPicker */
 let DRAFTS = [], pd = null;            // pd = the open draft row: { id, note, created_by, plan }
 let pdDay = null, pdOpen = null;       // the day on screen, and the exercise (slot id) opened for more detail
 let pdTimer = null, pdPushing = null, pdDirty = false;
@@ -121,6 +121,7 @@ function mainAct(d, ref, always){
   return st === 'live' && !always && !pending(d) ? '' : `<button class="${ref === 'pd' ? 'go' : 'pub'}" onclick="${act}(${ref})">${label}</button>`;
 }
 function pdFoot(always){
+  if(isAct(pd)) return `<button class="ask-coach" onclick="askAboutAct()">Ask the coach about this session</button>`;
   const st = stateOf(pd), btn = mainAct(pd, 'pd', always), link = (l, act) => `<a class="extra-link" onclick="${act}">${l}</a>`;
   return (btn ? `<div class="pd-foot">${btn}</div>` : '') + (st === 'ready' ? link('Move back to draft', 'backToDraft(pd)') : '')
     + (st === 'live' ? (always || pending(pd) ? link('Discard my edits', 'discardEdits(pd)') : '') : link(`Delete this ${isSession(pd) ? 'session' : 'split'}`, 'deleteDraft()'))
@@ -156,11 +157,11 @@ async function toggleSwitch(){
   box.innerHTML = `<div class="pick-list">${rows || '<p>No other splits are ready yet. Finish one in Build and mark it as ready.</p>'}</div>`;
 }
 const showDrafts = () => leaveDraft(listDrafts);
-// Build has two lists, splits and additional sessions, one on show at a time. Opening a draft remembers which, for the way back.
+// Build has three lists, splits, additional sessions and activities, one on show at a time. Opening a draft remembers which, for the way back.
 let pdTab = 'splits';
 function pdSetTab(k){
   pdTab = k;
-  for(const t of ['splits','sessions']){
+  for(const t of ['splits','sessions','acts']){
     const on = t === k, b = document.getElementById('pd-tab-' + t);
     document.getElementById('pd-sec-' + t)?.toggleAttribute('hidden', !on);
     if(b){ b.classList.toggle('active', on); b.setAttribute('aria-selected', on); }
@@ -170,7 +171,7 @@ async function listDrafts(){
   view = 'drafts'; setTabs('drafts');
   const root = document.getElementById('root');
   root.innerHTML = '<div class="loading">Loading&hellip;</div>';
-  const error = await loadDrafts();
+  const [error] = await Promise.all([loadDrafts(), loadActs()]);
   if(view !== 'drafts' || pd) return;                  // I've moved on while it loaded
   if(error){ root.innerHTML = `<div class="empty">Couldn't load your splits.<br>${esc(error.message)}</div>`; return; }
   const chev = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
@@ -189,9 +190,10 @@ async function listDrafts(){
   };
   const list = one => ['live', 'ready', 'draft'].map(st => DRAFTS.map((d, i) => isSession(d) === one && stateOf(d) === st ? item(d, i) : '').join('')).join('');
   checkJobs();                                         // answers that came in while I was away
-  const tab = SPLIT ? pdTab : 'splits', sw = k => `<button role="tab" id="pd-tab-${k}" aria-selected="${tab === k}" aria-controls="pd-sec-${k}" class="${tab === k ? 'active' : ''}" onclick="pdSetTab('${k}')">${k === 'splits' ? 'Splits' : 'Sessions'}</button>`;
+  const acts = actList(), tabs = ['splits', ...(SPLIT ? ['sessions'] : []), ...(acts.length ? ['acts'] : [])], tab = tabs.includes(pdTab) ? pdTab : 'splits', sw = k => `<button role="tab" id="pd-tab-${k}" aria-selected="${tab === k}" aria-controls="pd-sec-${k}" class="${tab === k ? 'active' : ''}" onclick="pdSetTab('${k}')">${{ splits:'Splits', sessions:'Sessions', acts:'Activities' }[k]}</button>`;
+  const actRow = a => { const n = actCount(a); return `<div class="sp"><button class="sp-row" onclick="editAct('${a.id}')"><span><b>${esc(a.name)}</b><small>${actBusy(a) ? 'The coach is building it' : n ? esc(n[0].toUpperCase() + n.slice(1)) : 'Nothing around it yet'}</small></span>${chev}</button></div>`; };
   root.innerHTML = `
-    ${SPLIT ? `<div class="sesswitch build-switch" role="tablist" aria-label="Build">${sw('splits')}${sw('sessions')}</div>` : ''}
+    ${tabs.length > 1 ? `<div class="sesswitch build-switch" role="tablist" aria-label="Build">${tabs.map(sw).join('')}</div>` : ''}
     <div class="slide" id="pd-sec-splits" role="tabpanel" ${tab === 'splits' ? '' : 'hidden'}>
       <div class="pd-title"><h2 class="ex-name">Your splits</h2>${pdNew('split')}</div>
       <div class="sp-list">${list(false)}</div>
@@ -199,6 +201,10 @@ async function listDrafts(){
     ${SPLIT ? `<div class="slide" id="pd-sec-sessions" role="tabpanel" ${tab === 'sessions' ? '' : 'hidden'}>
       <div class="pd-title"><h2 class="ex-name">Additional sessions</h2>${pdNew('session')}</div>
       ${DRAFTS.some(isSession) ? `<div class="sp-list">${list(true)}</div>` : '<p class="ex-detail">Sessions that work alongside whichever split you\'re on, like a morning routine.</p>'}
+    </div>` : ''}
+    ${acts.length ? `<div class="slide" id="pd-sec-acts" role="tabpanel" ${tab === 'acts' ? '' : 'hidden'}>
+      <div class="pd-title"><h2 class="ex-name">Around your activities</h2></div>
+      <div class="sp-list">${acts.map(actRow).join('')}</div>
     </div>` : ''}`;
 }
 
@@ -355,6 +361,7 @@ function newSession(){
   return createDraft({ kind:'session', name:'', days:{ [k]:[] }, day_order:[k], day_labels:{}, stage_labels:clone(PLAN_META.stage_labels || STAGE_LABEL) });
 }
 async function editDraft(d, day){
+  if(isAct(d)) return editAct(d.id);
   pdTab = isSession(d) ? 'sessions' : 'splits';
   if(pd) await flushDraft();
   if(d.virtual){                                       // live, and edited for the first time: it gets a row of its own
@@ -365,6 +372,12 @@ async function editDraft(d, day){
   } else if(isLive(d) && !cur && !(await settle(d))) return;
   pd = d; pdDay = day && d.plan.days[day] ? day : pdDays(pd.plan)[0] || null; pdOpen = null; renderDraft();
   if(pd.unsaved) pdSave(true);                         // resend it, keeping the time I actually edited it
+}
+// from Train: the session that's live, on its page in Build
+async function editLive(k){
+  const error = await loadDrafts(); if(error) return toast('Couldn\'t open it: ' + error.message, true);
+  const d = DRAFTS.find(x => isLive(x) && x.plan.days[k]); if(!d) return toast('That session isn\'t in Build any more', true);
+  checkJobs(); return editDraft(d, k);
 }
 async function deleteDraft(d = pd){
   if(!confirm(`Delete “${dName(d)}”? This can't be undone.`)) return;
@@ -387,7 +400,7 @@ async function pushPd(){
   pdDirty = false;
   const stamp = d.plan.edited_at;
   pdPushing = (async () => {
-    const { error } = await db.from('plans').update({ plan:d.plan, note:d.note||null }).eq('id', d.id).eq('version','draft').eq('active',false);
+    const { error } = isAct(d) ? await saveAct(d) : await db.from('plans').update({ plan:d.plan, note:d.note||null }).eq('id', d.id).eq('version','draft').eq('active',false);
     if(error){ if(pd === d){ pdDirty = true; pdStatus('Not saved yet, kept on this device'); } return; }
     d.unsaved = false;
     if(d.plan.edited_at === stamp){ localStorage.removeItem(PD_LOCAL+d.id); if(pd === d) pdStatus(savedText(d)); }
@@ -395,7 +408,7 @@ async function pushPd(){
   await pdPushing; pdPushing = null;
 }
 async function flushDraft(){ clearTimeout(pdTimer); await pushPd(); }
-const savedText = d => pending(d) ? 'Saved · edits not applied yet' : 'Saved · last modified ' + pdWhen(d);
+const savedText = d => isAct(d) && !d.plan.edited_at ? '' : pending(d) ? 'Saved · edits not applied yet' : 'Saved · last modified ' + pdWhen(d);
 function pdStatus(t){ const el = document.getElementById('pd-status'); if(el) el.textContent = t; }
 window.addEventListener('online', () => { if(pd && pdDirty) pushPd(); });
 
@@ -430,7 +443,7 @@ function closeHow(){ const box = document.getElementById('how'); box.innerHTML =
 function pdName(s){ return s.name || EXERCISES[s.exercise]?.name || s.exercise; }
 function renderDraft(){
   view = 'drafts'; setTabs('drafts');
-  const p = pd.plan, days = pdDays(p), slots = pdDay ? pdSlots() : [], one = isSession(pd);
+  const p = pd.plan, days = pdDays(p), slots = pdDay ? pdSlots() : [], act = isAct(pd), one = act || isSession(pd);
   const icon = pts => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${pts}</svg>`;
   const busy = pdBusy();
   const card = (s,i) => {
@@ -439,27 +452,28 @@ function renderDraft(){
       <div class="pd-top"><button class="pd-grip" aria-label="Move ${esc(pdName(s))}: drag, or use the arrow keys" onpointerdown="pdGrab(event)" onkeydown="pdKey(event,${i})">${icon('<line x1="5" y1="9" x2="19" y2="9"/><line x1="5" y1="15" x2="19" y2="15"/>')}</button>
         ${exEye(s.exercise)}<button class="pd-name" aria-expanded="${open}" onclick="pdToggle(${i})">${esc(pdName(s))}</button>
         <button class="icon-btn" aria-label="Remove ${esc(pdName(s))}" onclick="pdRemove(${i})">${icon('<line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/>')}</button></div>
-      ${pdFields(s, i, busy.has(s.id))}
-      ${open ? `<div class="form pd-more"><label>Part of the session<select onchange="pdStage(${i},this.value)">${STAGES.map(k => `<option value="${k}" ${k===s.stage?'selected':''}>${esc(pdStageName(k))}</option>`).join('')}</select></label>
-        <label>Progression note<textarea rows="2" placeholder="e.g. build every set to 8 with 2 left, then the next dumbbell" oninput="pdSet(${i},'prog',this.value)">${esc(s.prog)}</textarea></label>
+      ${act && s.why ? `<p class="pd-from">${esc(s.why)}</p>` : ''}${pdFields(s, i, busy.has(s.id))}
+      ${open ? `<div class="form pd-more"><label>Part of the session<select onchange="pdStage(${i},this.value)">${(act ? pdSections() : STAGES).map(k => `<option value="${k}" ${k===s.stage?'selected':''}>${esc(pdStageName(k))}</option>`).join('')}</select></label>
+        ${act && s.stage !== 'main' ? '' : `<label>Progression note<textarea rows="2" placeholder="e.g. build every set to 8 with 2 left, then the next dumbbell" oninput="pdSet(${i},'prog',this.value)">${esc(s.prog)}</textarea></label>`}
         <label>Your tips <em>one per line, shown under the form cues</em><textarea rows="3" placeholder="e.g. right leg first&#10;superset with the row" oninput="pdSetTips(${i},this.value)">${esc(cueList(s.tips).join('\n'))}</textarea></label></div>` : ''}
     </div>`;
   };
   // every day has a warm-up, main and cool-down section, even when empty; mobility only shows when it's used
-  const rows = pdSections().map(k => {
+  const quiet = k => act && k === 'main' && !slots.some(s => s.stage === k) && !pdRoutine(k);      // the activity is normally all there is, so adding to it stays folded
+  const rows = act && actWaits() ? actCard() : pdSections().map(k => {
     const cards = slots.map((s,i) => s.stage===k ? card(s,i) : '').join('');
-    return `<section class="pd-sec" data-stage="${k}"><div class="pd-stage">${esc(pdStageName(k))}</div><div class="pd-list">${cards}</div>
-      ${pdSuggested(k)}<div class="pd-adds"><button class="pd-add" onclick="pdPick('${k}')">+ Add to ${esc(pdStageName(k).toLowerCase())}</button>${k === 'warmup' || k === 'cooldown' ? `<button class="pd-suggest" ${pdRoutine(k) ? 'disabled' : ''} onclick="askRoutine('${k}')">${STAR} Suggest</button>` : ''}</div></section>`;
+    return `<section class="pd-sec" data-stage="${k}"><div class="pd-stage">${esc(pdStageName(k))}</div>${act && k === 'main' ? actCard() : ''}<div class="pd-list">${cards}</div>
+      ${pdSuggested(k)}${quiet(k) ? '<details class="pd-rest"><summary>Add something else</summary>' : ''}<div class="pd-adds"><button class="pd-add" onclick="pdPick('${k}')">+ Add to ${esc(pdStageName(k).toLowerCase())}</button>${act || k === 'warmup' || k === 'cooldown' ? `<button class="pd-suggest" ${pdRoutine(k) ? 'disabled' : ''} onclick="askRoutine('${k}')">${STAR} Suggest</button>` : ''}</div>${quiet(k) ? '</details>' : ''}</section>`;
   }).join('');
   document.getElementById('root').innerHTML = `
     ${pdHead('edit')}
     <div class="pd-status" id="pd-status" role="status">${pdDirty ? 'Saving…' : esc(savedText(pd))}</div>
     <div class="slide" style="animation:none">
       ${coachTag(pd)}
-      <div class="form">${one ? `<label>Session name<input placeholder="e.g. Pre-run warm-up" value="${esc(p.name)}" oninput="pd.plan.name=this.value; pdSave()"></label>`
+      ${act ? `<h2 class="ex-name">${esc(p.name)}</h2>${actTop()}` : `<div class="form">${one ? `<label>Session name<input placeholder="e.g. Pre-run warm-up" value="${esc(p.name)}" oninput="pd.plan.name=this.value; pdSave()"></label>`
         : `<label>Split name<input placeholder="e.g. Upper/Lower split" value="${esc(p.name)}" oninput="pd.plan.name=this.value; pdSave()"></label>
-        <label>Goal<textarea rows="2" placeholder="What doing all these sessions gets you" oninput="pd.plan.goal=this.value; pdSave()">${esc(p.goal)}</textarea></label>`}</div>
-      ${pdDay ? `<div class="pd-ask"><span>${STAR} Update current progressions</span><button onclick="askProg('session')">This session</button>${one ? '' : `<button onclick="askProg('split')">Whole split</button>`}</div>
+        <label>Goal<textarea rows="2" placeholder="What doing all these sessions gets you" oninput="pd.plan.goal=this.value; pdSave()">${esc(p.goal)}</textarea></label>`}</div>`}
+      ${pdDay && (!act || slots.some(s => s.stage === 'main')) && !(act && actWaits()) ? `<div class="pd-ask"><span>${STAR} Update current progressions</span><button onclick="askProg('session')">This session</button>${one ? '' : `<button onclick="askProg('split')">Whole split</button>`}</div>
         <p class="pd-jobs" id="pd-jobs" role="status">${esc(pdJobText())}</p>
         ${pdChangedBar()}` : ''}
     </div>
@@ -593,7 +607,7 @@ async function finishJob(j){
     pdJobs = pdJobs.filter(x => x.id !== j.id);
     return toast(j.status === 'done' ? `Alternates are ready for ${j.input.split}` : 'The coach couldn\'t add the alternates: ' + (j.error||'try again'), j.status !== 'done');
   }
-  const d = pd?.id === j.input.draft ? pd : DRAFTS.find(x => x.id === j.input.draft);
+  const d = pd?.id === j.input.draft ? pd : DRAFTS.find(x => x.id === j.input.draft) || actFor(j.input.draft);
   let n = 0;
   if(j.status === 'done' && d){
     const slots = new Map(Object.values(d.plan.days).flat().map(s => [s.id, s])), asked = new Map(j.input.items.map(x => [x.slot, x]));
@@ -620,9 +634,9 @@ async function finishJob(j){
 const pdRoutine = k => pdJobs.find(j => j.kind === 'routine' && j.input.draft === pd?.id && j.input.day === pdDay && j.input.section === k && j.status !== 'closed' && j.status !== 'failed');
 async function askRoutine(k){
   if(pdRoutine(k)) return;
-  const main = pdSlots().filter(s => s.stage === 'main'), what = pdStageName(k).toLowerCase();
+  const act = isAct(pd), main = act ? [{ exercise:pdDay.slice(4), name:pd.plan.name }] : pdSlots().filter(s => s.stage === 'main'), what = pdStageName(k).toLowerCase();
   if(!main.length) return toast(`Add the main exercises first, so the ${what} can suit them`, true);
-  const input = { draft:pd.id, day:pdDay, section:k, name:pdLabel(pd.plan, pdDay), have:pdSlots().map(s => s.exercise),
+  const input = { draft:pd.id, day:pdDay, section:k, ...(act && { around:pd.id }), name:act ? pd.plan.name : pdLabel(pd.plan, pdDay), have:pdSlots().map(s => s.exercise),
                   main:main.map(s => ({ exercise:s.exercise, name:pdName(s), set_rep:s.detail||'', current:s.startW||'' })) };
   const { data, error } = await db.from('coach_jobs').insert({ kind:'routine', input }).select('id,kind,status,input,output,error,created_at').single();
   if(error) return toast('Couldn\'t ask the coach: ' + error.message, true);
@@ -637,11 +651,12 @@ function pdSuggested(k){
       <button class="x" aria-label="Remove ${esc(pdName(x))} from the suggestions" title="Remove" onclick="dropSuggested('${k}','${esc(x.exercise)}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button></div>`).join('')}
     <div class="pd-sugall"><button onclick="addSuggested('${k}')">${pdLeft(j).length < (j.input.count||j.output.length) ? (pdLeft(j).length === 1 ? 'Add this one' : `Add these ${pdLeft(j).length}`) : 'Add all'}</button><button class="no" onclick="closeSuggested('${k}')">Dismiss all</button></div></div>`;
 }
+const actFor = id => { const a = MY_ACTS.find(x => x.id === id); return a && actDraft(a); };      // an activity's weights, when I've left its page
 function addSuggested(k, only){
   const j = pdRoutine(k); if(!j) return;
   for(const x of pdLeft(j).filter(x => !only || x.exercise === only)){
     const live = Object.values(PLAN_META.days).flat().find(s => s.stage === k && s.exercise === x.exercise);
-    const s = { ...(live ? clone(live) : { log:false }), stage:k, exercise:x.exercise, detail:cleanSR(x.detail, typeOf(x), k) };
+    const s = { ...(live ? clone(live) : { log:false }), stage:k, exercise:x.exercise, detail:cleanSR(x.detail, typeOf(x), k), ...(isAct(pd) && { log:k === 'main', why:x.why }) };
     let id = `${pdDay}:${x.exercise}`, n = 2; while(pdSlots().some(o => o.id === id)) id = `${pdDay}:${x.exercise}-${n++}`;
     s.id = id; pdInsert(s);
   }
@@ -663,6 +678,7 @@ async function closeSuggested(k){
 async function saveOther(d){
   if(pd === d){ pdSave(); await flushDraft(); return !pdDirty; }
   d.plan.edited_at = new Date().toISOString();
+  if(isAct(d)) return !(await saveAct(d)).error;
   return !(await db.from('plans').update({ plan:d.plan }).eq('id', d.id).eq('version','draft').eq('active',false)).error;
 }
 function redrawDraft(){                                // never pull a box out from under my typing: wait until I leave it
@@ -674,7 +690,7 @@ function redrawDraft(){                                // never pull a box out f
 function pdToggle(i){ const id = pdSlots()[i].id; pdOpen = pdOpen === id ? null : id; renderDraft(); }
 function pdRemove(i){ const s = pdSlots()[i]; if(!confirm(`Remove ${pdName(s)} from this session?`)) return; pdSlots().splice(i,1); pdSave(); renderDraft(); }
 function pdStageName(k){ return pd.plan.stage_labels?.[k] || STAGE_LABEL[k] || k; }
-function pdSections(){ return STAGES.filter(k => k !== 'mobility' || pdSlots().some(s => s.stage === k)); }
+function pdSections(){ return isAct(pd) ? ['warmup', 'main', 'cooldown'] : STAGES.filter(k => k !== 'mobility' || pdSlots().some(s => s.stage === k)); }
 function pdSetStage(s, stage){ if(stage === 'main' && s.stage !== 'main') s.log = true; s.stage = stage; }   // main exercises get logged
 function pdStage(i, stage){ const [s] = pdSlots().splice(i,1); pdSetStage(s, stage); pdInsert(s); pdSave(); renderDraft(); }
 // put exercise i into a section, before the exercise at index `before` (null = at the end of the section)
@@ -762,7 +778,7 @@ function pdRemoveDay(){
 
 // ---------------------------------------------------------------- view: the draft on the real session cards, nothing logged
 async function viewDraft(d, day){
-  pdTab = isSession(d) ? 'sessions' : 'splits';
+  pdTab = isAct(d) ? 'acts' : isSession(d) ? 'sessions' : 'splits';
   if(pd) await flushDraft();
   pd = d; pdDay = day && d.plan.days[day] ? day : pdDays(d.plan)[0] || null; pdOpen = null; renderView();
 }
@@ -770,10 +786,10 @@ function pdViewDay(i){ pdDay = pdDays(pd.plan)[i]; renderView(); }
 function renderView(){
   const p = pd.plan, days = pdDays(p);
   startPreview({
-    items: pdDay ? hydrate({ x:STAGES.flatMap(k => pdSlots().filter(s => s.stage === k)) }).x : [],
+    items: isAct(pd) ? actItems(pdDay.slice(4), routineOf(pd)) : pdDay ? hydrate({ x:STAGES.flatMap(k => pdSlots().filter(s => s.stage === k)) }).x : [],
     head: `${pdHead('view')}
       <div class="pv-head">${coachTag(pd)}<h2 class="ex-name">${esc(p.name||(isSession(pd) ? 'New session' : 'Untitled'))}</h2>${p.goal ? `<p class="ex-detail">${esc(p.goal)}</p>` : ''}
-      ${isSession(pd) ? '' : `<div class="chips">${days.map((k,i) => `<button class="chip ${k===pdDay?'on':''}" onclick="pdViewDay(${i})">${esc(pdLabel(p,k))}</button>`).join('')}</div>`}</div>`,
+      ${isSession(pd) || isAct(pd) ? '' : `<div class="chips">${days.map((k,i) => `<button class="chip ${k===pdDay?'on':''}" onclick="pdViewDay(${i})">${esc(pdLabel(p,k))}</button>`).join('')}</div>`}</div>`,
     foot: pdFoot(false),
   });
 }

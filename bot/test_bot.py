@@ -7,8 +7,8 @@ sys.path[:0] = [str(pathlib.Path(__file__).parent)]
 import actions, loads, nudge, texts
 
 NAMES = ("coach chat new-split sources review nudge fit fit-gym fit-other injuries progression routine routine-activity alternates alternates-new alternates-keep "
-         "split suggestions form-goal form-injury apply calendar waiting weekly guide-rules guide-check").split()
-TEXTS = {n: f"[{n}]" for n in NAMES} | {"alternates": "[alternates] {what}"}       # stand-ins: the real ones are in the database
+         "split suggestions form-goal form-injury apply calendar waiting weekly routine-change routine-around routine-extras guide-rules guide-check").split()
+TEXTS = {n: f"[{n}]" for n in NAMES} | {"alternates": "[alternates] {what}", "routine-change": "[routine-change] {key}"}       # stand-ins: the real ones are in the database
 texts._got, texts._at = TEXTS, float("inf")
 
 T = dt.date(2026, 12, 10)          # a Thursday
@@ -1732,3 +1732,62 @@ class Summary(unittest.TestCase):
         s, rest = self.split("Solid effort on little sleep. Three lifts went to failure. Next time stop short.\n\nRow: repeat.")
         self.assertEqual(s, "Solid effort on little sleep. Three lifts went to failure. Next time stop short.")
         self.assertTrue(rest.endswith("Row: repeat."))
+
+
+class AroundAnActivity(unittest.TestCase):
+    ACT = {"id": "a1", "key": "climb", "routine": {"warmup": [{"exercise": "cat-cow", "detail": "x 10", "why": "w", "tips": ["slowly"]}], "cooldown": [{"exercise": "hip-circles", "detail": "x 5"}]}}
+    OP = {"op": "routine", "activity": "climb", "warmup": [{"exercise": "cat-cow", "detail": "x 6"}, {"exercise": "hip-circles", "detail": "x 8"}], "why": "shorter"}
+
+    def rows(self, *ops):
+        import sb
+        with unittest.mock.patch.object(sb, "call", lambda *a, **k: (200, [self.ACT])), unittest.mock.patch.object(sb, "mine", lambda t, q="": t), \
+                unittest.mock.patch.object(actions.plans, "exercises", lambda: [{"id": "cat-cow"}, {"id": "hip-circles"}, {"id": "press", "load": "hands"}]):
+            return actions.new_routines(ops)
+
+    def test_it_waits_for_a_tap_and_reads_plainly(self):
+        auto, gated, err = actions.split([self.OP, {"op": "routine", "activity": "climb"}, {"op": "routine", "activity": "climb", "warmup": ["cat-cow"]}])
+        self.assertEqual((auto, gated, len(err)), ([], [self.OP], 2))
+        self.assertEqual(actions.describe(self.OP), "Climb warm-up: cat cow x 6, hip circles x 8 (shorter)")
+
+    def test_only_the_part_sent_changes(self):
+        [(rid, r)] = self.rows(self.OP)
+        self.assertEqual((rid, [x["exercise"] for x in r["warmup"]], r["cooldown"]), ("a1", ["cat-cow", "hip-circles"], self.ACT["routine"]["cooldown"]))
+        self.assertEqual(r["warmup"][0], {"exercise": "cat-cow", "detail": "x 6", "why": "w", "tips": ["slowly"]})
+
+    def test_extras_can_be_added_with_a_progression(self):
+        op = {"op": "routine", "activity": "climb", "main": [{"exercise": "press", "detail": "3 x 8-10", "weight": {"now": {"one_dumbbell_kg": 12}, "aim": {"one_dumbbell_kg": 14}}}]}
+        [(_, r)] = self.rows(op)
+        self.assertEqual((r["main"][0]["detail"], r["main"][0]["startW"]), ("3 x 8-10", "12kg → aim 14kg each hand"))
+        self.assertEqual(r["warmup"], self.ACT["routine"]["warmup"])
+        import jobs
+        ask = jobs.ask_routine({"around": "a1", "section": "main", "name": "Climbing", "have": ["cat-cow"], "main": [], "routine": r}, {"days": {"u": [{"stage": "main", "exercise": "press", "detail": "4 x 8"}]}})
+        self.assertIn("[routine-extras]", ask); self.assertIn("- press 4 x 8", ask)
+
+    def test_made_up_exercises_and_activities_are_refused(self):
+        for bad in ({**self.OP, "warmup": [{"exercise": "made-up"}]}, {**self.OP, "activity": "chess"}):
+            with self.assertRaises(actions.Bad):
+                self.rows(bad)
+
+    def test_a_later_cooldown_keeps_the_warmup_on_the_list(self):
+        import waiting
+        [op] = waiting.merge([self.OP], [{"op": "routine", "activity": "climb", "cooldown": []}])
+        self.assertEqual((op["warmup"], op["cooldown"]), (self.OP["warmup"], []))
+
+    def test_saving_it_does_not_publish_a_plan(self):
+        with unittest.mock.patch.object(actions, "new_routines", return_value=[("a1", {})]), unittest.mock.patch.object(actions, "save_routines") as save, \
+                unittest.mock.patch.object(actions, "commit_plan") as plan:
+            self.assertIsNone(actions.commit([self.OP], "x"))
+        save.assert_called_once(); plan.assert_not_called()
+
+    def test_the_coach_sees_it_and_suggests_one_part(self):
+        import jobs, topics
+        text = topics.subject("act:a1", None, lambda *a: (200, [{**self.ACT, "name": "Climbing"}]), lambda t, q="": t)
+        self.assertIn("Warm-up: cat-cow x 10", text); self.assertIn("[routine-change] climb", text)
+        ask = jobs.ask_routine({"around": "a1", "section": "warmup", "name": "Climbing", "have": ["cat-cow"], "main": [{"name": "Climbing", "exercise": "climb"}], "routine": self.ACT["routine"]}, {"days": {}})
+        self.assertIn("[routine-around]", ask); self.assertIn("SESSION: Climbing", ask)
+
+    def test_the_coach_reads_what_they_wrote(self):
+        import importlib.util                          # bot/bot.py, not the bot/ folder
+        spec = importlib.util.spec_from_file_location("coach_bot", pathlib.Path(__file__).parent / "bot.py")
+        bot = importlib.util.module_from_spec(spec); spec.loader.exec_module(bot)
+        self.assertIn("what they wrote about it: 8 routes, two hard", bot.session_detail({"day": "2026-12-10", "type": "climb", "notes": "8 routes,\ntwo hard", "data": {}}))

@@ -133,7 +133,8 @@ function cardGuide(key){
     + (b.activity ? '' : `<button class="xc-swap xc-ask" aria-label="Ask about this exercise" onclick="askAboutEx()">${CHAT_ICON}Ask</button>`);
 }
 function cardSets(){
-  const b = list()[idx], ex = activeEx(); if(b.activity || isOut(b)) return '';
+  const b = list()[idx], ex = activeEx(); if(isOut(b)) return '';
+  if(b.activity) return `<label class="act-did">What did you do?<textarea rows="4" maxlength="1000" placeholder="${b.exercise === 'climb' ? 'e.g. 8 routes, two hard ones, forearms went first' : 'How it went, in your own words'}" oninput="setN(this.value)">${esc(cur.notes[b.id] || '')}</textarea></label>`;
   return ex.log ? setList(ex) + `<input class="xc-felt" type="text" placeholder="How it felt" aria-label="How it felt" value="${esc(cur.notes[b.id] || '')}" oninput="setN(this.value)">` : holdSlot() + restSlot();
 }
 const row = (main, call, alt, altCall) => `<div class="xf-row">${alt ? `<button class="alt" onclick="${altCall}">${alt}</button>` : ''}<button class="pf-btn go" onclick="${call}">${main}</button></div>`;

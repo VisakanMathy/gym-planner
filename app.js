@@ -520,8 +520,9 @@ async function finishSession(sure){
   { const { error } = await db.from('sets').delete().eq('activity_id', d.id); if(error) return toast(error.message, true); }
   if(rows.length){ const { error } = await db.from('sets').insert(rows); if(error) return toast(error.message, true); }
   const mins = d.started_at ? Math.round((Date.now() - new Date(d.started_at)) / 60000) : null;
-  const { id, ...data } = d;
-  const { error } = await db.from('activities').update({ status:'done', duration_min: (mins!=null && mins < 300) ? Math.max(mins,1) : null, data }).eq('id', d.id);
+  const { id, ...data } = d, did = d.notes.act?.trim();      // what I wrote on the activity's own card is the session's note
+  if(did){ data.notes = { ...d.notes }; delete data.notes.act; }
+  const { error } = await db.from('activities').update({ status:'done', ...(did && { notes:did }), duration_min: (mins!=null && mins < 300) ? Math.max(mins,1) : null, data }).eq('id', d.id);
   if(error) return toast(error.message, true);
   dropTimer(); clearLocal(CUR_KEY); cur = null;
   toast('Saved'); await loadAll(); showHistory(id);
